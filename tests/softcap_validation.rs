@@ -252,11 +252,11 @@ macro_rules! suite {
                 }
                 // Exercise both <= 256 (stack scratch) and > 256 (heap scratch)
                 for &n in &[1usize, 17, 256, 300] {
-                    let scores: Vec<FixedPoint> = (0..n).map(|i| FixedPoint::from_raw(<$S as WideInt>::from_i128((i % 7) as i128 - 3).shl_bits($F - 3))).collect();
+                    let scores: Vec<FixedPoint> = (0..n).map(|i| FixedPoint::from_raw(<$S as WideInt>::from_i128((i % 7) as i128 - 3).shl_bits(($F as u32).saturating_sub(3)))).collect();
                     let probs = softmax(&scores).unwrap();
                     assert_eq!(probs.len(), n);
                     let dim = if n > 256 { 8 } else { 16 };
-                    let vals: Vec<FixedPoint> = (0..n * dim).map(|i| FixedPoint::from_raw(<$S as WideInt>::from_i128((i % 5) as i128 - 2).shl_bits($F - 4))).collect();
+                    let vals: Vec<FixedPoint> = (0..n * dim).map(|i| FixedPoint::from_raw(<$S as WideInt>::from_i128((i % 5) as i128 - 2).shl_bits(($F as u32).saturating_sub(4)))).collect();
                     let mix_alloc = softmax_mix_flat_values(&scores, &vals, dim).unwrap();
                     let mut mix_into = vec![FixedPoint::ZERO; dim];
                     softmax_mix_flat_values_into(&scores, &vals, dim, &mut mix_into).unwrap();
