@@ -145,9 +145,9 @@ pub(super) fn hp_div_round_half_even<C: DecimalWord>(t: C::Hp, e: u32, k: u32) -
     let q = hp_shr::<C>(hp_div_pow10::<C>(t, e), k);
     let rem = t - hp_mul_pow10::<C>(hp_shl::<C>(q, k), e);
     match rem.cmp(&(d - rem)) {
-        std::cmp::Ordering::Less => q,
-        std::cmp::Ordering::Greater => q + hp_small::<C>(1),
-        std::cmp::Ordering::Equal => if q.words()[0] & 1 == 1 { q + hp_small::<C>(1) } else { q },
+        core::cmp::Ordering::Less => q,
+        core::cmp::Ordering::Greater => q + hp_small::<C>(1),
+        core::cmp::Ordering::Equal => if q.words()[0] & 1 == 1 { q + hp_small::<C>(1) } else { q },
     }
 }
 

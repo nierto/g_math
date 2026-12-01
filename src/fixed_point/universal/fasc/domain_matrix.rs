@@ -27,6 +27,8 @@
 //! ]);
 //! ```
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use crate::fixed_point::imperative::FixedMatrix;
 use crate::fixed_point::universal::fasc::stack_evaluator::{evaluate, with_evaluator as registry_evaluator, FascFormat, StackEvaluator, StackValue};
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};

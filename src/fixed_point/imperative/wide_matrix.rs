@@ -13,6 +13,8 @@
 //! of an exact sum by an entry is one rounding of the exact quotient. Every
 //! narrowing is checked: leaving the range is a `TierOverflow`, never a wrap.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::compute_matrix::ComputeMatrix;
 use super::FixedMatrix;
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};

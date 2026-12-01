@@ -23,6 +23,8 @@ mod decimal_chain_correct_rounding_validation;
 mod decimal_contract_validation;
 #[path = "decimal_exp_range_validation.rs"]
 mod decimal_exp_range_validation;
+#[path = "decimal_extensions_validation.rs"]
+mod decimal_extensions_validation;
 #[path = "decimal_fasc_integration.rs"]
 mod decimal_fasc_integration;
 #[path = "decimal_interval_enclosure.rs"]

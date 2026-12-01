@@ -1,6 +1,6 @@
 # gMath Roadmap
 
-Current version: **0.7.1** (2026-11-02)
+Current version: **0.7.6** (2026-12-01)
 
 This document tracks planned work and known gaps. Items are grouped by priority, not by timeline. Nothing here is a promise; this is a working list for a solo-maintained project.
 
@@ -839,13 +839,13 @@ Extract macro to replace the 5-way `#[cfg(table_format)]` blocks across all stac
 
 ---
 
-## Requested by consumers (gHyper/gFile): U2: cross-format rounding contract
+## Requested by consumers (gHyper/gFile): U2: cross-format rounding contract — DELIVERED (Unreleased)
 
-0.7.0 note: profiles became formats, which coexist in one build, so the
-contract below is now about conversions between formats inside one program
-(widening, narrowing, reading another format's bytes). Serialization already
-tags word and split and refuses a foreign format; the conversions themselves
-are still to be added and gated. Original text:
+Delivered: `Fixed::try_convert` / `Fixed::convert`, `FixedVector::try_convert`,
+`FixedMatrix::try_convert`, and `Fixed::from_bytes_converting` implement and
+CI-gate (`tests/cross_format_conversion_validation.rs`) exact bit-shift
+widening, single-rounding narrowing (nearest, ties toward `+∞`), and foreign
+serialized-format conversion. Original specification kept below for the record:
 
 Different profile bit-widths necessarily round to different values (a Q32.32
 result cannot hold Q64.64 digits): that divergence is inherent and out of
@@ -1043,27 +1043,25 @@ The third compute domain after Binary and Decimal. Transcendental chains where A
 
 Cl(n,0,1) Clifford algebra with Vahlen matrix representation. Multivector arithmetic, geometric product, inner/outer products, grade extraction, and Vahlen matrix Mobius transformations. Fills a gap I'm not aware of an existing zero-float Rust crate addressing. Targeted for v0.5.0 release.
 
-### Other splits on the wider words
+### Other splits on the wider words — `Fixed<i64, F>` DELIVERED (Unreleased)
 
-0.7.0 admits any split on the 32-bit word (`Fixed<i32, F>`, 2 <= F <= 30)
-but one split per wider word (`Fixed<i64, 32>`, `Fixed<i128, 64>`, ...).
-Other splits there (e.g. `Fixed<i64, 40>`) need each word's engines and
-tables to take F as a parameter, as the 32-bit word's do. Deferred until
-demand.
+`Fixed<i32, F>` (`2 <= F <= 30`) and `Fixed<i64, F>` (`2 <= F <= 62`, including
+`Fixed<i64, 40>`, `Fixed<i64, 48>`, `Fixed<i64, 56>`) are now supported across
+all 17 transcendentals, fused ops, intervals, predicates, canonical evaluation,
+and serialization (`tests/i64_splits_validation.rs`). Arbitrary splits on
+`i128` (`I256` compute) and wider words remain deferred until demand.
 
 ### Public API stabilization
 
 Pre-1.0 audit of exports, feature gating, StackValue extraction methods. The API tiers are documented (formats, canonical, imperative, fused, geometric, compute and wide tiers); every public function is executed by the suite (2026-10-16 coverage audit and its gate), but export hygiene is not yet audited.
 
-### Additional decimal operations
+### Additional decimal operations — DELIVERED (Unreleased)
 
-decimal-scaled's corpus covers several functions gMath doesn't expose in the
-decimal domain yet, all composable from the existing ln/exp/sqrt compute-tier
-engines: `powf` (xʸ: financially core, already present on binary `FixedPoint`),
-`rem` (modulo), and the `log2` / `log10` / `exp2` / `log(base)` family (trivial
-ln/exp compositions). `cbrt` and `hypot` are lower priority. Implement the
-subset that serves real use cases (finance: `powf`/`rem`; ML: `log2`), not for
-corpus parity.
+Delivered: `DecimalFixed::{rem, try_rem, powf, try_powf, exp2, try_exp2, log2,
+try_log2, log10, try_log10, log, try_log}` (plus `Rem`/`RemAssign`),
+`DecimalVector<D>`, and `DecimalMatrix<D>` with `D256` single-rounding dot and
+matrix products (`tests/decimal_extensions_validation.rs`). `cbrt` and `hypot`
+remain deferred.
 
 ### Decimal sin/cos 3-stage tables
 

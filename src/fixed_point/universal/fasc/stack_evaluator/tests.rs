@@ -1,3 +1,5 @@
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 macro_rules! suite {
     ($m:ident, $S:ty, $F:literal, $W:ident) => {
         mod $m {

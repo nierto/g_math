@@ -13,16 +13,19 @@ Code wins over docs.
   formats:     g_math::fixed_point{Fixed<S, F>, FixedNum, Q16_16, Q32_32, Q64_64,
                Q128_128, Q256_256, Compute<T>, Storage, WideInt, CircleStorage,
                Scalar, I256, I512, I1024, I2048}
-               S=i32 (2<=F<=30) | i64 (32) | i128 (64) | I256 (128) | I512 (256)
+               S=i32 (2<=F<=30) | i64 (2<=F<=62) | i128 (64) | I256 (128) | I512 (256)
   canonical:   g_math::canonical{gmath, gmath_parse, evaluate, evaluate_sincos,
                evaluate_sinhcosh, evaluate_matrix, set_gmath_mode, reset_gmath_mode,
                LazyExpr<T>, LazyMatrixExpr<T>, DomainMatrix<T>}
                usage: evaluate::<Q64_64>(&(gmath("1.5") + gmath("2.5")))
   imperative:  Fixed<S, F>, FixedVector<T>, FixedMatrix<T>, Interval<T>
-               + DecimalFixed<DECIMALS> (word chosen by D: Dp<D>: DecimalTier)
+               + DecimalFixed<D>, DecimalVector<D>, DecimalMatrix<D>, DecimalInterval<D>
+               (word chosen by D: Dp<D>: DecimalTier)
   fused:       g_math::fixed_point::imperative::fused{sqrt_sum_sq, euclidean_distance,
                softmax, softmax_mix(_flat/_values), rms_norm(_factor), silu,
-               sigmoid_mul, dot_many, entropy, quadratic_form, ...}
+               silu_slice/_into/_in_place/_wide_*, sigmoid_mul,
+               sigmoid_mul_exact_slice/_into/_in_place, softcap*, softcapped_swiglu*,
+               dot_many, entropy, quadratic_form, ...}
   geometric:   imperative::{decompose, derived, matrix_functions, manifold, lie_group,
                curvature, projective, fiber_bundle, ode, tensor, tensor_decompose,
                serialization}
@@ -63,20 +66,27 @@ Code wins over docs.
 @TIER-N+1: all transcendentals + accumulations compute one width above storage;
   canonical chains keep intermediates wide, then round once from the exact value.
 
-@FORMATS (0.7.0: a type per value, NO build-time profile):
+@FORMATS (0.7.0+: a type per value, NO build-time profile):
   Fixed<i32, F> any 2..=30 (Q16_16, Q22.10 = Fixed<i32,10>, ...; compute i64)
-  Q32_32 (i128) | Q64_64 (I256) | Q128_128 (I512) | Q256_256 (I1024)
+  Fixed<i64, F> any 2..=62 (Q32_32 = Fixed<i64,32>, Fixed<i64,40>, ...; compute i128)
+  Q64_64 (I256) | Q128_128 (I512) | Q256_256 (I1024)
   every format compiled in every build; any number per program/dep-graph
   removed: GMATH_PROFILE, GMATH_FRAC_BITS, profile features, FixedPoint alias
   migration: docs/UPGRADING_0.7.md
 
 @CROSS-FORMAT:
   guaranteed: determinism WITHIN a format; correct rounding per format (above)
-  NOT-yet-contracted: exact widening / single-rounding narrowing between
-    formats (ROADMAP U2). Serialization tags word+split; from_bytes refuses a
-    foreign format (Err); from_bytes_legacy reads 0.6.x one-byte tags.
+  conversions: Fixed::try_convert/convert, FixedVector::try_convert,
+    FixedMatrix::try_convert: widening = exact shift; narrowing = single rounding
+    (nearest, ties +∞); overflow = Err(TierOverflow)/panic. Gate:
+    tests/cross_format_conversion_validation.rs.
+  serialization: tags word+split; from_bytes refuses foreign format (Err);
+    from_bytes_converting converts via the contract above; from_bytes_legacy
+    reads 0.6.x one-byte tags.
 
-@FEATURES: infinite-precision(num-bigint symbolic tier) | serde | rebuild-tables.
+@FEATURES: default=["std"] | std | infinite-precision(num-bigint symbolic tier) |
+  serde (no_std+alloc compatible) | rebuild-tables.
+  no_std+alloc: default-features=false (bit-identical results; gmath bin requires std).
   No per-format features. Core (every format, domain, transcendental, wide int,
   UGOD) always compiled.
 

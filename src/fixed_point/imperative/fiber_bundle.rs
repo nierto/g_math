@@ -13,6 +13,8 @@
 //! to an ODE solved by L2A integrators. Connection curvature uses numerical
 //! differentiation from L3B with compute-tier accumulation.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::compute_matrix::{ComputeMatrix, compute_lu_decompose};

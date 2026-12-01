@@ -14,8 +14,8 @@ use num_bigint::BigInt;
 use num_traits::{Zero, One, ToPrimitive};
 use crate::fixed_point::universal::ugod::{UniversalTieredArithmetic, DomainType as UGODDomainType};
 
-use std::fmt;
-use std::cmp::Ordering;
+use core::fmt;
+use core::cmp::Ordering;
 
 // Domain metadata types (DomainType, ExactnessType, ShadowMetadata)
 use crate::fixed_point::core_types::domain_metadata::{
@@ -1950,7 +1950,7 @@ impl Ord for RationalNumber {
 // IMPLEMENTATION: Arithmetic Operator Traits
 // ================================================================================================
 
-impl std::ops::Add for RationalNumber {
+impl core::ops::Add for RationalNumber {
     type Output = Self;
 
     fn add(self, other: Self) -> Self {
@@ -1958,7 +1958,7 @@ impl std::ops::Add for RationalNumber {
     }
 }
 
-impl std::ops::Sub for RationalNumber {
+impl core::ops::Sub for RationalNumber {
     type Output = Self;
 
     fn sub(self, other: Self) -> Self {
@@ -1966,7 +1966,7 @@ impl std::ops::Sub for RationalNumber {
     }
 }
 
-impl std::ops::Mul for RationalNumber {
+impl core::ops::Mul for RationalNumber {
     type Output = Self;
 
     fn mul(self, other: Self) -> Self {
@@ -1974,7 +1974,7 @@ impl std::ops::Mul for RationalNumber {
     }
 }
 
-impl std::ops::Div for RationalNumber {
+impl core::ops::Div for RationalNumber {
     type Output = Self;
 
     fn div(self, other: Self) -> Self {
@@ -1982,7 +1982,7 @@ impl std::ops::Div for RationalNumber {
     }
 }
 
-impl std::ops::Neg for RationalNumber {
+impl core::ops::Neg for RationalNumber {
     type Output = Self;
 
     fn neg(self) -> Self {

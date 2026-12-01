@@ -12,6 +12,8 @@
 //! Designed for ternary neural network weight storage where values
 //! cluster in [-1.5, +1.5] and uniform precision matters more than dynamic range.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use crate::fixed_point::core_types::errors::OverflowDetected;
 
 /// Scale factor: 3^9 = 19683
@@ -266,7 +268,19 @@ impl TritQ1_9 {
 
     /// Convert from f64 (convenience only, NOT for internal computation)
     pub fn from_f64(val: f64) -> Result<Self, OverflowDetected> {
-        let scaled = (val * SCALE_TQ1_9 as f64).round() as i32;
+        let prod = val * SCALE_TQ1_9 as f64;
+        if !prod.is_finite() || prod < (MIN_RAW as f64 - 1.0) || prod > (MAX_RAW as f64 + 1.0) {
+            return Err(OverflowDetected::TierOverflow);
+        }
+        let trunc = prod as i32;
+        let frac = prod - trunc as f64;
+        let scaled = if frac >= 0.5 {
+            trunc + 1
+        } else if frac <= -0.5 {
+            trunc - 1
+        } else {
+            trunc
+        };
         if scaled < MIN_RAW as i32 || scaled > MAX_RAW as i32 {
             return Err(OverflowDetected::TierOverflow);
         }

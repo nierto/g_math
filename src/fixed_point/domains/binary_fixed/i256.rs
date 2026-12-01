@@ -3,14 +3,16 @@
 //! PRODUCTION-READY: Core 256-bit integer type supporting the entire transcendental suite
 //! PRECISION: I256 intermediate used by Q64.64 tier N+1 computations
 
-use std::ops::{Mul, Shr, Neg};
-use std::convert::From;
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
+use core::ops::{Mul, Shr, Neg};
+use core::convert::From;
 
 /// Custom 256-bit integer type for intermediate calculations
 /// 
 /// 256-bit signed integer for Q64.64 compute-tier arithmetic
 /// Used by multiplication, division, exponential, and future transcendental functions
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct I256 {
     /// Stored as four 64-bit words (little-endian)
     pub words: [u64; 4],
@@ -339,39 +341,39 @@ impl Eq for I256 {}
 
 impl PartialOrd for I256 {
     #[inline(always)]
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl Ord for I256 {
     #[inline(always)]
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         // Compare as signed 256-bit integers
         let self_negative = (self.words[3] as i64) < 0;
         let other_negative = (other.words[3] as i64) < 0;
         
         match (self_negative, other_negative) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
+            (true, false) => core::cmp::Ordering::Less,
+            (false, true) => core::cmp::Ordering::Greater,
             _ => {
                 // Same sign: two's complement word comparison is correct as-is.
                 // For negatives, smaller raw unsigned value = more negative = Less.
                 // No reversal needed.
                 for i in (0..4).rev() {
                     match self.words[i].cmp(&other.words[i]) {
-                        std::cmp::Ordering::Equal => continue,
+                        core::cmp::Ordering::Equal => continue,
                         ord => return ord,
                     }
                 }
-                std::cmp::Ordering::Equal
+                core::cmp::Ordering::Equal
             }
         }
     }
 }
 
 // Arithmetic operations for I256
-impl std::ops::Add for I256 {
+impl core::ops::Add for I256 {
     type Output = Self;
     
     #[inline(always)]
@@ -389,7 +391,7 @@ impl std::ops::Add for I256 {
     }
 }
 
-impl std::ops::Sub for I256 {
+impl core::ops::Sub for I256 {
     type Output = Self;
 
     #[inline(always)]
@@ -414,7 +416,7 @@ impl std::ops::Sub for I256 {
     }
 }
 
-impl std::ops::Sub<&I256> for I256 {
+impl core::ops::Sub<&I256> for I256 {
     type Output = Self;
     
     #[inline(always)]
@@ -423,7 +425,7 @@ impl std::ops::Sub<&I256> for I256 {
     }
 }
 
-impl std::ops::Shl<usize> for I256 {
+impl core::ops::Shl<usize> for I256 {
     type Output = Self;
     
     #[inline(always)]
@@ -453,7 +455,7 @@ impl std::ops::Shl<usize> for I256 {
     }
 }
 
-impl std::ops::BitOr for I256 {
+impl core::ops::BitOr for I256 {
     type Output = Self;
 
     #[inline(always)]
@@ -469,7 +471,7 @@ impl std::ops::BitOr for I256 {
     }
 }
 
-impl std::ops::BitAnd for I256 {
+impl core::ops::BitAnd for I256 {
     type Output = Self;
 
     #[inline(always)]
@@ -556,7 +558,7 @@ impl Mul for I256 {
     }
 }
 
-impl std::ops::Div for I256 {
+impl core::ops::Div for I256 {
     type Output = Self;
 
     #[inline(always)]
@@ -565,7 +567,7 @@ impl std::ops::Div for I256 {
     }
 }
 
-impl std::ops::Rem for I256 {
+impl core::ops::Rem for I256 {
     type Output = Self;
 
     #[inline(always)]
@@ -575,7 +577,7 @@ impl std::ops::Rem for I256 {
 }
 
 // Reference implementations for binary domain operations
-impl std::ops::Div<&I256> for &I256 {
+impl core::ops::Div<&I256> for &I256 {
     type Output = I256;
 
     #[inline(always)]
@@ -584,7 +586,7 @@ impl std::ops::Div<&I256> for &I256 {
     }
 }
 
-impl std::ops::Mul<&I256> for &I256 {
+impl core::ops::Mul<&I256> for &I256 {
     type Output = I256;
 
     #[inline(always)]
@@ -926,8 +928,8 @@ pub fn divmod_i256_by_i256(dividend: I256, divisor: I256) -> (I256, I256) {
 pub type i256 = I256;
 
 /// Display trait implementation for I256
-impl std::fmt::Display for I256 {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for I256 {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         // exact at every width (0.6.3 printed the value truncated to i128)
         f.pad_integral(!self.is_negative(), "", &twos_complement_words_to_decimal(&self.words))
     }

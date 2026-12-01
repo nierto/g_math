@@ -28,11 +28,11 @@ num-integer = "0.1"
 
 [dependencies]
 # Optional: arbitrary-precision rational arithmetic (BigInt tier 8)
-num-traits = { version = "0.2", optional = true }
-num-bigint = { version = "0.4", optional = true }
-num-integer = { version = "0.1", optional = true }
-# Optional: serde serialization support
-serde = { version = "1", features = ["derive"], optional = true }
+num-traits = { version = "0.2", default-features = false, optional = true }
+num-bigint = { version = "0.4", default-features = false, optional = true }
+num-integer = { version = "0.1", default-features = false, optional = true }
+# Optional: serde serialization support (no_std + alloc compatible)
+serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
 # Optional: gmath!() proc-macro for compile-time literal parsing (published separately)
 # g_math_macros = { path = "g_math_macros", optional = true }
 
@@ -44,23 +44,32 @@ num-bigint = "0.4"
 num-rational = "0.4"
 
 [features]
-default = []
+default = ["std"]
+
+# Standard library support (runtime CPUID dispatch, thread-local caches, CLI binary).
+# Disable with `default-features = false` for `#![no_std]` + `alloc` targets.
+std = []
 
 # Optional: BigInt tier 8 in RationalNumber (unbounded precision)
 infinite-precision = ["dep:num-bigint", "dep:num-traits", "dep:num-integer"]
 
 # Feature gates for optional subsystems
 rebuild-tables = []      # Regenerate lookup tables from build.rs (~20 min)
-serde = ["dep:serde"]    # Serialize/Deserialize impls for Fixed, FixedVector, FixedMatrix, Tensor
+serde = ["dep:serde"]    # Serialize/Deserialize impls for Fixed, DecimalFixed, intervals, containers
 # macros = ["dep:g_math_macros"]    # gmath!(): deferred to a separate crate publish
 
 [lints.rust.unexpected_cfgs]
 level = "warn"
 check-cfg = [
     'cfg(q16_16)', 'cfg(q32_32)', 'cfg(q64_64)', 'cfg(q128_128)', 'cfg(q256_256)', 'cfg(q512_512)',
-    'cfg(feature, values("rebuild-tables", "serde"))',
+    'cfg(feature, values("std", "rebuild-tables", "serde", "infinite-precision"))',
     'cfg(gmath_all_splits)', 'cfg(gmath_edge_splits)',
 ]
+
+[[bin]]
+name = "gmath"
+path = "src/bin/gmath.rs"
+required-features = ["std"]
 
 [profile.release]
 debug = false

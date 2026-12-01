@@ -8,6 +8,8 @@
 //!
 //! This module provides the canonical g_math trit packing format.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use crate::fixed_point::core_types::errors::OverflowDetected;
 
 /// A balanced ternary digit: -1, 0, or +1

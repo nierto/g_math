@@ -28,7 +28,7 @@
 //! No `quadratic_form` here: there is no decimal matrix type to take it over.
 //! `dot` covers the sums of products that decimal consumers compute.
 
-use std::ops::{Add, Div, Mul, Neg, Sub};
+use core::ops::{Add, Div, Mul, Neg, Sub};
 
 use super::d256::{divmod_d256_by_d256, mul_i128_to_d256, D256};
 use super::decimal_fixed::DecimalFixed;
@@ -192,7 +192,7 @@ fn certified_sqrt<const DECIMALS: u8>(x: i128) -> Result<(i128, i128), OverflowD
 /// interval containing the exact mathematical result for every choice of
 /// operands within the input intervals. See the module documentation for the
 /// basis of that guarantee and its boundary.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DecimalInterval<const DECIMALS: u8> {
     lo: DecimalFixed<DECIMALS>,
     hi: DecimalFixed<DECIMALS>,

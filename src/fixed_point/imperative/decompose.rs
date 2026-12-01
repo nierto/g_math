@@ -6,6 +6,8 @@
 //! Non-iterative: LU, QR, Cholesky.
 //! Iterative: Jacobi symmetric eigenvalue, Golub-Kahan SVD, Francis QR Schur.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::compute_matrix::{compute_lu_decompose, ComputeLU, ComputeMatrix};
@@ -545,7 +547,7 @@ where
     }
 
     // Sort descending by absolute value
-    eigen_pairs.sort_by(|a, b| b.0.abs().partial_cmp(&a.0.abs()).unwrap_or(std::cmp::Ordering::Equal));
+    eigen_pairs.sort_by(|a, b| b.0.abs().partial_cmp(&a.0.abs()).unwrap_or(core::cmp::Ordering::Equal));
 
     let vectors_all = narrow_matrix(&v)?;
     let mut values = FixedVector::<Fixed<S, F>>::new(n);

@@ -21,9 +21,10 @@ The supported, build-with surface is:
 - **Formats**: `g_math::fixed_point::{Fixed, FixedNum, Q16_16, Q32_32, Q64_64,
   Q128_128, Q256_256, Compute, Storage, WideInt, CircleStorage, Scalar,
   I256, I512, I1024, I2048}`: `Fixed<S, F>` for `S = i32` with `2 <= F <= 30`,
-  `i64` with 32, `i128` with 64, `I256` with 128, `I512` with 256.
+  `i64` with `2 <= F <= 62`, `i128` with 64, `I256` with 128, `I512` with 256.
 - **Imperative**: `Fixed<S, F>`, `g_math::fixed_point::{FixedVector, FixedMatrix,
-  Interval}` and `DecimalFixed<DECIMALS>`.
+  Interval}` and `DecimalFixed<DECIMALS>`, `DecimalVector<DECIMALS>`,
+  `DecimalMatrix<DECIMALS>`, `DecimalInterval<DECIMALS>`.
 - **Fused**: `g_math::fixed_point::imperative::fused`.
 - **Geometric**: `g_math::fixed_point::imperative::{decompose, derived,
   matrix_functions, manifold, lie_group, curvature, projective, fiber_bundle, ode,
@@ -148,15 +149,26 @@ digits. That divergence is inherent.
 
 - **Guaranteed**: determinism *within* a format (§2), and correct rounding
   at each format for the operations listed in §3.
-- **Not yet contracted**: an exact conversion between formats (widening as a
-  pure bit shift, narrowing as one correct rounding). Convert through a
-  value's decimal string or its raw integer meanwhile; this is a tracked
-  roadmap item.
+- **Cross-format conversion contract**: `Fixed::try_convert::<S2, F2>` (and its
+  panicking twin `Fixed::convert`, plus `FixedVector::try_convert` and
+  `FixedMatrix::try_convert`) convert between any two supported formats:
+  - **Widening** (`F2 >= F1` and value within `S2`'s integer range) is an exact
+    bit shift with zero rounding loss.
+  - **Narrowing** (`F2 < F1`) performs a single rounding to nearest with ties
+    toward `+∞` (matching §3's binary rule).
+  - Out-of-range results fail loudly with `Err(TierOverflow)` (or panic in
+    `convert`), never wrap or saturate. Gate:
+    `tests/cross_format_conversion_validation.rs`.
 
 Serialization (`imperative::serialization`) tags each scalar with its word
 and split (`[0x20 | code, F as u16 big-endian]`); `from_bytes` rejects bytes
-of another format with an error rather than reinterpreting them, and
-`from_bytes_legacy` reads the one-byte tags 0.6.x wrote.
+of another format with an error rather than reinterpreting them,
+`from_bytes_converting` reads bytes of any supported binary format and applies
+the conversion contract above (exact widening or single-rounding narrowing),
+and `from_bytes_legacy` reads the one-byte tags 0.6.x wrote. Under the `serde`
+feature, `Fixed`, `FixedVector`, `FixedMatrix`, `Tensor`, `DecimalFixed`,
+`Interval`, `DecimalInterval`, `DecimalVector`, and `DecimalMatrix` implement
+`Serialize` and `Deserialize`.
 
 ## 5. Precision & limits
 
@@ -199,9 +211,14 @@ format, the 32-bit splits 2 to 30), `tests/narrowing_defects_validation.rs` and
 - **Default build has zero runtime dependencies.** Lookup tables are generated at
   build time by a pure-Rust `build.rs` (build-dependencies only) and are checked
   in, so the default build does not regenerate them.
+- **`#![no_std]` + `alloc` support.** The `std` feature is enabled by default
+  (runtime CPUID dispatch, thread-local caches, table-accelerated `i32` softcap
+  stage, and the `gmath` CLI binary). Building with `default-features = false`
+  compiles the library against `core` + `alloc` only (compatible with `serde`
+  and `infinite-precision`) with bit-identical results.
 - **Optional runtime dependencies**, each behind a feature: `infinite-precision`
   (`num-bigint`/`num-traits`/`num-integer`, for the BigInt symbolic tier) and
-  `serde` (`serde`).
+  `serde` (`serde`, `no_std` + `alloc` compatible).
 - **No build-time configuration.** Every format is compiled into every build;
   `build.rs` reads no environment (0.6.x selected one format through
   `GMATH_PROFILE`).
@@ -209,9 +226,11 @@ format, the 32-bit splits 2 to 30), `tests/narrowing_defects_validation.rs` and
 ## 7. What gMath consumes
 
 Nothing at runtime by default; it is a pure computation library with no I/O, no
-network, and no ambient state beyond a thread-local evaluator workspace per
-format and the thread-local constant caches of the sure path. It
-produces values; it does not call out.
+network, and no ambient state beyond (under `std`) a thread-local evaluator
+workspace per format and thread-local constant caches (`sure::ln2` and
+`sure::half_pi_2048` are compile-time constants). Under `no_std`, no
+thread-locals are used and the canonical routing mode is held in a
+process-global atomic. It produces values; it does not call out.
 
 ## Disclaimer
 

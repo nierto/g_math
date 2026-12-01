@@ -4,14 +4,14 @@
 //! PRECISION: Optimized for base-10 scaling factors (powers of 10)
 //! SEPARATION: Completely isolated from binary domain (B256) implementations
 
-use std::ops::Mul;
+use core::ops::Mul;
 
 /// Decimal-domain 256-bit integer type for intermediate calculations
 /// 
 /// CRITICAL: This type is specifically designed for decimal fixed-point arithmetic
 /// SCALING: Optimized for powers of 10 (not powers of 2 like binary domain)
 /// SEPARATION: Must never be mixed with binary domain B256 types
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct D256 {
     /// Stored as four 64-bit words (little-endian)
     pub words: [u64; 4],
@@ -134,7 +134,7 @@ impl D256 {
 }
 
 // Arithmetic operations for D256 (decimal-optimized)
-impl std::ops::Add for D256 {
+impl core::ops::Add for D256 {
     type Output = Self;
     
     #[inline(always)]
@@ -152,7 +152,7 @@ impl std::ops::Add for D256 {
     }
 }
 
-impl std::ops::Sub for D256 {
+impl core::ops::Sub for D256 {
     type Output = Self;
     
     #[inline(always)]
@@ -183,7 +183,7 @@ impl Mul for D256 {
     }
 }
 
-impl std::ops::Div for D256 {
+impl core::ops::Div for D256 {
     type Output = Self;
 
     #[inline(always)]
@@ -192,7 +192,7 @@ impl std::ops::Div for D256 {
     }
 }
 
-impl std::ops::Rem for D256 {
+impl core::ops::Rem for D256 {
     type Output = Self;
 
     #[inline(always)]
@@ -204,32 +204,32 @@ impl std::ops::Rem for D256 {
 // Comparison traits for D256 (decimal domain)
 impl PartialOrd for D256 {
     #[inline(always)]
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl Ord for D256 {
     #[inline(always)]
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         // Compare as signed 256-bit integers (decimal domain)
         let self_negative = self.is_negative();
         let other_negative = other.is_negative();
 
         match (self_negative, other_negative) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
+            (true, false) => core::cmp::Ordering::Less,
+            (false, true) => core::cmp::Ordering::Greater,
             _ => {
                 // Same sign, compare magnitude word by word
                 for i in (0..4).rev() {
                     match self.words[i].cmp(&other.words[i]) {
-                        std::cmp::Ordering::Equal => continue,
+                        core::cmp::Ordering::Equal => continue,
                         // Same sign: two's complement words already order correctly
                         // (for negatives, smaller raw value = more negative). No reversal.
                         ordering => return ordering,
                     }
                 }
-                std::cmp::Ordering::Equal
+                core::cmp::Ordering::Equal
             }
         }
     }

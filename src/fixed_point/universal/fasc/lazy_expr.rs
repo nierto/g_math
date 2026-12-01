@@ -4,6 +4,8 @@
 //! **ARCHITECTURE**: Recursive enum with operator overloading for natural syntax
 //! **OPTIMIZATION**: Compile-time constant detection and expression simplification
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use core::ops::{Add, Sub, Mul, Div, Neg};
 use core::fmt::{self, Display};
 use super::stack_evaluator::{FascFormat, StackValue};

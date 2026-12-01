@@ -87,8 +87,8 @@ pub fn decimal_atan<C: DecimalWord>(x: C) -> Result<C, OverflowDetected> {
     // Compare |x| against 1 without forming |x|: the compute tier's minimum
     // has no negation (decimal_compute_abs panicked there)
     let one = decimal_compute_one::<C>();
-    let beyond_one = decimal_compute_cmp(&x, &one) == std::cmp::Ordering::Greater
-        || decimal_compute_cmp(&x, &decimal_compute_neg(one)) == std::cmp::Ordering::Less;
+    let beyond_one = decimal_compute_cmp(&x, &one) == core::cmp::Ordering::Greater
+        || decimal_compute_cmp(&x, &decimal_compute_neg(one)) == core::cmp::Ordering::Less;
 
     let result = if beyond_one {
         // |x| > 1: atan(|x|) = π/2 - atan(1/|x|); the quotient rounds half
@@ -119,7 +119,7 @@ fn atan_reduced<C: DecimalWord>(x: C) -> Result<C, OverflowDetected> {
 
     let mut y = x;
     let mut halvings: u32 = 0;
-    while decimal_compute_cmp(&y, &threshold) == std::cmp::Ordering::Greater && halvings < 8 {
+    while decimal_compute_cmp(&y, &threshold) == core::cmp::Ordering::Greater && halvings < 8 {
         // y_new = y / (1 + sqrt(1 + y²))
         let y_sq = decimal_compute_mul(y, y);
         let one_plus_y_sq = decimal_compute_add(decimal_compute_one::<C>(), y_sq);

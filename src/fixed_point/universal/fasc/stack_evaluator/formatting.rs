@@ -2,6 +2,8 @@
 //!
 //! All conversions are float-free, using integer long division.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use crate::fixed_point::i256::I256;
 #[allow(unused_imports)]
 use crate::fixed_point::i512::I512;

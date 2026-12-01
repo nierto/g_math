@@ -8,6 +8,8 @@
 //! contraction output element is a dot product at tier N+1 with single
 //! downscale, giving 1 ULP regardless of the number of summed terms.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::kernels;
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};
 use crate::fixed_point::width::{Storage};

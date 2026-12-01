@@ -36,6 +36,8 @@
 //!
 //! Design and measurements: `docs/design/CERTIFIED_INTERVALS.md`.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::{FixedMatrix, Interval};
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};
 use crate::fixed_point::width::{CircleStorage, Storage, WideInt};

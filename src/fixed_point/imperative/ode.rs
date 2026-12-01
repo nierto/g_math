@@ -16,6 +16,8 @@
 //! **Conserved quantity monitoring:** Optional invariant function `C(x)` tracked during
 //! integration with threshold-based projection back to constraint surface.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::kernels;
 use super::Scalar;

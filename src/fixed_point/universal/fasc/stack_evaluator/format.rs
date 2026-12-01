@@ -6,6 +6,8 @@
 
 #![allow(clippy::all, unused_braces)]
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use crate::fixed_point::domains::balanced_ternary::ternary_types::{TernaryRaw, UniversalTernaryFixed};
 use crate::fixed_point::domains::binary_fixed::binary_types::{BinaryRaw, UniversalBinaryFixed};
 use crate::fixed_point::domains::decimal_fixed::decimal_types::UniversalDecimalTiered;
@@ -649,17 +651,17 @@ impl<const F: u32> FascFormat for Fixed<i32, F> {
     }
 }
 
-impl FascFormat for Fixed<i64, 32> {
+impl<const F: u32> FascFormat for Fixed<i64, F> {
     #[inline]
     fn settled_function(op: SettledOp, x: Self::Storage, y: Self::Storage) -> Option<Result<Self::Storage, OverflowDetected>> {
-        settled::<i64, 32>(op, x, y)
+        settled::<i64, F>(op, x, y)
     }
     const DECIMAL_DP_PROMOTION_THRESHOLD: u16 = 9;
     const DECIMAL_COMPUTE_DP: u8 = 19;
     const DECIMAL_STORAGE_MAX_DP: u8 = 9;
-    const DEFAULT_DIGITS: usize = 9;
+    const DEFAULT_DIGITS: usize = if F == 32 { 9 } else { let d = (F as usize * 30_103) / 100_000; if d == 0 { 1 } else { d } };
     const PARSE_MAX_FRAC: usize = 9;
-    const MAX_DECIMAL_DIGITS: usize = 9;
+    const MAX_DECIMAL_DIGITS: usize = if F == 32 { 9 } else { let d = (F as usize * 30_103) / 100_000; if d == 0 { 1 } else { d } };
     const MAX_BINARY_TIER: u8 = 2;
     const MAX_TERNARY_TIER: u8 = 2;
     const TIER1_FRAC_BITS: u32 = 16;
@@ -672,7 +674,7 @@ impl FascFormat for Fixed<i64, 32> {
         // coercion rounds nearest, ties toward +∞ in every format (was:
         // truncation on four arms, add-half on q16_16: per-profile drift in 0.4.x).
         {
-            let frac_bits = 32usize;
+            let frac_bits = Self::FRAC_BITS as usize;
             let ten_pow = super::formatting::pow10_i256(dp);
             let num = I256::from_i128(scaled as i128) << frac_bits;
             let (mut q, rem) =
@@ -699,9 +701,9 @@ impl FascFormat for Fixed<i64, 32> {
         }
 
         {
-            // val is i128 at dp=19. Target: Q32.32 i64.
-            // result = val * 2^32 / 10^19 via I256 intermediate
-            let num = I256::from_i128(val) << 32usize;
+            // val is i128 at dp=19. Target: Q(64-F).F i64.
+            // result = val * 2^F / 10^19 via I256 intermediate
+            let num = I256::from_i128(val) << Self::FRAC_BITS as usize;
             let mut den = I256::from_i128(1);
             let ten = I256::from_i128(10);
             for _ in 0..Self::DECIMAL_COMPUTE_DP { den = den * ten; }
@@ -945,28 +947,26 @@ impl FascFormat for Fixed<i64, 32> {
 
     }
     fn binary_storage_to_decimal_string(val: i64, max_digits: usize) -> String {
+        let is_negative = val < 0;
+        let abs_val = val.unsigned_abs();
+        let fb = Self::FRAC_BITS;
+        let int_part = abs_val >> fb;
+        let frac_mask = (1u64 << fb) - 1;
+        let frac_part = abs_val & frac_mask;
 
-        {
-            // Q32.32: i64
-            let is_negative = val < 0;
-            let abs_val = if is_negative { -val } else { val };
-            let int_part = (abs_val >> 32) as u32;
-            let frac_part = abs_val as u32; // Lower 32 bits
-
-            let digits = max_digits.min(9);
-            let mut frac_str = String::with_capacity(digits);
-            let mut remainder = frac_part as u64;
-            for _ in 0..digits {
-                remainder *= 10;
-                let digit = (remainder >> 32) as u8;
-                frac_str.push((b'0' + digit) as char);
-                remainder &= (1u64 << 32) - 1;
-            }
-
-            let sign = if is_negative { "-" } else { "" };
-            format!("{}{}.{}", sign, int_part, frac_str)
+        let digits = max_digits.min(Self::MAX_DECIMAL_DIGITS);
+        let mut frac_str = String::with_capacity(digits);
+        let mut remainder = frac_part as u128;
+        let mask128 = frac_mask as u128;
+        for _ in 0..digits {
+            remainder *= 10;
+            let digit = (remainder >> fb) as u8;
+            frac_str.push((b'0' + digit) as char);
+            remainder &= mask128;
         }
 
+        let sign = if is_negative { "-" } else { "" };
+        format!("{}{}.{}", sign, int_part, frac_str)
     }
     fn decimal_storage_to_string(dec: u8, val: &i64) -> String {
         let dp = dec as usize;
@@ -991,18 +991,18 @@ impl FascFormat for Fixed<i64, 32> {
     }
     #[inline]
     fn decimal_to_compute_storage(decimals: u8, scaled: i64) -> Result<i128, OverflowDetected> {
+        let cf = (2 * Self::FRAC_BITS) as usize;
         if decimals == 0 {
-            // Integer value — shift directly into compute Q-format
-            { return Ok((scaled as i128) << 64); }
+            let shifted = I256::from_i128(scaled as i128) << cf;
+            if !shifted.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
+            return Ok(shifted.as_i128());
         }
 
         let den = Self::pow10_compute(decimals)?;
-
-        {
-            // i64=i64 → promote to i128, shift by 64 (Q64.64 compute format)
-            let num = (scaled as i128) << 64;
-            Ok(num / den)
-        }
+        let num = I256::from_i128(scaled as i128) << cf;
+        let q = num / I256::from_i128(den);
+        if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
+        Ok(q.as_i128())
     }
     #[inline]
     fn pow10_compute(exp: u8) -> Result<i128, OverflowDetected> {
@@ -1019,8 +1019,7 @@ impl FascFormat for Fixed<i64, 32> {
     #[inline]
     fn symbolic_to_compute_storage(num: i128, den: i128) -> Result<i128, OverflowDetected> {
         {
-            // i128 = i128 (Q64.64). Use I256 intermediate for (num << 64) / den.
-            let n = I256::from_i128(num) << 64;
+            let n = I256::from_i128(num) << (2 * Self::FRAC_BITS) as usize;
             let d = I256::from_i128(den);
             let q = n / d;
             if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
@@ -1031,16 +1030,16 @@ impl FascFormat for Fixed<i64, 32> {
         rational: &crate::fixed_point::domains::symbolic::rational::RationalNumber,
     ) -> Result<i128, OverflowDetected> {
         let parts = rational.extract_native();
+        let cf = (2 * Self::FRAC_BITS) as usize;
 
         {
-            // i128 = i128 (Q64.64). I256 intermediate for shift+divide.
             if let Some((num_i256, den_i256)) = parts.try_as_i256_pair() {
-                let q = (I512::from_i256(num_i256) << 64) / I512::from_i256(den_i256);
+                let q = (I512::from_i256(num_i256) << cf) / I512::from_i256(den_i256);
                 if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
                 return Ok(q.as_i128());
             }
             if let Some((num_i512, den_i512)) = parts.try_as_i512_pair() {
-                let n = I1024::from_i512(num_i512) << 64;
+                let n = I1024::from_i512(num_i512) << cf;
                 let d = I1024::from_i512(den_i512);
                 let q = n / d;
                 if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
@@ -1056,7 +1055,7 @@ impl FascFormat for Fixed<i64, 32> {
             return Err(OverflowDetected::DivisionByZero);
         }
         {
-            let fb: usize = 32;
+            let fb: usize = Self::FRAC_BITS as usize;
             let n = I256::from_i128(num) << fb;
             let d = I256::from_i128(den);
             let (mut q, r) = crate::fixed_point::domains::binary_fixed::i256::divmod_i256_by_i256(n, d);
@@ -1101,21 +1100,21 @@ impl FascFormat for Fixed<i64, 32> {
 
     }
     fn integer_value(value: i128) -> Option<i64> {
-        // Q32.32 has 32 integer bits (signed), valid range is i32.
-        // Out-of-range integers fall back to Symbolic (see q64_64 arm).
-        if value > i32::MAX as i128 || value < i32::MIN as i128 {
+        let int_bits = 63 - Self::FRAC_BITS;
+        let max_int = (1i128 << int_bits) - 1;
+        let min_int = -(1i128 << int_bits);
+        if value > max_int || value < min_int {
             return None;
         }
-        let q_value = (value as i64) << 32;
+        let q_value = (value as i64) << Self::FRAC_BITS;
         Some(q_value)
-
     }
     fn storage_to_i128_opt(storage: &i64) -> Option<i128> {
         Some(*storage as i128)
     }
     fn literal_to_storage(s: &str) -> Option<Result<i64, OverflowDetected>> {
         use crate::fixed_point::imperative::decimal_literal;
-        Some(decimal_literal::parse(s, 32, 64)?.map(|c| {
+        Some(decimal_literal::parse(s, Self::FRAC_BITS, 64)?.map(|c| {
             let w = &c.words;
             // the minimum's magnitude 2^(W-1) reads as the minimum, its own negation
             let magnitude = w[0] as i64;
@@ -1123,24 +1122,20 @@ impl FascFormat for Fixed<i64, 32> {
         }))
     }
     fn divide_storage(num: i64, den: i64) -> Result<i64, OverflowDetected> {
-        // Q32.32: (num << 32) / den — use i128 intermediate
-        let num_wide = (num as i128) << 32;
+        let num_wide = (num as i128) << Self::FRAC_BITS;
         let den_wide = den as i128;
         if den_wide == 0 { return Err(OverflowDetected::DivisionByZero); }
         let result = (num_wide / den_wide) as i64;
         Ok(result)
-
     }
     fn decimal_compute_to_binary_compute(val: &i128) -> Result<i128, OverflowDetected> {
-        // val: i128 at dp=19. Target: Q64.64 i128.
-        let num = I256::from_i128(*val) << 64usize;
+        let num = I256::from_i128(*val) << (2 * Self::FRAC_BITS) as usize;
         let mut den = I256::from_i128(1);
         let ten = I256::from_i128(10);
         for _ in 0..Self::DECIMAL_COMPUTE_DP { den = den * ten; }
         let q = num / den;
         if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
         Ok(q.as_i128())
-
     }
     fn ternary_wide_from_rational(tier: u8, rational: &RationalNumber) -> Option<Result<(u8, i64), OverflowDetected>> {
         let _ = (tier, rational);

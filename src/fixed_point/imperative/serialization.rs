@@ -52,6 +52,8 @@
 //! - bit 1-2: size class (0=zero, 1=small, 2=medium, 3=full)
 //! Small/medium elide leading zero bytes of the magnitude.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::tensor::Tensor;
@@ -91,6 +93,46 @@ where
             return Err(OverflowDetected::InvalidInput);
         }
         Ok(Self::from_raw(S::from_be_slice(&bytes[3..3 + S::BYTES])))
+    }
+
+    /// Deserialize bytes written by [`Self::to_bytes`] of ANY supported format,
+    /// converting to `Self` with the crate's cross-format rounding contract:
+    /// exact when widening, single nearest-ties-+∞ rounding when narrowing,
+    /// `Err(TierOverflow)` if the value does not fit `Self`, and
+    /// `Err(InvalidInput)` if the tag or byte length is malformed.
+    pub fn from_bytes_converting(bytes: &[u8]) -> Result<Self, OverflowDetected> {
+        if bytes.len() < 3 || (bytes[0] & !0x1F) != FORMAT_TAG {
+            return Err(OverflowDetected::InvalidInput);
+        }
+        let code = bytes[0] & 0x1F;
+        let src_f = u16::from_be_bytes([bytes[1], bytes[2]]) as u32;
+        let (src_bytes, valid_f) = match code {
+            1 => (4usize, (2..=30).contains(&src_f)),
+            2 => (8usize, (2..=62).contains(&src_f)),
+            3 => (16usize, src_f == 64),
+            4 => (32usize, src_f == 128),
+            5 => (64usize, src_f == 256),
+            _ => return Err(OverflowDetected::InvalidInput),
+        };
+        if !valid_f || bytes.len() < 3 + src_bytes {
+            return Err(OverflowDetected::InvalidInput);
+        }
+        if code == S::CODE && src_f == F {
+            return Ok(Self::from_raw(S::from_be_slice(&bytes[3..3 + S::BYTES])));
+        }
+        let neg = (bytes[3] & 0x80) != 0;
+        let mut be = [if neg { 0xFFu8 } else { 0u8 }; 128];
+        be[128 - src_bytes..128].copy_from_slice(&bytes[3..3 + src_bytes]);
+        let mut words = [0u64; 16];
+        for i in 0..16 {
+            let start = 128 - 8 * (i + 1);
+            words[i] = u64::from_be_bytes([
+                be[start], be[start + 1], be[start + 2], be[start + 3],
+                be[start + 4], be[start + 5], be[start + 6], be[start + 7],
+            ]);
+        }
+        let val = crate::fixed_point::I1024::from_words(words);
+        super::fixed_point::convert_i1024_raw::<S>(val, src_f, F).map(Self::from_raw)
     }
 
     /// Deserialize bytes written by `to_bytes` of a 0.6.x build: a one-byte
@@ -565,8 +607,8 @@ mod serde_impl {
     use super::*;
     use serde::de::{self, Visitor};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use std::fmt;
-    use std::marker::PhantomData;
+    use core::fmt;
+    use core::marker::PhantomData;
 
     /// Every form serializes as the bytes of its `to_bytes`.
     macro_rules! bytes_serde {
@@ -661,4 +703,128 @@ mod serde_impl {
     bytes_serde!(FixedMatrix, "FixedMatrix bytes (rows, cols + raw BE)");
     bytes_serde!(Tensor, "Tensor bytes (rank, shape + raw BE)");
     bytes_serde!(ManifoldPoint, "ManifoldPoint bytes (tag, params + vector)");
+
+    // ---- DecimalFixed, Interval, DecimalInterval, DecimalVector, DecimalMatrix ----
+
+    const DECIMAL_TAG: u8 = 0x30;
+
+    impl<const D: u8> Serialize for crate::fixed_point::DecimalFixed<D> {
+        fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+            if serializer.is_human_readable() {
+                serializer.serialize_str(&self.to_string())
+            } else {
+                let mut buf = [0u8; 18];
+                buf[0] = DECIMAL_TAG;
+                buf[1] = D;
+                buf[2..18].copy_from_slice(&self.raw_value().to_be_bytes());
+                serializer.serialize_bytes(&buf)
+            }
+        }
+    }
+
+    impl<'de, const D: u8> Deserialize<'de> for crate::fixed_point::DecimalFixed<D> {
+        fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+            struct V<const D: u8>;
+            impl<'de, const D: u8> Visitor<'de> for V<D> {
+                type Value = crate::fixed_point::DecimalFixed<D>;
+                fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                    write!(formatter, "a DecimalFixed<{D}> string or 18-byte tagged raw")
+                }
+                fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                    Self::Value::from_decimal_str_decimal(v).map_err(|e| E::custom(format!("invalid DecimalFixed<{D}>: {e}")))
+                }
+                fn visit_bytes<E: de::Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+                    if v.len() != 18 || v[0] != DECIMAL_TAG || v[1] != D {
+                        return Err(E::custom(format!("invalid DecimalFixed<{D}> bytes")));
+                    }
+                    let raw = i128::from_be_bytes(v[2..18].try_into().unwrap());
+                    Ok(Self::Value::from_raw(raw))
+                }
+                fn visit_byte_buf<E: de::Error>(self, v: Vec<u8>) -> Result<Self::Value, E> {
+                    self.visit_bytes(&v)
+                }
+                fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    let mut v = Vec::with_capacity(18);
+                    while let Some(b) = seq.next_element::<u8>()? {
+                        v.push(b);
+                    }
+                    self.visit_bytes(&v)
+                }
+            }
+            if deserializer.is_human_readable() {
+                deserializer.deserialize_any(V::<D>)
+            } else {
+                deserializer.deserialize_bytes(V::<D>)
+            }
+        }
+    }
+
+    impl<S: Storage, const F: u32> Serialize for crate::fixed_point::Interval<Fixed<S, F>>
+    where
+        Fixed<S, F>: FixedNum<Storage = S>,
+    {
+        fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+            (self.lo(), self.hi()).serialize(serializer)
+        }
+    }
+
+    impl<'de, S: Storage, const F: u32> Deserialize<'de> for crate::fixed_point::Interval<Fixed<S, F>>
+    where
+        Fixed<S, F>: FixedNum<Storage = S>,
+    {
+        fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+            let (lo, hi): (Fixed<S, F>, Fixed<S, F>) = Deserialize::deserialize(deserializer)?;
+            if lo > hi {
+                return Err(de::Error::custom("Interval: lo > hi"));
+            }
+            Ok(crate::fixed_point::Interval::new(lo, hi))
+        }
+    }
+
+    impl<const D: u8> Serialize for crate::fixed_point::DecimalInterval<D> {
+        fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+            (self.lo(), self.hi()).serialize(serializer)
+        }
+    }
+
+    impl<'de, const D: u8> Deserialize<'de> for crate::fixed_point::DecimalInterval<D> {
+        fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+            let (lo, hi): (crate::fixed_point::DecimalFixed<D>, crate::fixed_point::DecimalFixed<D>) =
+                Deserialize::deserialize(deserializer)?;
+            if lo > hi {
+                return Err(de::Error::custom("DecimalInterval: lo > hi"));
+            }
+            Ok(crate::fixed_point::DecimalInterval::new(lo, hi))
+        }
+    }
+
+    impl<const D: u8> Serialize for crate::fixed_point::DecimalVector<D> {
+        fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+            self.as_slice().serialize(serializer)
+        }
+    }
+
+    impl<'de, const D: u8> Deserialize<'de> for crate::fixed_point::DecimalVector<D> {
+        fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+            let data: Vec<crate::fixed_point::DecimalFixed<D>> = Deserialize::deserialize(deserializer)?;
+            Ok(crate::fixed_point::DecimalVector::from_vec(data))
+        }
+    }
+
+    impl<const D: u8> Serialize for crate::fixed_point::DecimalMatrix<D> {
+        fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+            (self.rows(), self.cols(), self.as_slice()).serialize(serializer)
+        }
+    }
+
+    impl<'de, const D: u8> Deserialize<'de> for crate::fixed_point::DecimalMatrix<D> {
+        fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+            let (rows, cols, data): (usize, usize, Vec<crate::fixed_point::DecimalFixed<D>>) =
+                Deserialize::deserialize(deserializer)?;
+            if data.len() != rows.saturating_mul(cols) {
+                return Err(de::Error::custom("DecimalMatrix: data length does not match rows * cols"));
+            }
+            Ok(crate::fixed_point::DecimalMatrix::from_slice(rows, cols, &data))
+        }
+    }
 }

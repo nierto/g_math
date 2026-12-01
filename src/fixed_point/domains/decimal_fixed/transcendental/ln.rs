@@ -77,13 +77,13 @@ pub fn decimal_ln<C: DecimalWord>(x: C) -> Result<C, OverflowDetected> {
     let mut k: i64 = 0;
 
     // First: if x is much larger than 2, halve repeatedly
-    while decimal_compute_cmp(&m, &two) != std::cmp::Ordering::Less {
+    while decimal_compute_cmp(&m, &two) != core::cmp::Ordering::Less {
         m = decimal_compute_halve(m);
         k += 1;
     }
 
     // If x < 1, double repeatedly
-    while decimal_compute_cmp(&m, &one) == std::cmp::Ordering::Less {
+    while decimal_compute_cmp(&m, &one) == core::cmp::Ordering::Less {
         // Double: m = m + m
         m = decimal_compute_add(m, m);
         k -= 1;

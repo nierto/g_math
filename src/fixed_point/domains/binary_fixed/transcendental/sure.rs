@@ -55,22 +55,88 @@ pub(crate) fn mul_small(a: I1024, n: i64) -> I1024 {
     if neg { -p } else { p }
 }
 
-/// ln 2 at P fraction bits: `2 * sum (1/3)^(2k+1) / (2k+1)`.
-pub(crate) fn ln2() -> I1024 {
-    thread_local! {
-        static LN2: I1024 = {
-            let mut t = div_small(one(), 3);
-            let mut sum = I1024::from_i128(0);
-            let mut k: u64 = 0;
-            while t != I1024::from_i128(0) {
-                sum = sum + div_small(t, 2 * k + 1);
-                t = div_small(t, 9);
-                k += 1;
-            }
-            sum + sum
-        };
+const fn const_div_u64<const N: usize>(mut a: [u64; N], d: u64) -> [u64; N] {
+    let mut rem: u128 = 0;
+    let mut i = N;
+    while i > 0 {
+        i -= 1;
+        let cur = (rem << 64) | a[i] as u128;
+        a[i] = (cur / d as u128) as u64;
+        rem = cur % d as u128;
     }
-    LN2.with(|v| *v)
+    a
+}
+
+const fn const_add<const N: usize>(a: [u64; N], b: [u64; N]) -> [u64; N] {
+    let mut out = [0u64; N];
+    let mut carry = 0u128;
+    let mut i = 0;
+    while i < N {
+        let sum = a[i] as u128 + b[i] as u128 + carry;
+        out[i] = sum as u64;
+        carry = sum >> 64;
+        i += 1;
+    }
+    out
+}
+
+const fn const_sub<const N: usize>(a: [u64; N], b: [u64; N]) -> [u64; N] {
+    let mut out = [0u64; N];
+    let mut borrow = 0u64;
+    let mut i = 0;
+    while i < N {
+        let (d1, b1) = a[i].overflowing_sub(b[i]);
+        let (d2, b2) = d1.overflowing_sub(borrow);
+        out[i] = d2;
+        borrow = (b1 as u64) + (b2 as u64);
+        i += 1;
+    }
+    out
+}
+
+const fn const_shl_small<const N: usize>(a: [u64; N], sh: u32) -> [u64; N] {
+    let mut out = [0u64; N];
+    let mut carry = 0u64;
+    let mut i = 0;
+    while i < N {
+        out[i] = (a[i] << sh) | carry;
+        carry = a[i] >> (64 - sh);
+        i += 1;
+    }
+    out
+}
+
+const fn const_is_zero<const N: usize>(a: [u64; N]) -> bool {
+    let mut i = 0;
+    while i < N {
+        if a[i] != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+const fn const_ln2_words() -> [u64; 16] {
+    let mut one_w = [0u64; 16];
+    one_w[(P / 64) as usize] = 1u64 << (P % 64);
+    let mut t = const_div_u64(one_w, 3);
+    let mut sum = [0u64; 16];
+    let mut k: u64 = 0;
+    while !const_is_zero(t) {
+        sum = const_add(sum, const_div_u64(t, 2 * k + 1));
+        t = const_div_u64(t, 9);
+        k += 1;
+    }
+    const_add(sum, sum)
+}
+
+const LN2_CONST: I1024 = I1024 { words: const_ln2_words() };
+
+/// ln 2 at P fraction bits: `2 * sum (1/3)^(2k+1) / (2k+1)` (compile-time constant).
+#[inline(always)]
+pub(crate) fn ln2() -> I1024 {
+    LN2_CONST
 }
 
 /// `exp(x)` for `x` at P fraction bits, as `(m, n)` with `exp(x) = m * 2^n`
@@ -238,19 +304,29 @@ fn i128_of(v: I1024) -> i128 {
 }
 
 pub(crate) fn to_i1024<S: WideInt>(raw: S) -> I1024 {
-    let neg = raw.is_negative();
-    let m = if neg { raw.checked_neg_wide() } else { Some(raw) };
-    let mut out = I1024::from_i128(0);
-    match m {
-        Some(m) => {
-            for i in 0..m.bit_length() { if m.bit(i) { out.words[(i / 64) as usize] |= 1u64 << (i % 64); } }
-            if neg { -out } else { out }
+    let mut words = [0u64; 16];
+    for i in 0..16 {
+        words[i] = raw.word(i as u32);
+    }
+    I1024::from_words(words)
+}
+
+/// Convert a non-negative `I1024` that fits `C` into `C` word-at-a-time.
+fn from_i1024_nonneg<C: WideInt>(v: I1024) -> C {
+    let n_words = ((C::BITS + 63) / 64) as usize;
+    let mut out = C::ZERO;
+    let mut i = n_words;
+    while i > 0 {
+        i -= 1;
+        let w = v.words[i];
+        if out != C::ZERO {
+            out = out.shl_bits(64);
         }
-        None => {
-            // the word's minimum: -2^(BITS-1)
-            -I1024::from_i128(1).shl_bits(S::BITS - 1)
+        if w != 0 {
+            out = out + C::from_i128(w as i128);
         }
     }
+    out
 }
 
 fn from_i1024<S: WideInt>(v: I1024) -> Option<S> {
@@ -278,48 +354,48 @@ fn from_i1024<S: WideInt>(v: I1024) -> Option<S> {
 /// argument (up to 2^255 at Q256.256) times 2^PB fits I2048.
 pub(crate) const PB: u32 = 1500;
 
-fn div_small_2048(a: I2048, d: u64) -> I2048 {
-    let neg = a.is_negative();
-    let mut m = if neg { -a } else { a };
-    let mut rem: u128 = 0;
-    for i in (0..32).rev() {
-        let cur = (rem << 64) | m.words[i] as u128;
-        m.words[i] = (cur / d as u128) as u64;
-        rem = cur % d as u128;
+const fn const_atan_inv_2048(n: u64) -> [u64; 32] {
+    let mut one_w = [0u64; 32];
+    one_w[(PB / 64) as usize] = 1u64 << (PB % 64);
+    let mut t = const_div_u64(one_w, n);
+    let n2 = n * n;
+    let mut sum = [0u64; 32];
+    let mut k: u64 = 0;
+    while !const_is_zero(t) {
+        let term = const_div_u64(t, 2 * k + 1);
+        sum = if k % 2 == 0 { const_add(sum, term) } else { const_sub(sum, term) };
+        t = const_div_u64(t, n2);
+        k += 1;
     }
-    if neg { -m } else { m }
+    sum
 }
 
-/// pi/2 at PB fraction bits, Machin: pi = 16 atan(1/5) - 4 atan(1/239).
+const fn const_half_pi_2048_words() -> [u64; 32] {
+    let a = const_atan_inv_2048(5);
+    let b = const_atan_inv_2048(239);
+    // pi/2 = 8 atan(1/5) - 2 atan(1/239)
+    const_sub(const_shl_small(a, 3), const_shl_small(b, 1))
+}
+
+const HALF_PI_2048_CONST: I2048 = I2048 { words: const_half_pi_2048_words() };
+
+/// pi/2 at PB fraction bits, Machin: pi = 16 atan(1/5) - 4 atan(1/239) (compile-time constant).
+#[inline(always)]
 pub(crate) fn half_pi_2048() -> I2048 {
-    thread_local! {
-        static HP: I2048 = {
-            fn atan_inv(n: u64) -> I2048 {
-                let one = I2048::from_i128(1).shl_bits(PB);
-                let mut t = div_small_2048(one, n);
-                let n2 = n * n;
-                let mut sum = I2048::from_i128(0);
-                let mut k: u64 = 0;
-                while t != I2048::from_i128(0) {
-                    let term = div_small_2048(t, 2 * k + 1);
-                    sum = if k % 2 == 0 { sum + term } else { sum - term };
-                    t = div_small_2048(t, n2);
-                    k += 1;
-                }
-                sum
-            }
-            let a = atan_inv(5);
-            let b = atan_inv(239);
-            // pi/2 = 8 atan(1/5) - 2 atan(1/239)
-            a.shl_bits(3) - b.shl_bits(1)
-        };
-    }
-    HP.with(|v| *v)
+    HALF_PI_2048_CONST
 }
 
 /// `x = q * pi/2 + r`, `0 <= r < pi/2`: `(r at P fraction bits, q mod 4)`.
-fn reduce_half_pi<S: WideInt>(raw: S, f: u32) -> (I1024, u32) {
+pub(crate) fn reduce_half_pi<S: WideInt>(raw: S, f: u32) -> (I1024, u32) {
     reduce_half_pi_wide(to_i2048(raw).shl_bits(PB - f))
+}
+
+/// `x = q * pi/2 + r`, `0 <= r < pi/2`, with `r` truncated to `target_f`
+/// fraction bits in `C` (`0 <= r_true - r_c * 2^-target_f < 2^-target_f + 2^-999`).
+pub(crate) fn reduce_half_pi_to_compute<S: WideInt, C: WideInt>(raw: S, f: u32, target_f: u32) -> (C, u32) {
+    let (r_p, quad) = reduce_half_pi(raw, f);
+    let r_c = r_p.shr_bits(P - target_f);
+    (from_i1024_nonneg::<C>(r_c), quad)
 }
 
 /// `x = q * pi/2 + r` for `x` at PB fraction bits on I2048: `(r at P

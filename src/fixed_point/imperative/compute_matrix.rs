@@ -5,6 +5,8 @@
 //! This gives 0-1 ULP for arbitrarily long matrix operation chains: the
 //! same principle as FASC's BinaryCompute chain persistence for scalars.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedMatrix;
 use super::kernels;
 use crate::fixed_point::fixed_num::{Compute, Fixed, FixedNum};

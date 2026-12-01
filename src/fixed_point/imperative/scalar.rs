@@ -5,8 +5,8 @@ use super::{FixedMatrix, FixedVector};
 use crate::fixed_point::core_types::errors::OverflowDetected;
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};
 use crate::fixed_point::width::Storage;
-use std::fmt::Debug;
-use std::ops::{Add, Div, Mul, Neg, Sub};
+use core::fmt::Debug;
+use core::ops::{Add, Div, Mul, Neg, Sub};
 
 /// Every fixed-point format, `Fixed<S, F>` for each admitted storage word
 /// and split: the bound for code generic over the scalar, such as the

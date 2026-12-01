@@ -4,8 +4,10 @@
 //! ARCHITECTURE: Based on proven I128/I256/I512 pattern, optimized for fixed-point operations
 //! PRECISION: Foundation for maximum precision transcendental operations (~154 decimal places)
 
-use std::ops::{Add, Sub, Mul, Shl, Shr, BitOr, BitAnd, Neg, Div, Rem};
-use std::cmp::{Ord, PartialOrd, Ordering};
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
+use core::ops::{Add, Sub, Mul, Shl, Shr, BitOr, BitAnd, Neg, Div, Rem};
+use core::cmp::{Ord, PartialOrd, Ordering};
 use crate::fixed_point::i512::I512;
 use crate::fixed_point::i256::I256;
 
@@ -14,7 +16,7 @@ use crate::fixed_point::i256::I256;
 /// ARCHITECTURE: Array of 16 × 64-bit words (little-endian)
 /// USAGE: Enables Q512.512 fixed-point format with ~154 decimal places
 /// COMPATIBILITY: Follows proven I128/I256/I512 patterns for consistent API
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct I1024 {
     /// Stored as sixteen 64-bit words (little-endian)
     pub words: [u64; 16],

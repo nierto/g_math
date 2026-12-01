@@ -5,6 +5,8 @@
 //! width up to 4160 bits, where a value within a negligible bound of a tie
 //! is taken as the tie.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 pub(crate) mod fast;
 
 use crate::fixed_point::domains::binary_fixed::transcendental::mpf::{Cap, Mpf, MpfErr, C17, C2, C3, C33, C5, C65, C9};

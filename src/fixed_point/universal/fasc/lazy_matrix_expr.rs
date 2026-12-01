@@ -20,6 +20,8 @@
 //! let result = evaluate_matrix(&expr).unwrap(); // Single downscale at end
 //! ```
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use core::ops::{Add, Sub, Mul, Neg};
 
 use crate::fixed_point::imperative::FixedMatrix;

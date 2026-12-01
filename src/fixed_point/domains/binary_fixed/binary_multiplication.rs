@@ -11,7 +11,7 @@ use crate::fixed_point::{I512, I1024};
 use crate::fixed_point::core_types::errors::OverflowDetected;
 
 #[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::*;
+use core::arch::x86_64::*;
 
 // ============================================================================
 // TIER 1: Q16.16
@@ -251,7 +251,7 @@ impl UniversalBinaryFixed {
 pub fn multiply_binary_i128(a: i128, b: i128) -> i128 {
     #[cfg(target_arch = "x86_64")]
     {
-        if is_x86_feature_detected!("avx2") {
+        if crate::fixed_point::imperative::linalg::avx2_available() {
             unsafe { multiply_binary_i128_avx2(a, b) }
         } else {
             multiply_binary_i128_scalar(a, b)

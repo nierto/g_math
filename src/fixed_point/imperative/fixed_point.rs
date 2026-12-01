@@ -4,8 +4,8 @@
 //! Q-format integer; the transcendentals compute one tier above storage and
 //! round once.
 
-use std::fmt;
-use std::ops::{Add, Sub, Mul, Div, Neg, AddAssign, SubAssign, MulAssign, DivAssign};
+use core::fmt;
+use core::ops::{Add, Sub, Mul, Div, Neg, AddAssign, SubAssign, MulAssign, DivAssign};
 
 use crate::fixed_point::canonical::{
     LazyExpr, StackValue, evaluate, gmath_parse, CompactShadow, FascFormat,
@@ -17,10 +17,84 @@ use crate::fixed_point::domains::binary_fixed::transcendental::sure;
 use crate::fixed_point::domains::binary_fixed::transcendental::sin_cos_tier_n_plus_1::sincos_q64_64_native;
 pub use crate::fixed_point::core_types::errors::OverflowDetected;
 
+/// Convert a signed `I1024` raw value at `src_f` fractional bits into storage
+/// word `S2` at `dst_f` fractional bits: exact shift when `dst_f >= src_f`,
+/// single nearest-ties-+∞ rounding when `dst_f < src_f`, `Err(TierOverflow)`
+/// if the result does not fit `S2`.
+pub(crate) fn convert_i1024_raw<S2: Storage>(
+    val: crate::fixed_point::I1024,
+    src_f: u32,
+    dst_f: u32,
+) -> Result<S2, OverflowDetected> {
+    use crate::fixed_point::I1024;
+    let res = if dst_f > src_f {
+        let sh = dst_f - src_f;
+        if val != I1024::ZERO && val.magnitude_bit_length() + sh > 1023 {
+            return Err(OverflowDetected::TierOverflow);
+        }
+        val.shl_bits(sh)
+    } else if dst_f == src_f {
+        val
+    } else {
+        let sh = src_f - dst_f;
+        if sh >= 1024 {
+            I1024::ZERO
+        } else {
+            let bump = if val.bit(sh - 1) { I1024::one() } else { I1024::ZERO };
+            val.shr_bits(sh) + bump
+        }
+    };
+    i1024_to_storage_checked::<S2>(res)
+}
+
+/// Range-checked conversion from `I1024` to any `Storage` word (`i32`..`I512`).
+pub(crate) fn i1024_to_storage_checked<S2: Storage>(
+    v: crate::fixed_point::I1024,
+) -> Result<S2, OverflowDetected> {
+    let bits = S2::BITS;
+    let n_words = ((bits + 63) / 64) as usize;
+    let sign_word = if bits == 32 {
+        let lo = v.words[0] as i64;
+        if (lo as i32 as i64) != lo {
+            return Err(OverflowDetected::TierOverflow);
+        }
+        if lo < 0 { u64::MAX } else { 0 }
+    } else if (v.words[n_words - 1] as i64) < 0 {
+        u64::MAX
+    } else {
+        0
+    };
+    for &w in &v.words[n_words..] {
+        if w != sign_word {
+            return Err(OverflowDetected::TierOverflow);
+        }
+    }
+    match bits {
+        32 | 64 => Ok(S2::from_i64(v.words[0] as i64)),
+        128 => Ok(S2::from_i128(((v.words[1] as u128) << 64 | (v.words[0] as u128)) as i128)),
+        _ => {
+            let bytes = S2::BYTES;
+            let mut be = [0u8; 64];
+            for i in 0..n_words {
+                let start = bytes - 8 * (i + 1);
+                be[start..start + 8].copy_from_slice(&v.words[i].to_be_bytes());
+            }
+            Ok(S2::from_be_slice(&be[..bytes]))
+        }
+    }
+}
+
 /// The engines reduce trigonometric arguments with a pi of fixed precision,
 /// so their error grows with |x| faster than the margin model assumes: above
-/// 2^24 the sure path (pi at 1500 bits) evaluates sin, cos and tan.
+/// `int_bits > 25` (`floor|x| >= 2^25 - 1`, and earlier on narrow wide words
+/// where `trig_extra` approaches the rounding window), we reduce with `sure`'s
+/// 1500-bit pi/2 first and then run the compute-tier engine on `r ∈ [0, pi/2)`.
 const TRIG_ENGINE_INT_BITS: u32 = 25;
+
+/// Extra margin bits for the exact-reduced compute-tier trig path:
+/// `r_c ∈ [0, pi/2)` has `int_bits <= 2` (`2 + 4 = 6`), plus 1 bit for the
+/// `< 1` compute-unit truncation error of `r_c`.
+const REDUCED_TRIG_EXTRA: u32 = 7;
 
 impl<S: PartialEq, const F: u32> PartialEq for Fixed<S, F> {
     #[inline]
@@ -33,14 +107,14 @@ impl<S: Eq, const F: u32> Eq for Fixed<S, F> {}
 
 impl<S: Ord, const F: u32> PartialOrd for Fixed<S, F> {
     #[inline]
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl<S: Ord, const F: u32> Ord for Fixed<S, F> {
     #[inline]
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.raw.cmp(&other.raw)
     }
 }
@@ -65,25 +139,25 @@ impl<S: Copy, const F: u32> Fixed<S, F> {
     pub fn raw_slice(values: &[Self]) -> &[S] {
         // SAFETY: `Fixed` is `repr(transparent)` over `S`:
         // same size, alignment and validity, so the slice layouts are equal.
-        unsafe { std::slice::from_raw_parts(values.as_ptr() as *const S, values.len()) }
+        unsafe { core::slice::from_raw_parts(values.as_ptr() as *const S, values.len()) }
     }
     /// View a slice of raw storage integers as values, without copying.
     #[inline]
     pub fn from_raw_slice(raws: &[S]) -> &[Self] {
         // SAFETY: as in `raw_slice`; every raw bit pattern is a valid value.
-        unsafe { std::slice::from_raw_parts(raws.as_ptr() as *const Self, raws.len()) }
+        unsafe { core::slice::from_raw_parts(raws.as_ptr() as *const Self, raws.len()) }
     }
     /// Mutable form of [`raw_slice`](Self::raw_slice).
     #[inline]
     pub fn raw_slice_mut(values: &mut [Self]) -> &mut [S] {
         // SAFETY: as in `raw_slice`; the borrow is exclusive.
-        unsafe { std::slice::from_raw_parts_mut(values.as_mut_ptr() as *mut S, values.len()) }
+        unsafe { core::slice::from_raw_parts_mut(values.as_mut_ptr() as *mut S, values.len()) }
     }
     /// Mutable form of [`from_raw_slice`](Self::from_raw_slice).
     #[inline]
     pub fn from_raw_slice_mut(raws: &mut [S]) -> &mut [Self] {
         // SAFETY: as in `raw_slice`; the borrow is exclusive.
-        unsafe { std::slice::from_raw_parts_mut(raws.as_mut_ptr() as *mut Self, raws.len()) }
+        unsafe { core::slice::from_raw_parts_mut(raws.as_mut_ptr() as *mut Self, raws.len()) }
     }
 }
 
@@ -180,6 +254,47 @@ where
     #[inline]
     pub fn is_zero(self) -> bool {
         self.raw == S::ZERO
+    }
+
+    /// Convert `self` (`Fixed<S, F>`) to another format `Fixed<S2, F2>`.
+    ///
+    /// - When `F2 >= F`: exact bit shift (no rounding); widening to a format
+    ///   with at least as many integer and fractional bits never fails.
+    /// - When `F2 < F`: single correct rounding to nearest, ties toward +∞.
+    /// - Returns `Err(TierOverflow)` if the converted (or rounded) value does
+    ///   not fit in `S2`.
+    #[inline]
+    pub fn try_convert<S2: Storage, const F2: u32>(self) -> Result<Fixed<S2, F2>, OverflowDetected>
+    where
+        Fixed<S2, F2>: FixedNum<Storage = S2>,
+    {
+        // Fast path: both words <= 64 bits and shift <= 60 fit comfortably in i128.
+        if S::BITS <= 64 && S2::BITS <= 64 {
+            let v = self.raw.word(0) as i64 as i128;
+            let res = if F2 > F {
+                v << (F2 - F)
+            } else if F2 == F {
+                v
+            } else {
+                let sh = F - F2;
+                (v >> sh) + ((v >> (sh - 1)) & 1)
+            };
+            return S2::from_i128_checked(res)
+                .map(Fixed::from_raw)
+                .ok_or(OverflowDetected::TierOverflow);
+        }
+        let wide = sure::to_i1024(self.raw);
+        convert_i1024_raw::<S2>(wide, F, F2).map(Fixed::from_raw)
+    }
+
+    /// Convert `self` to `Fixed<S2, F2>`, panicking if the result exceeds `S2`.
+    #[inline]
+    pub fn convert<S2: Storage, const F2: u32>(self) -> Fixed<S2, F2>
+    where
+        Fixed<S2, F2>: FixedNum<Storage = S2>,
+    {
+        self.try_convert::<S2, F2>()
+            .expect("Fixed::convert: value exceeds destination format range")
     }
 
     // ========================================================================
@@ -363,6 +478,33 @@ where
     #[inline]
     fn trig_extra(self) -> u32 { if S::BITS == 32 { 0 } else { self.int_bits() + 4 } }
 
+    /// Whether `self` should be reduced by `sure`'s 1500-bit pi/2 before
+    /// running the compute-tier trig engine.
+    #[inline]
+    fn needs_exact_trig_reduction(self) -> bool {
+        if S::BITS == 32 {
+            false
+        } else {
+            let limit = TRIG_ENGINE_INT_BITS.min(F.saturating_sub(20));
+            self.int_bits() > limit
+        }
+    }
+
+    /// Reduce `self` modulo pi/2 at 1500 bits, evaluate `(sin r, cos r)` on
+    /// the compute-tier engine for `r ∈ [0, pi/2)`, and map back to the
+    /// quadrant of `self`.
+    #[inline]
+    fn reduced_sincos_compute(self) -> (Compute<Self>, Compute<Self>) {
+        let (r_c, quad) = sure::reduce_half_pi_to_compute::<S, Compute<Self>>(self.raw, F, 2 * F);
+        let (s, c) = Self::sincos_at_compute_tier(r_c);
+        match quad {
+            0 => (s, c),
+            1 => (c, Self::compute_negate(s)),
+            2 => (Self::compute_negate(s), Self::compute_negate(c)),
+            _ => (Self::compute_negate(c), s),
+        }
+    }
+
     /// Bits of the integer part of |x| plus one (the argument's size, for
     /// errors that grow with it).
     #[inline]
@@ -525,23 +667,31 @@ where
     }
     /// Fallible sin(x).
     pub fn try_sin(self) -> Result<Self, OverflowDetected> {
-        if self.int_bits() > TRIG_ENGINE_INT_BITS { return sure::sin_cos_to_raw::<S>(self.raw, F, false).map(|raw| Self { raw }).ok_or(OverflowDetected::TierOverflow); }
-        let v = Self::direct_sin(Self::upscale_to_compute(self.raw));
-        Ok(Self { raw: Self::settle(v, self.trig_extra(), || sure::sin_cos_to_raw::<S>(self.raw, F, false))? })
+        let (v, extra) = if self.needs_exact_trig_reduction() {
+            (self.reduced_sincos_compute().0, REDUCED_TRIG_EXTRA)
+        } else {
+            (Self::direct_sin(Self::upscale_to_compute(self.raw)), self.trig_extra())
+        };
+        Ok(Self { raw: Self::settle(v, extra, || sure::sin_cos_to_raw::<S>(self.raw, F, false))? })
     }
     /// Fallible cos(x).
     pub fn try_cos(self) -> Result<Self, OverflowDetected> {
-        if self.int_bits() > TRIG_ENGINE_INT_BITS { return sure::sin_cos_to_raw::<S>(self.raw, F, true).map(|raw| Self { raw }).ok_or(OverflowDetected::TierOverflow); }
-        let v = Self::direct_cos(Self::upscale_to_compute(self.raw));
-        Ok(Self { raw: Self::settle(v, self.trig_extra(), || sure::sin_cos_to_raw::<S>(self.raw, F, true))? })
+        let (v, extra) = if self.needs_exact_trig_reduction() {
+            (self.reduced_sincos_compute().1, REDUCED_TRIG_EXTRA)
+        } else {
+            (Self::direct_cos(Self::upscale_to_compute(self.raw)), self.trig_extra())
+        };
+        Ok(Self { raw: Self::settle(v, extra, || sure::sin_cos_to_raw::<S>(self.raw, F, true))? })
     }
     /// Fused sin+cos: single shared range reduction at compute tier.
     /// Returns (sin(x), cos(x)). More efficient than separate try_sin + try_cos.
     pub fn try_sincos(self) -> Result<(Self, Self), OverflowDetected> {
-        if self.int_bits() > TRIG_ENGINE_INT_BITS { return Ok((self.try_sin()?, self.try_cos()?)); }
-        let compute_val = Self::upscale_to_compute(self.raw());
-        let (sin_c, cos_c) = Self::sincos_at_compute_tier(compute_val);
-        let extra = self.trig_extra();
+        let ((sin_c, cos_c), extra) = if self.needs_exact_trig_reduction() {
+            (self.reduced_sincos_compute(), REDUCED_TRIG_EXTRA)
+        } else {
+            let compute_val = Self::upscale_to_compute(self.raw());
+            (Self::sincos_at_compute_tier(compute_val), self.trig_extra())
+        };
         Ok((
             Self { raw: Self::settle(sin_c, extra, || sure::sin_cos_to_raw::<S>(self.raw, F, false))? },
             Self { raw: Self::settle(cos_c, extra, || sure::sin_cos_to_raw::<S>(self.raw, F, true))? },
@@ -571,19 +721,27 @@ where
     /// Fallible tan(x) = sin(x)/cos(x): `Err(DomainError)` if cos(x) is zero
     /// at the compute tier.
     pub fn try_tan(self) -> Result<Self, OverflowDetected> {
-        if self.int_bits() > TRIG_ENGINE_INT_BITS { return sure::tan_to_raw::<S>(self.raw, F).map(|raw| Self { raw }).ok_or(OverflowDetected::TierOverflow); }
-        let c = Self::upscale_to_compute(self.raw);
-        let s = Self::direct_sin(c);
-        let c_val = Self::direct_cos(c);
-        if Self::compute_is_zero(&c_val) { return Err(OverflowDetected::DomainError); }
-        let sure = || sure::tan_to_raw::<S>(self.raw, F);
+        let sure_fn = || sure::tan_to_raw::<S>(self.raw, F);
+        let ((s, c_val), base_extra, reduced) = if self.needs_exact_trig_reduction() {
+            (self.reduced_sincos_compute(), REDUCED_TRIG_EXTRA, true)
+        } else {
+            let c = Self::upscale_to_compute(self.raw);
+            (Self::sincos_at_compute_tier(c), self.trig_extra(), false)
+        };
+        if Self::compute_is_zero(&c_val) {
+            return if reduced {
+                sure_fn().map(|raw| Self { raw }).ok_or(OverflowDetected::TierOverflow)
+            } else {
+                Err(OverflowDetected::DomainError)
+            };
+        }
         let t = match Self::compute_checked_divide(s, c_val) {
             Ok(t) => t,
-            Err(_) => return Ok(Self { raw: sure().ok_or(OverflowDetected::TierOverflow)? }),
+            Err(_) => return Ok(Self { raw: sure_fn().ok_or(OverflowDetected::TierOverflow)? }),
         };
         // sin / cos near a pole multiplies the engines' error by about 1 + tan^2
         let t_int = Self::compute_int_bits(t);
-        Ok(Self { raw: Self::settle(t, self.trig_extra() + 2 * t_int + 2, sure)? })
+        Ok(Self { raw: Self::settle(t, base_extra + 2 * t_int + 2, sure_fn)? })
     }
     /// Fallible atan(x).
     pub fn try_atan(self) -> Result<Self, OverflowDetected> {
@@ -854,7 +1012,10 @@ impl<const F: u32> Fixed<i32, F> {
     }
 }
 
-impl Fixed<i64, 32> {
+impl<const F: u32> Fixed<i64, F>
+where
+    Self: FixedNum<Storage = i64>,
+{
     /// Fused sin+cos for wide-range angles that exceed storage-tier integer range.
     ///
     /// The angle is a raw i64 in **Q32.32 fixed-point format** (32 integer bits,
@@ -864,7 +1025,6 @@ impl Fixed<i64, 32> {
     /// Identical to [`sincos_wide_q64`](Self::sincos_wide_q64) of the angle
     /// shifted to Q64.64. Output sin/cos always fits in [-1, 1].
     pub fn sincos_wide(angle_q32_32: i64) -> (Self, Self) {
-        // Fixed Q32.32→Q64.64 upscale (always 32, independent of the format's F)
         Self::sincos_wide_q64((angle_q32_32 as i128) << 32)
     }
 
@@ -874,11 +1034,11 @@ impl Fixed<i64, 32> {
     /// rounds each result once to storage.
     pub fn sincos_wide_q64(angle_q64: i128) -> (Self, Self) {
         let (sin_q64, cos_q64) = sincos_q64_64_native(angle_q64);
-        // Q64.64 -> Q32.32: shift right 32 with rounding
-        let sin_round = (sin_q64 >> 31) & 1;
-        let cos_round = (cos_q64 >> 31) & 1;
-        let sin_raw = ((sin_q64 >> 32) + sin_round) as i64;
-        let cos_raw = ((cos_q64 >> 32) + cos_round) as i64;
+        let shift = 64 - F;
+        let sin_round = (sin_q64 >> (shift - 1)) & 1;
+        let cos_round = (cos_q64 >> (shift - 1)) & 1;
+        let sin_raw = ((sin_q64 >> shift) + sin_round) as i64;
+        let cos_raw = ((cos_q64 >> shift) + cos_round) as i64;
         (Self::from_raw(sin_raw), Self::from_raw(cos_raw))
     }
 }

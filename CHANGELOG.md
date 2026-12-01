@@ -5,6 +5,103 @@ All notable changes to gMath will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Additive and performance-focused: every pre-existing function returns the exact
+same integers, errors, and panics as 0.7.6 (and 0.7.2).
+
+### Added
+
+- **Cross-format conversions (U2 contract):**
+  - `Fixed::try_convert::<S2, F2>` and `Fixed::convert::<S2, F2>`, plus
+    `FixedVector::try_convert` and `FixedMatrix::try_convert`: exact bit-shift
+    widening, single-rounding narrowing (nearest, ties toward `+∞`), loud
+    `TierOverflow` on out-of-range outputs.
+  - `Fixed::from_bytes_converting`: reads serialized bytes of any supported
+    binary format and applies the same conversion contract (`from_bytes`
+    continues to reject foreign formats).
+- **General 64-bit fractional splits (`Fixed<i64, F>` for `2 <= F <= 62`):**
+  every format on `i64` storage (`Fixed<i64, 20>`, `Fixed<i64, 40>`,
+  `Fixed<i64, 48>`, `Fixed<i64, 56>`, etc.) now implements `FixedNum`,
+  `FascFormat`, all 17 correctly rounded transcendentals, fused ops, intervals,
+  exact predicates, and serialization, while keeping `Q32_32` (`F = 32`) on its
+  existing direct Q64.64 engine path.
+- **Correctly rounded fast-stage fused activations:**
+  `fused::silu_slice`, `silu_into`, `silu_in_place`, `silu_wide_slice`,
+  `silu_wide_into`, `sigmoid_mul_exact_slice`, `sigmoid_mul_exact_into`, and
+  `sigmoid_mul_exact_in_place` — exact value rounded once to storage, using the
+  table-driven `i32` fast stage with exact fallback (pre-0.7.2 `fused::silu`
+  and `fused::sigmoid_mul` remain untouched and bit-identical).
+- **ARM64 / AArch64 NEON SIMD paths:** `bounded_dot_neon`, `unchecked_dot_neon`,
+  `max_abs_neon`, `mix_row_neon`, and `mix_rows4_neon` wired behind
+  `Storage::dot_acc_fast`, `dot_many_into_fast`, and `mix_numerators_fast` on
+  `aarch64` for the 32-bit word (bit-identical to the scalar and AVX2 paths).
+- **`Hash`, expanded `serde`, decimal math ops, and imperative decimal linalg:**
+  - `Hash` derived on `Fixed<S, F>`, `Interval<T>`, `DecimalInterval<D>`,
+    `I256`, `I512`, `I1024`, `I2048`, `D256`, and `D512`.
+  - `serde` (`Serialize`/`Deserialize`) implemented for `DecimalFixed<D>`,
+    `Interval<Fixed<S, F>>`, `DecimalInterval<D>`, `DecimalVector<D>`, and
+    `DecimalMatrix<D>`.
+  - `DecimalFixed::{rem, try_rem, powf, try_powf, exp2, try_exp2, log2,
+    try_log2, log10, try_log10, log, try_log}` (plus `Rem` / `RemAssign`),
+    with exact 2048-bit rational exponentiation for integer exponents so
+    half-unit banker's-rounding ties are exact.
+  - `DecimalVector<D>` and `DecimalMatrix<D>`: imperative decimal linear algebra
+    with `D256` single-rounding `dot`, `mul_vector`, and `mat_mul` (default
+    half-even plus `_with(DecimalRounding)` variants) and exact 0-ULP `length`.
+- **`#![no_std]` + `alloc` build mode:** `default = ["std"]`; building with
+  `default-features = false` compiles the library against `core` + `alloc`
+  (compatible with `--features serde` and `--features infinite-precision`,
+  bit-identical results). The `gmath` CLI binary requires `std`.
+
+### Changed
+
+- **Large-argument `sin`/`cos`/`sincos`/`tan` (20–85× faster, output-neutral):**
+  replaced the direct 1000-bit `sure` Taylor fallback for large arguments with
+  exact 1500-bit `pi/2` Payne-Hanek range reduction (`sure::reduce_half_pi_to_compute`)
+  followed by the format's normal compute-tier `sincos` engine (and switched
+  `try_tan` and `exact::Fast::sin_cos` to a single `sincos` call). Moved
+  `sure::ln2()` and `sure::half_pi_2048()` to compile-time `const` evaluation.
+  Measured (release, non-LTO, i7-7700): Q64.64 at `|x| ~ 2^48` drops from
+  ~30.3 µs to ~0.76 µs/call; Q32.32 at `|x| ~ 2^28` drops from ~29.6 µs to
+  ~0.44 µs/call.
+- **Zero-allocation `fused::softcap_in_place` and stack scratch for
+  `fused::softmax` / `softmax_mix*`:** `softcap_in_place` no longer copies
+  the input slice to a temporary `Vec`, and `softmax` / `softmax_mix*` use a
+  256-element stack scratch buffer for small slices (`<= 256` elements,
+  `size_of <= 32` bytes), eliminating per-call heap allocations in attention
+  hot loops.
+
+### Fixed
+
+- **`fused::rms_reciprocal` for asymmetric fractional splits:** replaced the
+  hardcoded `4 * F - 1` bit-budget assumption with `<Compute as WideInt>::BITS - 1`
+  and `compute_mul_div_int`, fixing a `DivisionByZero` failure on high-fraction
+  asymmetric splits such as `Fixed<i64, 48>` and `Fixed<i64, 56>`.
+
+### Validation
+
+- `tests/large_trig_validation.rs`: 1,358 mpmath references (650 digits) across
+  Q32.32, Q64.64, Q128.128, Q256.256 (`sin`, `cos`, `tan`, `sincos`), 2,000
+  random differential checks vs `sure`, canonical parity, and regression timing
+  bounds.
+- `tests/softcap_validation.rs`: 160-digit mpmath references for `silu_slice`,
+  `silu_in_place`, `silu_wide_slice`, `sigmoid_mul_exact_slice`,
+  `sigmoid_mul_exact_in_place`, and stack-vs-heap `softmax` scratch parity across
+  all six formats.
+- `tests/cross_format_conversion_validation.rs`: lossless widening, exact-tie
+  narrowing, overflow/min/max boundaries, vector/matrix conversions, and
+  `from_bytes_converting`.
+- `tests/i64_splits_validation.rs`: 882 mpmath references (160 digits) across
+  `Fixed<i64, F>` for `F = 16, 20, 32, 40, 48, 56`, edge splits `F = 2, 62`,
+  fused ops, intervals, predicates, serialization, and canonical parity.
+- `tests/decimal_extensions_validation.rs`: 228 mpmath references (160 digits)
+  for `DecimalFixed::{powf, exp2, log2, log10, log}` at `D = 2, 6, 12, 18`
+  including exact half-to-even ties, `DecimalVector`/`DecimalMatrix` exact
+  `Fraction` and `mpmath` checks, `Hash`, and `serde` round-trips.
+- `differential/tests/differential_072_validation.rs`: 0 differences against
+  published 0.7.2 on all pre-existing functions.
+
 ## [0.7.6] - 2026-11-26
 
 Additive: nothing already shipped changes; every existing function returns

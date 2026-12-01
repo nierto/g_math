@@ -8,8 +8,6 @@
 //! - `"binary:ternary"`: parse all inputs as Binary, convert result to Ternary
 //! - `"decimal:symbolic"`: parse all inputs as Decimal, convert result to Symbolic
 
-use core::cell::Cell;
-
 /// Which domain computes the expression
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComputeMode {
@@ -86,24 +84,76 @@ impl GmathMode {
     }
 }
 
-// Thread-local mode state (mirrors EVALUATOR pattern)
+// Thread-local mode state under `std`, process-global atomic under `no_std`.
+#[cfg(feature = "std")]
 thread_local! {
-    static GMATH_MODE: Cell<GmathMode> = Cell::new(GmathMode::default());
+    static GMATH_MODE: core::cell::Cell<GmathMode> = core::cell::Cell::new(GmathMode::default());
 }
 
-/// Set the compute:output mode for the current thread
+#[cfg(not(feature = "std"))]
+static GMATH_MODE_BITS: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+#[cfg(not(feature = "std"))]
+fn encode_mode(mode: GmathMode) -> u8 {
+    let c = match mode.compute {
+        ComputeMode::Auto => 0,
+        ComputeMode::Binary => 1,
+        ComputeMode::Decimal => 2,
+        ComputeMode::Symbolic => 3,
+        ComputeMode::Ternary => 4,
+    };
+    let o = match mode.output {
+        OutputMode::Auto => 0,
+        OutputMode::Binary => 1,
+        OutputMode::Decimal => 2,
+        OutputMode::Symbolic => 3,
+        OutputMode::Ternary => 4,
+    };
+    c | (o << 4)
+}
+
+#[cfg(not(feature = "std"))]
+fn decode_mode(bits: u8) -> GmathMode {
+    let compute = match bits & 0x0f {
+        1 => ComputeMode::Binary,
+        2 => ComputeMode::Decimal,
+        3 => ComputeMode::Symbolic,
+        4 => ComputeMode::Ternary,
+        _ => ComputeMode::Auto,
+    };
+    let output = match (bits >> 4) & 0x0f {
+        1 => OutputMode::Binary,
+        2 => OutputMode::Decimal,
+        3 => OutputMode::Symbolic,
+        4 => OutputMode::Ternary,
+        _ => OutputMode::Auto,
+    };
+    GmathMode { compute, output }
+}
+
+/// Set the compute:output mode for the current thread (or process under `no_std`).
 pub fn set_mode(mode: GmathMode) {
+    #[cfg(feature = "std")]
     GMATH_MODE.with(|m| m.set(mode));
+    #[cfg(not(feature = "std"))]
+    GMATH_MODE_BITS.store(encode_mode(mode), core::sync::atomic::Ordering::Relaxed);
 }
 
-/// Get the current compute:output mode for the current thread
+/// Get the current compute:output mode for the current thread (or process under `no_std`).
 pub fn get_mode() -> GmathMode {
-    GMATH_MODE.with(|m| m.get())
+    #[cfg(feature = "std")]
+    {
+        GMATH_MODE.with(|m| m.get())
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        decode_mode(GMATH_MODE_BITS.load(core::sync::atomic::Ordering::Relaxed))
+    }
 }
 
 /// Reset to default Auto:Auto mode
 pub fn reset_mode() {
-    GMATH_MODE.with(|m| m.set(GmathMode::default()));
+    set_mode(GmathMode::default());
 }
 
 #[cfg(test)]

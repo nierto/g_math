@@ -26,12 +26,16 @@ pub mod transcendental;
 // Certified interval arithmetic over DecimalFixed (public API: DecimalInterval)
 pub mod decimal_interval;
 
+// Direct imperative vectors and matrices over DecimalFixed (public API: DecimalVector, DecimalMatrix)
+pub mod decimal_linalg;
+
 // Re-export the main DecimalFixed types
 pub use decimal_fixed::{
     DecimalFixed, DecimalFixed2, DecimalFixed3, DecimalFixed6, DecimalFixed9,
     Currency, HighPrecisionCurrency, DecimalRounding, ParseError, compile_time_power_of_10
 };
 pub use decimal_interval::DecimalInterval;
+pub use decimal_linalg::{DecimalMatrix, DecimalVector};
 
 // Universal 6-tier decimal types for FASC + UGOD
 pub use decimal_types::{

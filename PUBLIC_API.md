@@ -71,6 +71,8 @@ Modules: g_math::fixed_point, Fixed<S, F>, FixedNum and the aliases (re-exported
 | `HighPrecisionCurrency` | `domains::decimal_fixed` |
 | `DecimalRounding` | `domains::decimal_fixed` |
 | `DecimalInterval` | `domains::decimal_fixed` |
+| `DecimalMatrix` | `domains::decimal_fixed` |
+| `DecimalVector` | `domains::decimal_fixed` |
 | `DecimalTier` | `domains::decimal_fixed::transcendental` |
 | `Dp` | `domains::decimal_fixed::transcendental` |
 | `OverflowDetected` | `crate::fixed_point::core_types::errors` |
@@ -132,6 +134,8 @@ A fixed-point number: the raw integer `raw` stands for `raw / 2^F`.
 | `abs` | Absolute value. |
 | `is_negative` | Check if negative. |
 | `is_zero` | Check if zero. |
+| `try_convert` | Convert `self` (`Fixed<S, F>`) to another format `Fixed<S2, F2>`. |
+| `convert` | Convert `self` to `Fixed<S2, F2>`, panicking if the result exceeds `S2`. |
 | `from_f32` | Create from an f32 value, truncated toward zero to the format's raw step. |
 | `try_from_f32` | Create from an f32 value like `from_f32`, returning an error instead of panicking. |
 | `from_f64` | Create from an f64 value, truncated toward zero to the format's raw step. |
@@ -209,6 +213,7 @@ A dynamically-sized vector of fixed-point values.
 | `length` | Length (Euclidean norm): the sum of squares and the root at the compute tier, one rounding (was `length_squared().sqrt()`: two roundings, and an overflow once the squared length left storage). |
 | `normalize` | Normalize in place (divide each component by length). |
 | `normalized` | Return a normalized copy. |
+| `try_convert` | Convert every component to another fixed-point format `Fixed<S2, F2>`. |
 | `map` | Apply a function to each component, returning a new vector. |
 | `iter` | Iterator over components. |
 | `iter_mut` | Mutable iterator over components. |
@@ -239,6 +244,7 @@ A row-major matrix of fixed-point values of one format.
 | `set` | Set element at (row, col). |
 | `from_slice` | Create from a flat slice of values in row-major order. |
 | `from_fn` | Create from a function: M\[i\]\[j\] = f(i, j). |
+| `try_convert` | Convert every entry to another fixed-point format `Fixed<S2, F2>`. |
 | `identity` | Identity matrix of size n×n. |
 | `diagonal` | Diagonal matrix from a vector. |
 | `transpose` | Transpose: Aᵀ\[i\]\[j\] = A\[j\]\[i\]. |
@@ -254,7 +260,7 @@ A row-major matrix of fixed-point values of one format.
 
 ## DecimalFixed
 
-Modules: DecimalFixed
+Modules: DecimalFixed, DecimalVector / DecimalMatrix
 
 | Item | Kind | Summary |
 | --- | --- | --- |
@@ -279,6 +285,8 @@ Exact decimal fixed-point arithmetic with configurable precision
 | `MIN_VALUE` | Minimum safe value before underflow |
 | `ZERO` | Zero value |
 | `ONE` | One value |
+| `try_rem` | Exact remainder `self % other` (`self - trunc(self / other) * other`). |
+| `rem` | Exact remainder `self % other`, panicking on division by zero. |
 | `from_raw` | Create from raw scaled value (internal use) |
 | `from_integer` | Create from integer value (no decimal part) |
 | `try_from_integer` | Create from integer value, `Err(TierOverflow)` when `int_val * 10^DECIMALS` leaves i128. |
@@ -353,6 +361,75 @@ Exact decimal fixed-point arithmetic with configurable precision
 | `try_acosh` | Fallible `acosh(x)`, `Err(DomainError)` for x < 1. |
 | `atanh` | `atanh(x)` = ln((1+x)/(1-x)) / 2, composed at the compute tier. |
 | `try_atanh` | Fallible `atanh(x)`, `Err(DomainError)` for \|x\| >= 1. |
+| `powf` | `self^exp` composed at the decimal compute tier with a single banker's rounding. |
+| `try_powf` | Fallible `self^exp`. |
+| `exp2` | `2^self` at the decimal compute tier (exact rational rounding for integer exponents). |
+| `try_exp2` | Fallible `2^self`, `Err(TierOverflow)` when out of range. |
+| `log2` | Base-2 logarithm `log2(self)`. |
+| `try_log2` | Fallible `log2(self)`, `Err(DomainError)` for `self <= 0`. |
+| `log10` | Base-10 logarithm `log10(self)`. |
+| `try_log10` | Fallible `log10(self)`, `Err(DomainError)` for `self <= 0`. |
+| `log` | Logarithm `log_base(self)`. |
+| `try_log` | Fallible `log_base(self)`, `Err(DomainError)` for `self <= 0`, `base <= 0`, or `base == 1`. |
+
+### DecimalVector
+
+Imperative vector of exact base-10 [`DecimalFixed<D>`] values.
+
+| Method | Summary |
+| --- | --- |
+| `new` | Zero vector of length `dim`. |
+| `from_slice` | Construct from a slice. |
+| `from_vec` | Construct from a `Vec` without copying. |
+| `len` | Number of components. |
+| `is_empty` | Whether the vector has zero components. |
+| `as_slice` | Underlying slice. |
+| `as_mut_slice` | Mutable underlying slice. |
+| `try_add` | Checked element-wise addition. |
+| `try_sub` | Checked element-wise subtraction. |
+| `try_neg` | Checked element-wise negation. |
+| `try_scale_with` | Scale every component by `scalar` using `mode`. |
+| `try_scale` | Scale every component by `scalar` (banker's rounding). |
+| `scale` | Scale every component by `scalar`, panicking on overflow. |
+| `try_sum` | Exact sum of all components (no rounding; fails on overflow). |
+| `sum` | Exact sum of all components, panicking on overflow. |
+| `try_dot_with` | Exact `D256`-accumulated dot product rounded once under `mode`. |
+| `try_dot` | Exact `D256`-accumulated dot product rounded once (banker's rounding). |
+| `dot` | Exact `D256`-accumulated dot product rounded once, panicking on overflow. |
+| `try_length_squared` | Squared Euclidean norm `self . self` (one rounding from exact 256-bit sum). |
+| `length_squared` | Squared Euclidean norm `self . self`, panicking on overflow. |
+| `try_length` | Proven correctly rounded Euclidean norm `sqrt(sum x_i^2)` (0 ULP). |
+| `length` | Proven correctly rounded Euclidean norm, panicking on overflow. |
+| `map` | Apply `f` to every component. |
+| `iter` | Iterator over components. |
+| `iter_mut` | Mutable iterator over components. |
+
+### DecimalMatrix
+
+Imperative row-major matrix of exact base-10 [`DecimalFixed<D>`] values.
+
+| Method | Summary |
+| --- | --- |
+| `new` | Zero matrix of shape `rows x cols`. |
+| `from_slice` | Construct from a row-major flat slice. |
+| `from_fn` | Construct from a generator `f(row, col)`. |
+| `identity` | `n x n` identity matrix. |
+| `rows` |  |
+| `cols` |  |
+| `as_slice` |  |
+| `get` |  |
+| `set` |  |
+| `transpose` | Transpose of `self`. |
+| `try_trace` | Trace of a square matrix (exact sum of diagonal). |
+| `trace` | Trace of a square matrix, panicking on overflow. |
+| `try_add` | Checked element-wise addition. |
+| `try_sub` | Checked element-wise subtraction. |
+| `try_mul_vector_with` | Matrix-vector product `self * v` with exact `D256` row accumulation and one rounding per entry under `mode`. |
+| `try_mul_vector` | Matrix-vector product `self * v` (banker's rounding). |
+| `mul_vector` | Matrix-vector product `self * v`, panicking on overflow. |
+| `try_mat_mul_with` | Matrix-matrix product `self * other` with exact `D256` inner products and one rounding per output entry under `mode`. |
+| `try_mat_mul` | Matrix-matrix product `self * other` (banker's rounding). |
+| `mat_mul` | Matrix-matrix product `self * other`, panicking on overflow. |
 
 ## Fused operations
 
@@ -383,7 +460,7 @@ Modules: g_math::fixed_point::imperative::fused
 | `sigmoid_mul_in_place` | fn | [`sigmoid_mul`] in place: `x[i] *= sigmoid(gate[i])`. |
 | `softcap` | fn | `cap * tanh(x / cap)` (a logit or activation softcap), the exact value rounded once to storage: nearest, ties toward +infinity. |
 | `softcap_slice` | fn | [`softcap`] element by element. |
-| `softcap_in_place` | fn | [`softcap`] in place. |
+| `softcap_in_place` | fn | [`softcap`] in place (zero allocation). |
 | `softcap_wide_slice` | fn | [`softcap`] of wide inputs: raws at `2F` fraction bits (the compute word, as a wide-output matvec returns them), the result rounded once to storage. |
 | `softcapped_swiglu` | fn | The softcapped SwiGLU of one gate and one up value: `gate_cap * tanh(gate / gate_cap) * sigmoid(gate) * up_cap * tanh(up / up_cap)` (the sigmoid sees the raw gate; the caps bound the linear gate factor and `up`), the exact value rounded once to storage: nearest, ties toward +infinity. |
 | `softcapped_swiglu_interleaved` | fn | [`softcapped_swiglu`] over interleaved pairs, as a fused gate/up projection lays them out: `gate_up[2j]` is gate `j`, `gate_up[2j + 1]` is up `j`; the result has `gate_up.len() / 2` values. |
@@ -392,6 +469,14 @@ Modules: g_math::fixed_point::imperative::fused
 | `softcapped_swiglu_interleaved_wide_into` | fn | [`softcapped_swiglu_interleaved_wide`] into a caller buffer of `gate_up.len() / 2` values. |
 | `sigmoid_mul_wide_slice` | fn | `x * sigmoid(gate)` for wide inputs (raws at `2F` fraction bits, the compute word, as wide-output matvecs return them; a storage value widens exactly as `raw << F`), the exact value rounded once to storage: nearest, ties toward +infinity. |
 | `sigmoid_mul_wide_into` | fn | [`sigmoid_mul_wide_slice`] into a caller buffer of `x.len()` values. |
+| `sigmoid_mul_exact_slice` | fn | Correctly rounded `x[i] * sigmoid(gate[i])` over storage slices: the exact value rounded once to storage (nearest, ties toward +infinity), using the table-driven fast stage on 32-bit words (~13 ns/element) with exact fallback. |
+| `sigmoid_mul_exact_into` | fn | [`sigmoid_mul_exact_slice`] writing into a caller buffer (zero allocation). |
+| `sigmoid_mul_exact_in_place` | fn | [`sigmoid_mul_exact_slice`] in place: `x[i] = x[i] * sigmoid(gate[i])` (zero allocation). |
+| `silu_slice` | fn | Correctly rounded SiLU `x * sigmoid(x)` over a slice: the exact value rounded once to storage (nearest, ties toward +infinity), using the table-driven fast stage on 32-bit words (~13 ns/element) with exact fallback. |
+| `silu_into` | fn | [`silu_slice`] writing into a caller buffer (zero allocation). |
+| `silu_in_place` | fn | [`silu_slice`] in place: `x[i] = silu(x[i])` (zero allocation). |
+| `silu_wide_slice` | fn | Correctly rounded SiLU `x * sigmoid(x)` on wide inputs (raws at `2F` fraction bits, as wide-output matvecs return them), rounded once to storage. |
+| `silu_wide_into` | fn | [`silu_wide_slice`] writing into a caller buffer (zero allocation). |
 | `softcap_top_k` | fn | The `k` largest values of [`softcap`] over `logits` with their indices, largest first, ties by lower index: exactly what softcapping every logit and sorting would give, at the cost of a selection and about `k` softcaps. |
 | `entropy` | fn | Shannon entropy `-sum(w * ln(w))` in nats, the terms accumulated at the wide tier and the sum rounded to storage once. |
 | `dot_many` | fn | One query against many keys stored in one contiguous buffer: element `k` of the result is `dot(query, keys_flat[k * dim..(k + 1) * dim])`, each accumulated at the compute tier and rounded to storage once, exactly as [`dot`] and `FixedVector::<Fixed<S, F>>::dot` round. |
@@ -1313,6 +1398,7 @@ Modules: g_math::fixed_point::imperative::serialization
 | --- | --- |
 | `to_bytes` | Serialize with the format tag (big-endian). |
 | `from_bytes` | Deserialize bytes written by [`Self::to_bytes`] for this format. |
+| `from_bytes_converting` | Deserialize bytes written by [`Self::to_bytes`] of ANY supported format, converting to `Self` with the crate's cross-format rounding contract: exact when widening, single nearest-ties-+∞ rounding when narrowing, `Err(TierOverflow)` if the value does not fit `Self`, and `Err(InvalidInput)` if the tag or byte length is malformed. |
 | `from_bytes_legacy` | Deserialize bytes written by `to_bytes` of a 0.6.x build: a one-byte profile tag and the raw bytes. |
 | `to_raw_bytes` | Serialize raw storage only (no tag), big-endian. |
 | `from_raw_bytes` | Deserialize raw storage only (no tag), big-endian. |
@@ -1367,4 +1453,5 @@ A serializable point on a manifold with its manifold type.
 | `visit_bytes` |  |
 | `visit_byte_buf` |  |
 | `visit_seq` |  |
+| `visit_str` |  |
 

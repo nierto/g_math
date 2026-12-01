@@ -17,6 +17,8 @@
 //! tensor involves nested finite differences → O(h²) total error; Q256.256
 //! recommended for curvature computations.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::tensor::Tensor;

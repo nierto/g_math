@@ -2,6 +2,8 @@
 //!
 //! Norms, least-squares, SPD inverse, condition number, pseudoinverse, rank, nullspace.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::decompose::{lu_decompose, qr_decompose, cholesky_decompose, svd_decompose};

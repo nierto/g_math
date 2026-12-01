@@ -32,7 +32,7 @@ use crate::fixed_point::width::WideInt;
 use super::decimal_compute::{decimal_compute_one, decimal_compute_add, decimal_compute_sub, decimal_compute_mul, decimal_compute_neg};
 use super::hp::*;
 use crate::fixed_point::domains::symbolic::rational::rational_number::OverflowDetected;
-use std::rc::Rc;
+use alloc::rc::Rc;
 
 // ============================================================================
 // pi AT 2 C::HP_DP DIGITS (built once per thread)

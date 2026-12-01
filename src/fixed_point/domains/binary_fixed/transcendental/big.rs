@@ -171,8 +171,15 @@ impl Big {
     /// method error below `pi e^-4n` (n = 180: below 2^-1036). Computed once
     /// per thread.
     pub fn euler_gamma() -> BigResult {
-        thread_local! { static G: BigResult = Big::euler_gamma_uncached(); }
-        G.with(|g| *g)
+        #[cfg(feature = "std")]
+        {
+            thread_local! { static G: BigResult = Big::euler_gamma_uncached(); }
+            G.with(|g| *g)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            Big::euler_gamma_uncached()
+        }
     }
 
     fn euler_gamma_uncached() -> BigResult {

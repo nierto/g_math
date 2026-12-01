@@ -4,9 +4,12 @@
 //! matrix multiply, matrix-vector multiply accumulate at tier N+1 and
 //! round once at the end.
 
-use std::ops::{Add, Sub, Neg, Mul};
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
+use core::ops::{Add, Sub, Neg, Mul};
 use super::kernels;
 use super::FixedVector;
+use crate::fixed_point::core_types::errors::OverflowDetected;
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};
 use crate::fixed_point::width::Storage;
 
@@ -99,6 +102,21 @@ where
             }
         }
         Self { rows, cols, data }
+    }
+
+    /// Convert every entry to another fixed-point format `Fixed<S2, F2>`.
+    ///
+    /// Exact when widening, single nearest-ties-+∞ rounding when narrowing,
+    /// `Err(TierOverflow)` if any entry exceeds the destination range.
+    pub fn try_convert<S2: Storage, const F2: u32>(&self) -> Result<FixedMatrix<Fixed<S2, F2>>, OverflowDetected>
+    where
+        Fixed<S2, F2>: FixedNum<Storage = S2>,
+    {
+        let mut out = Vec::with_capacity(self.data.len());
+        for &v in &self.data {
+            out.push(v.try_convert::<S2, F2>()?);
+        }
+        Ok(FixedMatrix { rows: self.rows, cols: self.cols, data: out })
     }
 
     /// Identity matrix of size n×n.

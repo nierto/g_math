@@ -82,10 +82,10 @@ pub fn decimal_sqrt<C: DecimalWord>(x: C) -> Result<C, OverflowDetected> {
         let sum = decimal_compute_add(y, x_div_y);
         let new_y = decimal_compute_halve(sum);
 
-        if decimal_compute_cmp(&new_y, &y) == std::cmp::Ordering::Equal {
+        if decimal_compute_cmp(&new_y, &y) == core::cmp::Ordering::Equal {
             return Ok(new_y);
         }
-        if decimal_compute_cmp(&new_y, &prev) == std::cmp::Ordering::Equal {
+        if decimal_compute_cmp(&new_y, &prev) == core::cmp::Ordering::Equal {
             return Ok(new_y);
         }
         prev = y;

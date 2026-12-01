@@ -5,12 +5,14 @@
 //! ARCHITECTURE: Scaled integer arithmetic with deterministic rounding
 
 // Import domain-specific decimal integer types
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::{banker_round_decimal_i128, mul_i128_to_d256, negate_d256, D256};
 use super::d256::divmod_d256_by_d256;
 use crate::fixed_point::core_types::errors::OverflowDetected;
 use super::transcendental::{DecimalTier, DecimalWord, Dp};
-use std::fmt;
-use std::str::FromStr;
+use core::fmt;
+use core::str::FromStr;
 
 /// Exact decimal fixed-point arithmetic with configurable precision
 /// 
@@ -63,7 +65,7 @@ impl fmt::Display for ParseError {
     }
 }
 
-impl std::error::Error for ParseError {}
+impl core::error::Error for ParseError {}
 
 impl<const DECIMALS: u8> DecimalFixed<DECIMALS> {
     /// Scale factor: 10^DECIMALS computed at compile time
@@ -81,6 +83,28 @@ impl<const DECIMALS: u8> DecimalFixed<DECIMALS> {
     /// One value
     pub const ONE: Self = Self { value: Self::SCALE };
     
+    /// Exact remainder `self % other` (`self - trunc(self / other) * other`).
+    ///
+    /// Because both operands share scale `10^DECIMALS`, the remainder on their
+    /// scaled integers is mathematically exact with zero rounding error.
+    /// Returns `Err(DivisionByZero)` when `other == 0`.
+    #[inline]
+    pub fn try_rem(self, other: Self) -> Result<Self, OverflowDetected> {
+        if other.value == 0 {
+            return Err(OverflowDetected::DivisionByZero);
+        }
+        if self.value == i128::MIN && other.value == -1 {
+            return Ok(Self::ZERO);
+        }
+        Ok(Self { value: self.value % other.value })
+    }
+
+    /// Exact remainder `self % other`, panicking on division by zero.
+    #[inline]
+    pub fn rem(self, other: Self) -> Self {
+        self.try_rem(other).expect("DecimalFixed::rem: division by zero")
+    }
+
     /// Create from raw scaled value (internal use)
     #[inline(always)]
     pub const fn from_raw(value: i128) -> Self {
@@ -1194,7 +1218,7 @@ where
             decimal_compute_div, decimal_compute_is_negative, decimal_compute_cmp,
             decimal_compute_neg, decimal_compute_from_int,
         };
-        use std::cmp::Ordering;
+        use core::cmp::Ordering;
         let one: C = decimal_compute_one();
         let saturate = if decimal_compute_is_negative(&xc) { decimal_compute_neg(one) } else { one };
         // |x| > bound without forming |x| (the compute minimum has no negation)
@@ -1340,10 +1364,216 @@ where
         }
         self.run(Self::atanh_core, |_| false, Self::atanh_core).map(|value| Self { value })
     }
+
+    fn powf_core<C: DecimalWord>(base: C, exp: C) -> Result<C, OverflowDetected> {
+        use super::transcendental::{decimal_exp, decimal_ln};
+        use super::transcendental::decimal_compute::try_decimal_compute_mul;
+        decimal_exp(try_decimal_compute_mul(exp, decimal_ln(base)?)?)
+    }
+
+    /// `self^exp` composed at the decimal compute tier with a single banker's
+    /// rounding. Exact integer exponents use exact rational exponentiation
+    /// (guaranteeing exact half-to-even ties such as `(-1.5)^3 = -3.375 -> -3.38`
+    /// at `D = 2`) before falling back to `exp(exp * ln(|self|))` for huge
+    /// intermediates. Supports positive bases for any exponent, zero base for
+    /// positive exponents (`0^0 = 1`), and negative bases for exact integer
+    /// exponents.
+    pub fn powf(&self, exp: Self) -> Self {
+        Self::done(self.try_powf(exp), "decimal powf")
+    }
+
+    /// Fallible `self^exp`.
+    ///
+    /// Returns `Err(DomainError)` for a negative base with a non-integer
+    /// exponent, `Err(DivisionByZero)` for `0^y` with `y < 0`, and
+    /// `Err(TierOverflow)` when the result leaves i128 at `DECIMALS`.
+    pub fn try_powf(&self, exp: Self) -> Result<Self, OverflowDetected> {
+        if exp.value == 0 || self.value == Self::SCALE {
+            return Ok(Self::ONE);
+        }
+        if self.value == 0 {
+            return if exp.value > 0 {
+                Ok(Self::ZERO)
+            } else {
+                Err(OverflowDetected::DivisionByZero)
+            };
+        }
+        if exp.value % Self::SCALE == 0 {
+            let k = exp.value / Self::SCALE;
+            if k == 1 {
+                return Ok(*self);
+            }
+            if k == -1 {
+                return Self::ONE.try_div(*self);
+            }
+            let neg_result = self.value < 0 && (k & 1) != 0;
+            if let Some(res) = exact_decimal_powi(self.value.unsigned_abs(), Self::SCALE as u128, k, neg_result) {
+                return res.map(|value| Self { value });
+            }
+            if self.value < 0 {
+                let abs_raw = self.value.checked_neg().ok_or(OverflowDetected::TierOverflow)?;
+                let mag = Self { value: abs_raw }
+                    .run2(exp, Self::powf_core, Self::powf_core)
+                    .map(|value| Self { value })?;
+                return if neg_result {
+                    mag.value
+                        .checked_neg()
+                        .map(|value| Self { value })
+                        .ok_or(OverflowDetected::TierOverflow)
+                } else {
+                    Ok(mag)
+                };
+            }
+        } else if self.value < 0 {
+            return Err(OverflowDetected::DomainError);
+        }
+        self.run2(exp, Self::powf_core, Self::powf_core)
+            .map(|value| Self { value })
+    }
+
+    fn exp2_core<C: DecimalWord>(xc: C) -> Result<C, OverflowDetected> {
+        use super::transcendental::{decimal_exp, decimal_ln};
+        use super::transcendental::decimal_compute::{decimal_compute_from_int, try_decimal_compute_mul};
+        let ln2 = decimal_ln(decimal_compute_from_int::<C>(2))?;
+        decimal_exp(try_decimal_compute_mul(xc, ln2)?)
+    }
+
+    /// `2^self` at the decimal compute tier (exact rational rounding for
+    /// integer exponents).
+    pub fn exp2(&self) -> Self {
+        Self::done(self.try_exp2(), "decimal exp2 overflow")
+    }
+
+    /// Fallible `2^self`, `Err(TierOverflow)` when out of range.
+    pub fn try_exp2(&self) -> Result<Self, OverflowDetected> {
+        if self.value == 0 {
+            return Ok(Self::ONE);
+        }
+        if self.value % Self::SCALE == 0 {
+            let k = self.value / Self::SCALE;
+            if k > 0 {
+                if k >= 127 {
+                    return Err(OverflowDetected::TierOverflow);
+                }
+                let pow2 = 1i128 << (k as u32);
+                let val = pow2.checked_mul(Self::SCALE).ok_or(OverflowDetected::TierOverflow)?;
+                return Ok(Self { value: val });
+            } else {
+                let m = k.unsigned_abs();
+                if m >= 128 {
+                    return Ok(Self::ZERO);
+                }
+                let den = 1u128 << (m as u32);
+                let scale = Self::SCALE as u128;
+                let mut q = scale / den;
+                let r = scale % den;
+                let half = den >> 1;
+                if r > half || (r == half && (q & 1) != 0) {
+                    q += 1;
+                }
+                return Ok(Self { value: q as i128 });
+            }
+        }
+        self.run(Self::exp2_core, |_| false, Self::exp2_core)
+            .map(|value| Self { value })
+    }
+
+    fn log2_core<C: DecimalWord>(xc: C) -> Result<C, OverflowDetected> {
+        use super::transcendental::decimal_ln;
+        use super::transcendental::decimal_compute::{decimal_compute_div, decimal_compute_from_int};
+        let ln2 = decimal_ln(decimal_compute_from_int::<C>(2))?;
+        decimal_compute_div(decimal_ln(xc)?, ln2)
+    }
+
+    /// Base-2 logarithm `log2(self)`. Panics for `self <= 0`.
+    pub fn log2(&self) -> Self {
+        Self::done(self.try_log2(), "decimal log2")
+    }
+
+    /// Fallible `log2(self)`, `Err(DomainError)` for `self <= 0`.
+    pub fn try_log2(&self) -> Result<Self, OverflowDetected> {
+        if self.value <= 0 {
+            return Err(OverflowDetected::DomainError);
+        }
+        if self.value == Self::SCALE {
+            return Ok(Self::ZERO);
+        }
+        self.run(Self::log2_core, |_| false, Self::log2_core)
+            .map(|value| Self { value })
+            .map_err(Self::collapsed)
+    }
+
+    fn log10_core<C: DecimalWord>(xc: C) -> Result<C, OverflowDetected> {
+        use super::transcendental::decimal_ln;
+        use super::transcendental::decimal_compute::{decimal_compute_div, decimal_compute_from_int};
+        let ln10 = decimal_ln(decimal_compute_from_int::<C>(10))?;
+        decimal_compute_div(decimal_ln(xc)?, ln10)
+    }
+
+    /// Base-10 logarithm `log10(self)`. Panics for `self <= 0`.
+    pub fn log10(&self) -> Self {
+        Self::done(self.try_log10(), "decimal log10")
+    }
+
+    /// Fallible `log10(self)`, `Err(DomainError)` for `self <= 0`.
+    pub fn try_log10(&self) -> Result<Self, OverflowDetected> {
+        if self.value <= 0 {
+            return Err(OverflowDetected::DomainError);
+        }
+        if self.value == Self::SCALE {
+            return Ok(Self::ZERO);
+        }
+        self.run(Self::log10_core, |_| false, Self::log10_core)
+            .map(|value| Self { value })
+            .map_err(Self::collapsed)
+    }
+
+    fn log_base_core<C: DecimalWord>(xc: C, bc: C) -> Result<C, OverflowDetected> {
+        use super::transcendental::decimal_ln;
+        use super::transcendental::decimal_compute::decimal_compute_div;
+        decimal_compute_div(decimal_ln(xc)?, decimal_ln(bc)?)
+    }
+
+    /// Logarithm `log_base(self)`. Panics for `self <= 0`, `base <= 0`, or `base == 1`.
+    pub fn log(&self, base: Self) -> Self {
+        Self::done(self.try_log(base), "decimal log")
+    }
+
+    /// Fallible `log_base(self)`, `Err(DomainError)` for `self <= 0`, `base <= 0`, or `base == 1`.
+    pub fn try_log(&self, base: Self) -> Result<Self, OverflowDetected> {
+        if self.value <= 0 || base.value <= 0 || base.value == Self::SCALE {
+            return Err(OverflowDetected::DomainError);
+        }
+        if self.value == Self::SCALE {
+            return Ok(Self::ZERO);
+        }
+        if self.value == base.value {
+            return Ok(Self::ONE);
+        }
+        self.run2(base, Self::log_base_core, Self::log_base_core)
+            .map(|value| Self { value })
+            .map_err(Self::collapsed)
+    }
+}
+
+impl<const DECIMALS: u8> core::ops::Rem for DecimalFixed<DECIMALS> {
+    type Output = Self;
+
+    #[inline(always)]
+    fn rem(self, other: Self) -> Self {
+        DecimalFixed::rem(self, other)
+    }
+}
+
+impl<const DECIMALS: u8> core::ops::RemAssign for DecimalFixed<DECIMALS> {
+    #[inline(always)]
+    fn rem_assign(&mut self, other: Self) {
+        *self = DecimalFixed::rem(*self, other);
+    }
 }
 
 // Arithmetic operations
-impl<const DECIMALS: u8> std::ops::Add for DecimalFixed<DECIMALS> {
+impl<const DECIMALS: u8> core::ops::Add for DecimalFixed<DECIMALS> {
     type Output = Self;
     
     #[inline(always)]
@@ -1352,7 +1582,7 @@ impl<const DECIMALS: u8> std::ops::Add for DecimalFixed<DECIMALS> {
     }
 }
 
-impl<const DECIMALS: u8> std::ops::Sub for DecimalFixed<DECIMALS> {
+impl<const DECIMALS: u8> core::ops::Sub for DecimalFixed<DECIMALS> {
     type Output = Self;
     
     #[inline(always)]
@@ -1361,7 +1591,7 @@ impl<const DECIMALS: u8> std::ops::Sub for DecimalFixed<DECIMALS> {
     }
 }
 
-impl<const DECIMALS: u8> std::ops::Mul for DecimalFixed<DECIMALS> {
+impl<const DECIMALS: u8> core::ops::Mul for DecimalFixed<DECIMALS> {
     type Output = Self;
     
     #[inline(always)]
@@ -1370,7 +1600,7 @@ impl<const DECIMALS: u8> std::ops::Mul for DecimalFixed<DECIMALS> {
     }
 }
 
-impl<const DECIMALS: u8> std::ops::Div for DecimalFixed<DECIMALS> {
+impl<const DECIMALS: u8> core::ops::Div for DecimalFixed<DECIMALS> {
     type Output = Self;
     
     #[inline(always)]
@@ -1379,7 +1609,7 @@ impl<const DECIMALS: u8> std::ops::Div for DecimalFixed<DECIMALS> {
     }
 }
 
-impl<const DECIMALS: u8> std::ops::Neg for DecimalFixed<DECIMALS> {
+impl<const DECIMALS: u8> core::ops::Neg for DecimalFixed<DECIMALS> {
     type Output = Self;
     
     #[inline(always)]
@@ -1391,14 +1621,14 @@ impl<const DECIMALS: u8> std::ops::Neg for DecimalFixed<DECIMALS> {
 // Comparison operations
 impl<const DECIMALS: u8> PartialOrd for DecimalFixed<DECIMALS> {
     #[inline(always)]
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl<const DECIMALS: u8> Ord for DecimalFixed<DECIMALS> {
     #[inline(always)]
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.value.cmp(&other.value)
     }
 }
@@ -1464,13 +1694,13 @@ fn round_decimal_i128(quotient: i128, remainder: i128, divisor: i128, mode: Deci
 /// `n / d` for `n >= 0`, `d > 0` at 256 bits, rounded to nearest with the
 /// given tie rule, with the sign applied; `Err(TierOverflow)` when the result
 /// leaves i128.
-fn round_d256(n: D256, d: D256, negative: bool, mode: DecimalRounding) -> Result<i128, OverflowDetected> {
+pub(crate) fn round_d256(n: D256, d: D256, negative: bool, mode: DecimalRounding) -> Result<i128, OverflowDetected> {
     let (q, r) = divmod_d256_by_d256(n, d);
     let rest = d - r; // compare r with d - r: no doubling, nothing overflows
     let bump = match r.cmp(&rest) {
-        std::cmp::Ordering::Less => false,
-        std::cmp::Ordering::Greater => true,
-        std::cmp::Ordering::Equal => match mode {
+        core::cmp::Ordering::Less => false,
+        core::cmp::Ordering::Greater => true,
+        core::cmp::Ordering::Equal => match mode {
             DecimalRounding::HalfEven => q.words[0] & 1 == 1,
             DecimalRounding::HalfUp => true,
         },
@@ -1492,6 +1722,189 @@ fn round_d256(n: D256, d: D256, negative: bool, mode: DecimalRounding) -> Result
 // NOTE: negate_i256 moved to decimal_fixed/d256.rs as negate_d256
 // This maintains domain separation while preserving the same algorithm
 
+
+/// Exact rational integer power for `DecimalFixed`: computes
+/// `round_half_even(sign * (base_abs / scale)^k * scale)` using a 2048-bit
+/// stack unsigned buffer (`[u64; 32]`, ~616 decimal digits).
+///
+/// Returns `Some(Ok(raw))` when exact and within `i128`,
+/// `Some(Err(TierOverflow))` when the exact rounded result overflows `i128`,
+/// or `None` if an intermediate exceeds 2048 bits (caller falls back to
+/// compute-tier `exp(k * ln(|x|))`).
+fn exact_decimal_powi(
+    base_abs: u128,
+    scale: u128,
+    k: i128,
+    neg_result: bool,
+) -> Option<Result<i128, OverflowDetected>> {
+    use core::cmp::Ordering;
+
+    fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+        while b != 0 {
+            let r = a % b;
+            a = b;
+            b = r;
+        }
+        a
+    }
+
+    fn u2048_from_u128(v: u128) -> [u64; 32] {
+        let mut out = [0u64; 32];
+        out[0] = v as u64;
+        out[1] = (v >> 64) as u64;
+        out
+    }
+
+    fn u2048_mul_checked(a: &[u64; 32], b: &[u64; 32]) -> Option<[u64; 32]> {
+        let mut out = [0u64; 32];
+        for i in 0..32 {
+            if a[i] == 0 {
+                continue;
+            }
+            let mut carry = 0u128;
+            for j in 0..32 {
+                if b[j] == 0 && carry == 0 {
+                    continue;
+                }
+                if i + j >= 32 {
+                    return None;
+                }
+                let sum = (out[i + j] as u128) + (a[i] as u128) * (b[j] as u128) + carry;
+                out[i + j] = sum as u64;
+                carry = sum >> 64;
+            }
+            if carry != 0 {
+                return None;
+            }
+        }
+        Some(out)
+    }
+
+    fn u2048_pow_checked(base: u128, mut exp: u128) -> Option<[u64; 32]> {
+        let mut acc = u2048_from_u128(1);
+        let mut cur = u2048_from_u128(base);
+        while exp > 0 {
+            if (exp & 1) != 0 {
+                acc = u2048_mul_checked(&acc, &cur)?;
+            }
+            exp >>= 1;
+            if exp > 0 {
+                cur = u2048_mul_checked(&cur, &cur)?;
+            }
+        }
+        Some(acc)
+    }
+
+    fn u2048_cmp(a: &[u64; 32], b: &[u64; 32]) -> Ordering {
+        for i in (0..32).rev() {
+            match a[i].cmp(&b[i]) {
+                Ordering::Equal => continue,
+                ord => return ord,
+            }
+        }
+        Ordering::Equal
+    }
+
+    fn u2048_sub_wrapping(a: &[u64; 32], b: &[u64; 32]) -> [u64; 32] {
+        let mut out = [0u64; 32];
+        let mut borrow = 0u64;
+        for i in 0..32 {
+            let (d1, b1) = a[i].overflowing_sub(b[i]);
+            let (d2, b2) = d1.overflowing_sub(borrow);
+            out[i] = d2;
+            borrow = (b1 as u64) + (b2 as u64);
+        }
+        out
+    }
+
+    fn u2048_div_rem(num: &[u64; 32], den: &[u64; 32]) -> ([u64; 32], [u64; 32]) {
+        let mut top_word = 32usize;
+        for i in (0..32).rev() {
+            if num[i] != 0 {
+                top_word = i;
+                break;
+            }
+        }
+        if top_word == 32 {
+            return ([0u64; 32], [0u64; 32]);
+        }
+        let highest_bit = top_word * 64 + (63 - num[top_word].leading_zeros() as usize);
+        let mut q = [0u64; 32];
+        let mut r = [0u64; 32];
+        for bit in (0..=highest_bit).rev() {
+            let overflow = (r[31] >> 63) != 0;
+            let mut carry = (num[bit / 64] >> (bit % 64)) & 1;
+            for w in 0..32 {
+                let next_carry = r[w] >> 63;
+                r[w] = (r[w] << 1) | carry;
+                carry = next_carry;
+            }
+            if overflow || u2048_cmp(&r, den) != Ordering::Less {
+                r = u2048_sub_wrapping(&r, den);
+                q[bit / 64] |= 1u64 << (bit % 64);
+            }
+        }
+        (q, r)
+    }
+
+    let g = gcd_u128(base_abs, scale);
+    let p = base_abs / g;
+    let q_den = scale / g;
+    let m = k.unsigned_abs();
+    let (num_base, den_base) = if k > 0 { (p, q_den) } else { (q_den, p) };
+
+    if num_base == 1 && den_base >= 2 && m >= 128 {
+        return Some(Ok(0));
+    }
+    if den_base == 1 && num_base >= 2 && m >= 128 {
+        return Some(Err(OverflowDetected::TierOverflow));
+    }
+
+    let num_pow = u2048_pow_checked(num_base, m)?;
+    let den_pow = u2048_pow_checked(den_base, m)?;
+    let scaled_num = u2048_mul_checked(&num_pow, &u2048_from_u128(scale))?;
+
+    let (mut quot, rem) = u2048_div_rem(&scaled_num, &den_pow);
+    let den_minus_rem = u2048_sub_wrapping(&den_pow, &rem);
+    let round_up = match u2048_cmp(&rem, &den_minus_rem) {
+        Ordering::Greater => true,
+        Ordering::Less => false,
+        Ordering::Equal => (quot[0] & 1) != 0,
+    };
+    if round_up {
+        let mut c = 1u64;
+        for w in 0..32 {
+            let (v, ov) = quot[w].overflowing_add(c);
+            quot[w] = v;
+            c = ov as u64;
+            if c == 0 {
+                break;
+            }
+        }
+        if c != 0 {
+            return Some(Err(OverflowDetected::TierOverflow));
+        }
+    }
+    for w in 2..32 {
+        if quot[w] != 0 {
+            return Some(Err(OverflowDetected::TierOverflow));
+        }
+    }
+    let mag = (quot[0] as u128) | ((quot[1] as u128) << 64);
+    if neg_result {
+        if mag == (1u128 << 127) {
+            Some(Ok(i128::MIN))
+        } else if mag < (1u128 << 127) {
+            Some(Ok(-(mag as i128)))
+        } else {
+            Some(Err(OverflowDetected::TierOverflow))
+        }
+    } else if mag <= i128::MAX as u128 {
+        Some(Ok(mag as i128))
+    } else {
+        Some(Err(OverflowDetected::TierOverflow))
+    }
+}
 
 /// Common decimal precision type aliases
 pub type DecimalFixed2 = DecimalFixed<2>;   // 2 decimal places (cents)

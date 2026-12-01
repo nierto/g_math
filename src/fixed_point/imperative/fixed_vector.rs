@@ -3,8 +3,11 @@
 //! All operations delegate to the element type's arithmetic. The element
 //! type is the caller's format, usually a `Fixed<S, F>`.
 
-use std::ops::{Add, Sub, Neg, Mul, Index, IndexMut};
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
+use core::ops::{Add, Sub, Neg, Mul, Index, IndexMut};
 use super::kernels;
+use crate::fixed_point::core_types::errors::OverflowDetected;
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};
 use crate::fixed_point::width::Storage;
 
@@ -122,6 +125,21 @@ where
         result
     }
 
+    /// Convert every component to another fixed-point format `Fixed<S2, F2>`.
+    ///
+    /// Exact when widening, single nearest-ties-+∞ rounding when narrowing,
+    /// `Err(TierOverflow)` if any component exceeds the destination range.
+    pub fn try_convert<S2: Storage, const F2: u32>(&self) -> Result<FixedVector<Fixed<S2, F2>>, OverflowDetected>
+    where
+        Fixed<S2, F2>: FixedNum<Storage = S2>,
+    {
+        let mut out = Vec::with_capacity(self.data.len());
+        for &v in &self.data {
+            out.push(v.try_convert::<S2, F2>()?);
+        }
+        Ok(FixedVector { data: out })
+    }
+
     /// Apply a function to each component, returning a new vector.
     pub fn map(&self, f: impl Fn(Fixed<S, F>) -> Fixed<S, F>) -> Self {
         Self {
@@ -130,12 +148,12 @@ where
     }
 
     /// Iterator over components.
-    pub fn iter(&self) -> std::slice::Iter<'_, Fixed<S, F>> {
+    pub fn iter(&self) -> core::slice::Iter<'_, Fixed<S, F>> {
         self.data.iter()
     }
 
     /// Mutable iterator over components.
-    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, Fixed<S, F>> {
+    pub fn iter_mut(&mut self) -> core::slice::IterMut<'_, Fixed<S, F>> {
         self.data.iter_mut()
     }
 

@@ -15,6 +15,8 @@ mod chain_correct_rounding_validation;
 mod compact_profile_validation;
 #[path = "compute_tier_validation.rs"]
 mod compute_tier_validation;
+#[path = "cross_format_conversion_validation.rs"]
+mod cross_format_conversion_validation;
 #[path = "exp_full_range_validation.rs"]
 mod exp_full_range_validation;
 #[path = "fasc_ulp_validation.rs"]
@@ -23,8 +25,12 @@ mod fasc_ulp_validation;
 mod float_boundary_validation;
 #[path = "fused_transcendentals_validation.rs"]
 mod fused_transcendentals_validation;
+#[path = "i64_splits_validation.rs"]
+mod i64_splits_validation;
 #[path = "incremental_wins_validation.rs"]
 mod incremental_wins_validation;
+#[path = "large_trig_validation.rs"]
+mod large_trig_validation;
 #[path = "negative_operand_battery.rs"]
 mod negative_operand_battery;
 #[path = "q8_24_validation.rs"]

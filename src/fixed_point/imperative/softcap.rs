@@ -27,6 +27,9 @@
 //! error stays below 2^-56 in all. Arguments from 45 up give 0 (the true
 //! value is below 2^-64).
 
+#![cfg_attr(not(feature = "std"), allow(dead_code))]
+
+use alloc::{vec, vec::Vec};
 use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
 use crate::fixed_point::exact::{settle, Formula, Num};
 use crate::fixed_point::fixed_num::FixedNum;
@@ -56,6 +59,7 @@ fn mul_shr126(a: u128, b: u128) -> u128 {
 
 /// `exp(-k / 128)` at 62 fractional bits, `k < ENTRIES`: powers of
 /// `exp(-1/128)` (a Taylor sum at 126 bits) at 126 bits, rounded once.
+#[cfg(feature = "std")]
 fn exp_table() -> &'static [u64] {
     static TABLE: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
@@ -242,6 +246,7 @@ const INV_FACT: [u64; 7] = [ONE, ONE, ONE / 2, ONE / 6, ONE / 24, ONE / 120, ONE
 
 /// `floor(2^124 / (2^62 + i 2^54))`, `i = 0..=256`: `1/x` at 62 fraction bits
 /// on a grid of 2^-8 over `x` in [1, 2].
+#[cfg(feature = "std")]
 fn recip_table() -> &'static [u64] {
     static TABLE: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| (0..=256u128).map(|i| ((1u128 << 124) / ((1u128 << 62) + (i << 54))) as u64).collect())
@@ -382,6 +387,7 @@ pub(crate) struct Tables {
     rec: &'static [u64],
 }
 
+#[cfg(feature = "std")]
 #[inline]
 pub(crate) fn table() -> Tables {
     Tables { exp: exp_table(), rec: recip_table() }
@@ -500,13 +506,13 @@ where
 
 /// Tests only: send every element to the exact stage (checks the fallback's wiring).
 #[cfg(test)]
-static FORCE_EXACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FORCE_EXACT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 #[inline(always)]
 fn fast_allowed() -> bool {
     #[cfg(test)]
     {
-        !FORCE_EXACT.load(std::sync::atomic::Ordering::Relaxed)
+        !FORCE_EXACT.load(core::sync::atomic::Ordering::Relaxed)
     }
     #[cfg(not(test))]
     {
@@ -519,6 +525,7 @@ fn narrow_i32(v: i128, what: &str) -> i32 {
 }
 
 /// `out[i] = softcap(x[i])` for raws `x` at `f` fraction bits (`f` = F or 2F).
+#[cfg(feature = "std")]
 pub(crate) fn softcap_i32_into<W: WideInt + Into<i128>, const F: u32>(x: &[W], f: u32, cap: i32, out: &mut [i32])
 where
     Fixed<i32, F>: FixedNum<Storage = i32>,
@@ -528,7 +535,7 @@ where
     const L: usize = 4;
     let n4 = x.len() / L * L;
     for (oc, xc) in out[..n4].chunks_exact_mut(L).zip(x[..n4].chunks_exact(L)) {
-        let r = softcap_fast_n::<L>(t, std::array::from_fn(|i| xc[i].into()), f, &c, F);
+        let r = softcap_fast_n::<L>(t, core::array::from_fn(|i| xc[i].into()), f, &c, F);
         for i in 0..L {
             oc[i] = match r[i].filter(|_| fast_allowed()) {
                 Some(v) => narrow_i32(v, "softcap"),
@@ -545,6 +552,7 @@ where
 }
 
 /// `out[j] = swiglu(gate_up[2j], gate_up[2j + 1])` for raws at `f` fraction bits.
+#[cfg(feature = "std")]
 pub(crate) fn swiglu_i32_into<W: WideInt + Into<i128>, const F: u32>(gate_up: &[W], f: u32, gc: i32, uc: i32, out: &mut [i32])
 where
     Fixed<i32, F>: FixedNum<Storage = i32>,
@@ -555,7 +563,7 @@ where
     const L: usize = 4;
     let n4 = out.len().min(gate_up.len() / 2) / L * L;
     for (oc, gu) in out[..n4].chunks_exact_mut(L).zip(gate_up[..2 * n4].chunks_exact(2 * L)) {
-        let r = swiglu_fast_n::<L>(t, std::array::from_fn(|i| gu[2 * i].into()), std::array::from_fn(|i| gu[2 * i + 1].into()), f, &g_cap, &u_cap, F);
+        let r = swiglu_fast_n::<L>(t, core::array::from_fn(|i| gu[2 * i].into()), core::array::from_fn(|i| gu[2 * i + 1].into()), f, &g_cap, &u_cap, F);
         for i in 0..L {
             oc[i] = match r[i].filter(|_| fast_allowed()) {
                 Some(v) => narrow_i32(v, "softcapped_swiglu"),
@@ -572,6 +580,7 @@ where
 }
 
 /// `out[i] = x[i] * sigmoid(g[i])` for raws at `f` fraction bits.
+#[cfg(feature = "std")]
 pub(crate) fn sigmul_i32_into<W: WideInt + Into<i128>, const F: u32>(x: &[W], g: &[W], f: u32, out: &mut [i32])
 where
     Fixed<i32, F>: FixedNum<Storage = i32>,
@@ -580,7 +589,7 @@ where
     const L: usize = 4;
     let n4 = out.len() / L * L;
     for ((oc, xc), gc) in out[..n4].chunks_exact_mut(L).zip(x[..n4].chunks_exact(L)).zip(g[..n4].chunks_exact(L)) {
-        let r = sigmul_fast_n::<L>(t, std::array::from_fn(|i| xc[i].into()), std::array::from_fn(|i| gc[i].into()), f, F);
+        let r = sigmul_fast_n::<L>(t, core::array::from_fn(|i| xc[i].into()), core::array::from_fn(|i| gc[i].into()), f, F);
         for i in 0..L {
             oc[i] = match r[i].filter(|_| fast_allowed()) {
                 Some(v) => narrow_i32(v, "sigmoid_mul_wide"),
@@ -593,6 +602,100 @@ where
         out[i] = match r.filter(|_| fast_allowed()) {
             Some(v) => narrow_i32(v, "sigmoid_mul_wide"),
             None => sigmul_exact::<i32, W, F>(x[i], g[i], f),
+        };
+    }
+}
+
+/// `x[i] = softcap(x[i])` in place, zero allocation.
+#[cfg(feature = "std")]
+pub(crate) fn softcap_i32_in_place<const F: u32>(x: &mut [i32], cap: i32)
+where
+    Fixed<i32, F>: FixedNum<Storage = i32>,
+{
+    let t = table();
+    let c = Cap::new(cap as i128).expect("softcap: cap is zero");
+    const L: usize = 4;
+    let n4 = x.len() / L * L;
+    for chunk in x[..n4].chunks_exact_mut(L) {
+        let xs = [chunk[0], chunk[1], chunk[2], chunk[3]];
+        let r = softcap_fast_n::<L>(t, [xs[0] as i128, xs[1] as i128, xs[2] as i128, xs[3] as i128], F, &c, F);
+        for i in 0..L {
+            chunk[i] = match r[i].filter(|_| fast_allowed()) {
+                Some(v) => narrow_i32(v, "softcap"),
+                None => softcap_exact::<i32, i32, F>(xs[i], F, cap),
+            };
+        }
+    }
+    for xi in &mut x[n4..] {
+        let xv = *xi;
+        *xi = match softcap_fast(t, xv as i128, F, &c, F).filter(|_| fast_allowed()) {
+            Some(v) => narrow_i32(v, "softcap"),
+            None => softcap_exact::<i32, i32, F>(xv, F, cap),
+        };
+    }
+}
+
+/// `x[i] = x[i] * sigmoid(g[i])` in place, zero allocation.
+#[cfg(feature = "std")]
+pub(crate) fn sigmul_i32_in_place<const F: u32>(x: &mut [i32], g: &[i32])
+where
+    Fixed<i32, F>: FixedNum<Storage = i32>,
+{
+    let t = table();
+    const L: usize = 4;
+    let n4 = x.len() / L * L;
+    for (xc, gc) in x[..n4].chunks_exact_mut(L).zip(g[..n4].chunks_exact(L)) {
+        let xs = [xc[0], xc[1], xc[2], xc[3]];
+        let r = sigmul_fast_n::<L>(
+            t,
+            [xs[0] as i128, xs[1] as i128, xs[2] as i128, xs[3] as i128],
+            [gc[0] as i128, gc[1] as i128, gc[2] as i128, gc[3] as i128],
+            F,
+            F,
+        );
+        for i in 0..L {
+            xc[i] = match r[i].filter(|_| fast_allowed()) {
+                Some(v) => narrow_i32(v, "sigmoid_mul_exact"),
+                None => sigmul_exact::<i32, i32, F>(xs[i], gc[i], F),
+            };
+        }
+    }
+    for i in n4..x.len() {
+        let xv = x[i];
+        let [r] = sigmul_fast_n::<1>(t, [xv as i128], [g[i] as i128], F, F);
+        x[i] = match r.filter(|_| fast_allowed()) {
+            Some(v) => narrow_i32(v, "sigmoid_mul_exact"),
+            None => sigmul_exact::<i32, i32, F>(xv, g[i], F),
+        };
+    }
+}
+
+/// `x[i] = x[i] * sigmoid(x[i])` in place, zero allocation.
+#[cfg(feature = "std")]
+pub(crate) fn silu_i32_in_place<const F: u32>(x: &mut [i32])
+where
+    Fixed<i32, F>: FixedNum<Storage = i32>,
+{
+    let t = table();
+    const L: usize = 4;
+    let n4 = x.len() / L * L;
+    for xc in x[..n4].chunks_exact_mut(L) {
+        let xs = [xc[0], xc[1], xc[2], xc[3]];
+        let xi = [xs[0] as i128, xs[1] as i128, xs[2] as i128, xs[3] as i128];
+        let r = sigmul_fast_n::<L>(t, xi, xi, F, F);
+        for i in 0..L {
+            xc[i] = match r[i].filter(|_| fast_allowed()) {
+                Some(v) => narrow_i32(v, "silu"),
+                None => sigmul_exact::<i32, i32, F>(xs[i], xs[i], F),
+            };
+        }
+    }
+    for xi in &mut x[n4..] {
+        let xv = *xi;
+        let [r] = sigmul_fast_n::<1>(t, [xv as i128], [xv as i128], F, F);
+        *xi = match r.filter(|_| fast_allowed()) {
+            Some(v) => narrow_i32(v, "silu"),
+            None => sigmul_exact::<i32, i32, F>(xv, xv, F),
         };
     }
 }
@@ -669,7 +772,7 @@ mod tests {
     #[test]
     #[ignore]
     fn piece_timings() {
-        use std::hint::black_box;
+        use core::hint::black_box;
         let tb = table();
         let (t, rt) = (tb.exp, tb.rec);
         let mut rng = Rng(7);
@@ -688,7 +791,7 @@ mod tests {
         time("tanh_arg", &|| x.iter().map(|&q| black_box(c.tanh_arg(q.unsigned_abs(), 10, 10)) as u64).fold(0, |s, v| s ^ v));
         time("softcap_fast", &|| x.iter().map(|&q| black_box(softcap_fast(tb, q, 10, &c, 10)).unwrap_or(0) as u64).fold(0, |s, v| s ^ v));
         time("softcap_fast_n<4>", &|| x.chunks_exact(4).map(|q| black_box(softcap_fast_n::<4>(tb, [q[0], q[1], q[2], q[3]], 10, &c, 10)).iter().fold(0u64, |s, v| s ^ v.unwrap_or(0) as u64)).fold(0, |s, v| s ^ v));
-        time("softcap_fast_n<8>", &|| x.chunks_exact(8).map(|q| black_box(softcap_fast_n::<8>(tb, std::array::from_fn(|i| q[i]), 10, &c, 10)).iter().fold(0u64, |s, v| s ^ v.unwrap_or(0) as u64)).fold(0, |s, v| s ^ v));
+        time("softcap_fast_n<8>", &|| x.chunks_exact(8).map(|q| black_box(softcap_fast_n::<8>(tb, core::array::from_fn(|i| q[i]), 10, &c, 10)).iter().fold(0u64, |s, v| s ^ v.unwrap_or(0) as u64)).fold(0, |s, v| s ^ v));
         time("softcap_fast_n<2>", &|| x.chunks_exact(2).map(|q| black_box(softcap_fast_n::<2>(tb, [q[0], q[1]], 10, &c, 10)).iter().fold(0u64, |s, v| s ^ v.unwrap_or(0) as u64)).fold(0, |s, v| s ^ v));
         let gu: Vec<i128> = (0..n).map(|_| ((rng.next() >> 49) as i128) - (1 << 14)).collect();
         let (g4, u25) = (Cap::new(4 << 10).unwrap(), Cap::new(25 << 10).unwrap());
@@ -829,9 +932,9 @@ mod tests {
         let gs: Vec<i64> = ws.iter().rev().map(|&w| w >> 3).collect();
         let run = || (softcap_slice(&xs, c30), softcap_wide_slice::<i32, 10>(&ws, c30), softcapped_swiglu_interleaved(&xs, c4, c25), softcapped_swiglu_interleaved_wide::<i32, 10>(&ws, c4, c25), sigmoid_mul_wide_slice::<i32, 10>(&ws, &gs));
         let fast = run();
-        FORCE_EXACT.store(true, std::sync::atomic::Ordering::Relaxed);
+        FORCE_EXACT.store(true, core::sync::atomic::Ordering::Relaxed);
         let exact = run();
-        FORCE_EXACT.store(false, std::sync::atomic::Ordering::Relaxed);
+        FORCE_EXACT.store(false, core::sync::atomic::Ordering::Relaxed);
         assert_eq!(fast.0, exact.0);
         assert_eq!(fast.1, exact.1);
         assert_eq!(fast.2, exact.2);

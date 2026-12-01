@@ -1,5 +1,7 @@
 //! Cross-domain conversion without floating-point contamination
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use crate::fixed_point::domains::symbolic::rational::RationalNumber;
 
 /// Parse error for string conversion
@@ -11,8 +13,8 @@ pub enum ParseError {
     UnrecognizedInput(String),
 }
 
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ParseError::InvalidFormat(msg) => write!(f, "Invalid format: {}", msg),
             ParseError::InvalidNumerator => write!(f, "Invalid numerator"),
@@ -22,7 +24,7 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-impl std::error::Error for ParseError {}
+impl core::error::Error for ParseError {}
 
 /// Direct conversion implementations for common types
 impl RationalNumber {

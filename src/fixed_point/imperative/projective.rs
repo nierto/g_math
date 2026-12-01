@@ -15,6 +15,8 @@
 //! Dehomogenization reports a point at infinity (w exactly zero) as
 //! `DomainError` and a quotient beyond storage as `TierOverflow`.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::kernels;

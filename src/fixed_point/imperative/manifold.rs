@@ -9,6 +9,8 @@
 //! - `SPDManifold`: Sym⁺(n), symmetric positive-definite matrices
 //! - `Grassmannian`: Gr(k,n), k-dimensional subspaces of R^n
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::compute_matrix::{ComputeMatrix, compute_lu_decompose};

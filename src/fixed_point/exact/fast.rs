@@ -90,10 +90,29 @@ impl<T: FixedNum> Fast<T> {
         if self.is_zero() && self.err.is_none() { return Ok((Fast::of(<Compute<T> as WideInt>::ZERO, None), Self::int(1)?)); }
         if let Some(t) = top(self.err) { if t > 0 { return Err(MpfErr::Undecided); } }
         let arg_int = (self.mag_bits() - Self::cf()).max(0) + 1;
-        if arg_int > 25 { return Err(MpfErr::Undecided); }
-        let s = Fast::<T>::of(T::direct_sin(self.v), None);
-        let c = Fast::<T>::of(T::direct_cos(self.v), None);
-        let extra = if <T::Storage as WideInt>::BITS == 32 { 0 } else { arg_int + 4 };
+        let bits = <T::Storage as WideInt>::BITS;
+        let limit = 25i64.min((T::FRAC_BITS as i64 - 20).max(0));
+        let ((sv, cv), extra) = if bits != 32 && arg_int > limit {
+            // Reduce with sure's 1500-bit pi/2, then run the compute-tier engine on r ∈ [0, pi/2).
+            let cf = 2 * T::FRAC_BITS;
+            if self.v.magnitude_bit_length() + (crate::fixed_point::domains::binary_fixed::transcendental::sure::PB - cf) >= 2046 {
+                return Err(MpfErr::Undecided);
+            }
+            let (r_c, quad) = crate::fixed_point::domains::binary_fixed::transcendental::sure::reduce_half_pi_to_compute::<Compute<T>, Compute<T>>(self.v, cf, cf);
+            let (s0, c0) = T::sincos_at_compute_tier(r_c);
+            let sc = match quad {
+                0 => (s0, c0),
+                1 => (c0, T::compute_negate(s0)),
+                2 => (T::compute_negate(s0), T::compute_negate(c0)),
+                _ => (T::compute_negate(c0), s0),
+            };
+            (sc, 7i64)
+        } else {
+            let extra = if bits == 32 { 0 } else { arg_int + 4 };
+            (T::sincos_at_compute_tier(self.v), extra)
+        };
+        let s = Fast::<T>::of(sv, None);
+        let c = Fast::<T>::of(cv, None);
         let es = Self::engine(&s, extra);
         let ec = Self::engine(&c, extra);
         Ok((Fast::of(s.v, sum(es, self.err)), Fast::of(c.v, sum(ec, self.err))))

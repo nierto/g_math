@@ -4,6 +4,8 @@
 //! **ARCHITECTURE**: Fixed-size workspace with domain routing and overflow delegation
 //! **OPTIMIZATION**: Cache-friendly sequential memory access with SIMD potential
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 pub(crate) mod compute;
 pub(crate) mod conversion;
 pub(crate) mod domain;
@@ -29,10 +31,13 @@ use crate::fixed_point::i512::I512;
 #[allow(unused_imports)]
 use crate::fixed_point::I1024;
 
+#[cfg(feature = "std")]
 use core::cell::RefCell;
 use core::marker::PhantomData;
-use std::any::{Any, TypeId};
-use std::rc::Rc;
+#[cfg(feature = "std")]
+use core::any::{Any, TypeId};
+#[cfg(feature = "std")]
+use alloc::rc::Rc;
 use crate::fixed_point::fixed_num::Compute;
 pub use format::FascFormat;
 use core::fmt::{self, Display};
@@ -574,6 +579,7 @@ impl<T: FascFormat> StackEvaluator<T> {
 // THREAD-LOCAL EVALUATOR INSTANCE
 // ============================================================================
 
+#[cfg(feature = "std")]
 thread_local! {
     /// One evaluator per format used on this thread, keyed by the format's type.
     static EVALUATORS: RefCell<Vec<(TypeId, Rc<dyn Any>)>> = const { RefCell::new(Vec::new()) };
@@ -582,31 +588,40 @@ thread_local! {
 }
 
 /// Run `f` on this thread's evaluator for the format `T` (created on first
-/// use). Nested calls for the same format are a borrow error, as before.
+/// use). Under `no_std` (without `feature = "std"`), creates a fresh evaluator
+/// for the call.
 pub fn with_evaluator<T: FascFormat, R>(f: impl FnOnce(&mut StackEvaluator<T>) -> R) -> R {
-    let id = TypeId::of::<T>();
-    let hit = LAST.with(|last| match &*last.borrow() {
-        Some((t, rc)) if *t == id => Some(rc.clone()),
-        _ => None,
-    });
-    let cell: Rc<RefCell<StackEvaluator<T>>> = match hit {
-        Some(rc) => rc.downcast::<RefCell<StackEvaluator<T>>>().expect("evaluator registry: the key is the type"),
-        None => {
-            let rc = EVALUATORS.with(|regs| {
-                let mut regs = regs.borrow_mut();
-                if let Some((_, rc)) = regs.iter().find(|(t, _)| *t == id) {
-                    return rc.clone();
-                }
-                let rc: Rc<dyn Any> = Rc::new(RefCell::new(StackEvaluator::<T>::new()));
-                regs.push((id, rc.clone()));
-                rc
-            });
-            LAST.with(|last| *last.borrow_mut() = Some((id, rc.clone())));
-            rc.downcast::<RefCell<StackEvaluator<T>>>().expect("evaluator registry: the key is the type")
-        }
-    };
-    let mut evaluator = cell.borrow_mut();
-    f(&mut evaluator)
+    #[cfg(feature = "std")]
+    {
+        let id = TypeId::of::<T>();
+        let hit = LAST.with(|last| match &*last.borrow() {
+            Some((t, rc)) if *t == id => Some(rc.clone()),
+            _ => None,
+        });
+        let cell: Rc<RefCell<StackEvaluator<T>>> = match hit {
+            Some(rc) => rc.downcast::<RefCell<StackEvaluator<T>>>().expect("evaluator registry: the key is the type"),
+            None => {
+                let rc = EVALUATORS.with(|regs| {
+                    let mut regs = regs.borrow_mut();
+                    if let Some((_, rc)) = regs.iter().find(|(t, _)| *t == id) {
+                        return rc.clone();
+                    }
+                    let rc: Rc<dyn Any> = Rc::new(RefCell::new(StackEvaluator::<T>::new()));
+                    regs.push((id, rc.clone()));
+                    rc
+                });
+                LAST.with(|last| *last.borrow_mut() = Some((id, rc.clone())));
+                rc.downcast::<RefCell<StackEvaluator<T>>>().expect("evaluator registry: the key is the type")
+            }
+        };
+        let mut evaluator = cell.borrow_mut();
+        f(&mut evaluator)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let mut evaluator = StackEvaluator::<T>::new();
+        f(&mut evaluator)
+    }
 }
 
 /// Evaluate `expr` in the format `T`: the tree is parsed, routed and

@@ -11,6 +11,8 @@
 //! - `rms_norm_factor`: Per-layer normalization in transformer architectures
 //! - `silu`: Gate activation in SwiGLU MLP layers
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::{FixedMatrix, FixedVector};
 use super::kernels;
 use crate::fixed_point::fixed_num::{Compute, Fixed, FixedNum};
@@ -46,6 +48,44 @@ where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
     Fixed::<S, F>::upscale_to_compute(Fixed::one().raw())
+}
+
+/// Small-buffer scratch for compute-tier intermediates (`softmax`, `softmax_mix*`):
+/// lives on the stack up to 256 entries for words up to 32 bytes (`i64`, `i128`,
+/// `I256` -> at most 8 KB), and falls back to `Vec` for larger lengths or wider
+/// words. Avoids per-call heap allocations in the `_into` hot paths.
+const SCRATCH_STACK_CAP: usize = 256;
+
+enum ScratchBuf<T: Copy> {
+    Stack([T; SCRATCH_STACK_CAP], usize),
+    Heap(Vec<T>),
+}
+
+impl<T: Copy> ScratchBuf<T> {
+    #[inline]
+    fn zeroed(len: usize, zero: T) -> Self {
+        if len <= SCRATCH_STACK_CAP && core::mem::size_of::<T>() <= 32 {
+            ScratchBuf::Stack([zero; SCRATCH_STACK_CAP], len)
+        } else {
+            ScratchBuf::Heap(vec![zero; len])
+        }
+    }
+
+    #[inline]
+    fn as_slice(&self) -> &[T] {
+        match self {
+            ScratchBuf::Stack(buf, len) => &buf[..*len],
+            ScratchBuf::Heap(v) => v.as_slice(),
+        }
+    }
+
+    #[inline]
+    fn as_mut_slice(&mut self) -> &mut [T] {
+        match self {
+            ScratchBuf::Stack(buf, len) => &mut buf[..*len],
+            ScratchBuf::Heap(v) => v.as_mut_slice(),
+        }
+    }
 }
 
 // ============================================================================
@@ -266,14 +306,14 @@ where
     let max_compute = Fixed::<S, F>::upscale_to_compute(max_raw);
 
     // Phase 2: exp(s_i - max) at compute tier, accumulate sum
-    let mut exp_values: Vec<Compute<Fixed<S, F>>> = Vec::with_capacity(scores.len());
+    let mut exp_values = ScratchBuf::zeroed(scores.len(), compute_zero::<S, F>());
     let mut sum = compute_zero::<S, F>();
-    for s in scores {
+    for (dst, s) in exp_values.as_mut_slice().iter_mut().zip(scores) {
         let s_compute = Fixed::<S, F>::upscale_to_compute(s.raw());
         let shifted = Fixed::<S, F>::compute_subtract(s_compute, max_compute);
         let e = Fixed::<S, F>::exp_at_compute_tier(shifted);
         sum = Fixed::<S, F>::compute_checked_add(sum, e)?;
-        exp_values.push(e);
+        *dst = e;
     }
 
     // Phase 3: divide each exp by sum, single downscale per element
@@ -282,7 +322,7 @@ where
     }
 
     let mut result = Vec::with_capacity(scores.len());
-    for e in &exp_values {
+    for e in exp_values.as_slice() {
         let normalized = Fixed::<S, F>::compute_divide(*e, sum)?;
         result.push(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(normalized)?));
     }
@@ -357,7 +397,11 @@ where
         let rounded = (x >> shift) + ((x >> (shift - 1)) & 1);
         Compute::<Fixed<S, F>>::from_i128_checked(rounded).ok_or(OverflowDetected::TierOverflow)
     } else {
-        Ok(Compute::<Fixed<S, F>>::from_i128(x).shl_bits(cf - 64))
+        let shift = cf - 64;
+        if shift > 0 && x != 0 && (128 - x.unsigned_abs().leading_zeros()) + shift > <Compute<Fixed<S, F>> as WideInt>::BITS - 1 {
+            return Err(OverflowDetected::TierOverflow);
+        }
+        Ok(Compute::<Fixed<S, F>>::from_i128(x).shl_bits(shift))
     }
 }
 
@@ -626,13 +670,13 @@ where
     // Σ eⱼ (each eⱼ ≤ 1.0 at compute tier), so it only overflows for
     // astronomically large n — but check it anyway so a wrapped denominator
     // can never masquerade as a valid divisor.
-    let mut exp_values: Vec<Compute<Fixed<S, F>>> = Vec::with_capacity(scores.len());
+    let mut exp_values = ScratchBuf::zeroed(scores.len(), compute_zero::<S, F>());
     let mut sum = compute_zero::<S, F>();
-    for s in scores {
+    for (dst, s) in exp_values.as_mut_slice().iter_mut().zip(scores) {
         let shifted = Fixed::<S, F>::compute_subtract(Fixed::<S, F>::upscale_to_compute(s.raw()), max_compute);
         let e = Fixed::<S, F>::exp_at_compute_tier(shifted);
         sum = Fixed::<S, F>::compute_checked_add(sum, e)?;
-        exp_values.push(e);
+        *dst = e;
     }
     if Fixed::<S, F>::compute_is_zero(&sum) {
         return Err(OverflowDetected::DivisionByZero);
@@ -643,25 +687,27 @@ where
     // accumulation (scaled by |v|, not bounded by 1.0 like the denominator),
     // so a long context × large activations can exceed the compute envelope —
     // use checked adds and surface TierOverflow rather than wrap silently.
-    let mut num: Vec<Compute<Fixed<S, F>>> = vec![compute_zero::<S, F>(); dim];
-    let fast = S::mix_numerators_fast::<F>(&exp_values, &|j| Fixed::raw_slice(row(j)), &mut num);
+    let mut num = ScratchBuf::zeroed(dim, compute_zero::<S, F>());
+    let exp_slice = exp_values.as_slice();
+    let num_slice = num.as_mut_slice();
+    let fast = S::mix_numerators_fast::<F>(exp_slice, &|j| Fixed::raw_slice(row(j)), num_slice);
     if !fast {
-        for (j, &e) in exp_values.iter().enumerate() {
+        for (j, &e) in exp_slice.iter().enumerate() {
             let v = row(j);
             for d in 0..dim {
-                num[d] = Fixed::<S, F>::compute_checked_add(num[d], Fixed::<S, F>::compute_multiply(e, Fixed::<S, F>::upscale_to_compute(v[d].raw())))?;
+                num_slice[d] = Fixed::<S, F>::compute_checked_add(num_slice[d], Fixed::<S, F>::compute_multiply(e, Fixed::<S, F>::upscale_to_compute(v[d].raw())))?;
             }
         }
     }
 
     // Phase 4: single downscale per output element
-    for (o, n) in out.iter_mut().zip(&num) {
+    for (o, n) in out.iter_mut().zip(num.as_slice()) {
         *o = Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::compute_divide(*n, sum)?)?);
     }
 
     // Phase 5: observer weights (storage-quantized, NOT used by the mix)
     if let Some(weights) = weights {
-        for (w, e) in weights.iter_mut().zip(&exp_values) {
+        for (w, e) in weights.iter_mut().zip(exp_values.as_slice()) {
             *w = Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::compute_divide(*e, sum)?)?);
         }
     }
@@ -799,7 +845,7 @@ where
     out
 }
 
-/// [`softcap`] in place.
+/// [`softcap`] in place (zero allocation).
 ///
 /// # Panics
 /// Panics if `cap` is zero.
@@ -807,8 +853,13 @@ pub fn softcap_in_place<S: Storage, const F: u32>(x: &mut [Fixed<S, F>], cap: Fi
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let input: Vec<S> = Fixed::raw_slice(x).to_vec();
-    softcap_raw_into::<S, F>(&input, cap.raw(), Fixed::raw_slice_mut(x));
+    cap_nonzero(cap.raw(), "softcap");
+    let raw = Fixed::raw_slice_mut(x);
+    if !S::softcap_in_place_fast::<F>(raw, cap.raw()) {
+        for xi in raw.iter_mut() {
+            *xi = super::softcap::softcap_exact::<S, S, F>(*xi, F, cap.raw());
+        }
+    }
 }
 
 /// [`softcap`] of wide inputs: raws at `2F` fraction bits (the compute
@@ -959,6 +1010,130 @@ where
     if !S::sigmul_wide_into_fast::<F>(x, gate, o) {
         for ((oi, &xi), &gi) in o.iter_mut().zip(x).zip(gate) {
             *oi = super::softcap::sigmul_exact::<S, S::Compute, F>(xi, gi, 2 * F);
+        }
+    }
+}
+
+/// Correctly rounded `x[i] * sigmoid(gate[i])` over storage slices: the exact
+/// value rounded once to storage (nearest, ties toward +infinity), using the
+/// table-driven fast stage on 32-bit words (~13 ns/element) with exact fallback.
+///
+/// # Panics
+/// Panics if `x` and `gate` differ in length.
+pub fn sigmoid_mul_exact_slice<S: Storage, const F: u32>(x: &[Fixed<S, F>], gate: &[Fixed<S, F>]) -> Vec<Fixed<S, F>>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let mut out = vec![Fixed::from_raw(S::ZERO); x.len()];
+    sigmoid_mul_exact_into(x, gate, &mut out);
+    out
+}
+
+/// [`sigmoid_mul_exact_slice`] writing into a caller buffer (zero allocation).
+///
+/// # Panics
+/// Panics if slice lengths differ.
+pub fn sigmoid_mul_exact_into<S: Storage, const F: u32>(x: &[Fixed<S, F>], gate: &[Fixed<S, F>], out: &mut [Fixed<S, F>])
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    assert_eq!(x.len(), gate.len(), "sigmoid_mul_exact: length mismatch");
+    assert_eq!(out.len(), x.len(), "sigmoid_mul_exact: output length");
+    let xr = Fixed::raw_slice(x);
+    let gr = Fixed::raw_slice(gate);
+    let o = Fixed::raw_slice_mut(out);
+    if !S::sigmul_into_fast::<F>(xr, gr, o) {
+        for ((oi, &xi), &gi) in o.iter_mut().zip(xr).zip(gr) {
+            *oi = super::softcap::sigmul_exact::<S, S, F>(xi, gi, F);
+        }
+    }
+}
+
+/// [`sigmoid_mul_exact_slice`] in place: `x[i] = x[i] * sigmoid(gate[i])` (zero allocation).
+///
+/// # Panics
+/// Panics if `x` and `gate` differ in length.
+pub fn sigmoid_mul_exact_in_place<S: Storage, const F: u32>(x: &mut [Fixed<S, F>], gate: &[Fixed<S, F>])
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    assert_eq!(x.len(), gate.len(), "sigmoid_mul_exact: length mismatch");
+    let xr = Fixed::raw_slice_mut(x);
+    let gr = Fixed::raw_slice(gate);
+    if !S::sigmul_in_place_fast::<F>(xr, gr) {
+        for (xi, &gi) in xr.iter_mut().zip(gr) {
+            *xi = super::softcap::sigmul_exact::<S, S, F>(*xi, gi, F);
+        }
+    }
+}
+
+/// Correctly rounded SiLU `x * sigmoid(x)` over a slice: the exact value
+/// rounded once to storage (nearest, ties toward +infinity), using the
+/// table-driven fast stage on 32-bit words (~13 ns/element) with exact fallback.
+pub fn silu_slice<S: Storage, const F: u32>(x: &[Fixed<S, F>]) -> Vec<Fixed<S, F>>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let mut out = vec![Fixed::from_raw(S::ZERO); x.len()];
+    silu_into(x, &mut out);
+    out
+}
+
+/// [`silu_slice`] writing into a caller buffer (zero allocation).
+///
+/// # Panics
+/// Panics if `out.len() != x.len()`.
+pub fn silu_into<S: Storage, const F: u32>(x: &[Fixed<S, F>], out: &mut [Fixed<S, F>])
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    assert_eq!(out.len(), x.len(), "silu_into: output length");
+    let xr = Fixed::raw_slice(x);
+    let o = Fixed::raw_slice_mut(out);
+    if !S::sigmul_into_fast::<F>(xr, xr, o) {
+        for (oi, &xi) in o.iter_mut().zip(xr) {
+            *oi = super::softcap::sigmul_exact::<S, S, F>(xi, xi, F);
+        }
+    }
+}
+
+/// [`silu_slice`] in place: `x[i] = silu(x[i])` (zero allocation).
+pub fn silu_in_place<S: Storage, const F: u32>(x: &mut [Fixed<S, F>])
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let xr = Fixed::raw_slice_mut(x);
+    if !S::silu_in_place_fast::<F>(xr) {
+        for xi in xr.iter_mut() {
+            *xi = super::softcap::sigmul_exact::<S, S, F>(*xi, *xi, F);
+        }
+    }
+}
+
+/// Correctly rounded SiLU `x * sigmoid(x)` on wide inputs (raws at `2F`
+/// fraction bits, as wide-output matvecs return them), rounded once to storage.
+pub fn silu_wide_slice<S: Storage, const F: u32>(x: &[Compute<Fixed<S, F>>]) -> Vec<Fixed<S, F>>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let mut out = vec![Fixed::from_raw(S::ZERO); x.len()];
+    silu_wide_into(x, &mut out);
+    out
+}
+
+/// [`silu_wide_slice`] writing into a caller buffer (zero allocation).
+///
+/// # Panics
+/// Panics if `out.len() != x.len()`.
+pub fn silu_wide_into<S: Storage, const F: u32>(x: &[Compute<Fixed<S, F>>], out: &mut [Fixed<S, F>])
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    assert_eq!(out.len(), x.len(), "silu_wide_into: output length");
+    let o = Fixed::raw_slice_mut(out);
+    if !S::sigmul_wide_into_fast::<F>(x, x, o) {
+        for (oi, &xi) in o.iter_mut().zip(x) {
+            *oi = super::softcap::sigmul_exact::<S, S::Compute, F>(xi, xi, 2 * F);
         }
     }
 }
@@ -1214,7 +1389,7 @@ where
     }
     let f = F;
     let n = i64::try_from(values.len()).map_err(|_| OverflowDetected::TierOverflow)?;
-    let mut total = Fixed::<S, F>::compute_checked_multiply(q64_to_compute(eps_q64)?, Fixed::<S, F>::make_compute_int(n))?;
+    let mut total = Fixed::<S, F>::compute_mul_div_int(q64_to_compute(eps_q64)?, n, 1)?;
     for v in values {
         total = Fixed::<S, F>::compute_checked_add(total, S::mul_wide(v.raw(), v.raw()))?;
     }
@@ -1225,7 +1400,8 @@ where
         return Err(OverflowDetected::DivisionByZero);
     }
     // even shifts throughout: the root's power of two stays whole
-    let up = (4 * f - 1 - kernels::compute_bit_length::<Fixed<S, F>>(total)) & !1;
+    let max_bits = <Compute<Fixed<S, F>> as WideInt>::BITS - 1;
+    let up = max_bits.saturating_sub(kernels::compute_bit_length::<Fixed<S, F>>(total)) & !1;
     let mean = Fixed::<S, F>::compute_div_count(total.shl_bits(up), values.len())?;
     let excess = kernels::compute_bit_length::<Fixed<S, F>>(mean) as i64 - (2 * f as i64 + 1);
     let (normalised, exponent) = if excess >= 0 {

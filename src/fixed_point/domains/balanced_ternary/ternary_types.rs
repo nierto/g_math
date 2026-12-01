@@ -794,7 +794,7 @@ impl UniversalTernaryFixed {
 
     /// Check if values can be combined at a common tier
     pub fn align_to_common_tier(&self, other: &Self) -> (Self, Self) {
-        let common_tier = std::cmp::max(self.current_tier as u8, other.current_tier as u8);
+        let common_tier = core::cmp::max(self.current_tier as u8, other.current_tier as u8);
         let common_tier_enum = match common_tier {
             0 => TernaryTier::Tier1,
             1 => TernaryTier::Tier2,
@@ -1391,7 +1391,7 @@ mod tests {
 
     #[test]
     fn test_storage_efficiency() {
-        use std::mem::size_of;
+        use core::mem::size_of;
 
         assert_eq!(size_of::<TernaryTier1>(), 4);  // 32 bits
         assert_eq!(size_of::<TernaryTier2>(), 8);  // 64 bits

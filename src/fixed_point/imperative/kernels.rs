@@ -12,6 +12,8 @@
 //! delegate here with the caller's format, so each width returns the
 //! integers it always did.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedMatrix;
 use crate::fixed_point::core_types::errors::OverflowDetected;
 use crate::fixed_point::fixed_num::{Compute, Fixed, FixedNum};

@@ -18,12 +18,16 @@ macro_rules! suite {
                 softcap, softcap_in_place, softcap_slice, softcap_wide_slice, softcapped_swiglu, softcapped_swiglu_interleaved,
                 softcapped_swiglu_interleaved_into, softcapped_swiglu_interleaved_wide, softcapped_swiglu_interleaved_wide_into,
                 sigmoid_mul_wide_into, sigmoid_mul_wide_slice, softcap_top_k,
+                silu_slice, silu_into, silu_in_place, silu_wide_slice, silu_wide_into,
+                sigmoid_mul_exact_slice, sigmoid_mul_exact_into, sigmoid_mul_exact_in_place,
+                softmax, softmax_mix_flat_values, softmax_mix_flat_values_into,
             };
             use g_math::fixed_point::{Fixed, Storage, WideInt};
 
             #[allow(dead_code)]
             mod refs {
                 include!("data/softcap_refs.rs");
+                include!("data/silu_exact_refs.rs");
             }
 
             type W = <$S as Storage>::Compute;
@@ -192,6 +196,71 @@ macro_rules! suite {
                         let want: Vec<_> = all.iter().take(k).cloned().collect();
                         assert_eq!(softcap_top_k(&logits, cap, k), want, "n {n} k {k}");
                     }
+                }
+            }
+
+            #[test]
+            fn silu_exact_and_wide_are_correctly_rounded() {
+                if !EXACT {
+                    return;
+                }
+                let rows: Vec<_> = refs::SILU_STORAGE.iter().filter(|r| fits(&[r.0, r.1])).collect();
+                assert!(!rows.is_empty());
+                let xs: Vec<FixedPoint> = rows.iter().map(|r| fp(r.0)).collect();
+                let want: Vec<FixedPoint> = rows.iter().map(|r| fp(r.1)).collect();
+                assert_eq!(silu_slice(&xs), want, "silu_slice");
+                let mut out = vec![FixedPoint::ZERO; want.len()];
+                silu_into(&xs, &mut out);
+                assert_eq!(out, want, "silu_into");
+                let mut ip = xs.clone();
+                silu_in_place(&mut ip);
+                assert_eq!(ip, want, "silu_in_place");
+
+                let wrows: Vec<_> = refs::SILU_WIDE.iter().filter(|r| fits(&[r.1]) && wide_fits(r.0)).collect();
+                assert!(!wrows.is_empty());
+                let wxs: Vec<W> = wrows.iter().map(|r| wide(r.0)).collect();
+                let wwant: Vec<FixedPoint> = wrows.iter().map(|r| fp(r.1)).collect();
+                assert_eq!(silu_wide_slice::<$S, $F>(&wxs), wwant, "silu_wide_slice");
+                let mut wout = vec![FixedPoint::ZERO; wwant.len()];
+                silu_wide_into::<$S, $F>(&wxs, &mut wout);
+                assert_eq!(wout, wwant, "silu_wide_into");
+            }
+
+            #[test]
+            fn sigmoid_mul_exact_storage_is_correctly_rounded() {
+                if !EXACT {
+                    return;
+                }
+                let rows: Vec<_> = refs::SIGMUL_STORAGE.iter().filter(|r| fits(&[r.0, r.1, r.2])).collect();
+                assert!(!rows.is_empty());
+                let xs: Vec<FixedPoint> = rows.iter().map(|r| fp(r.0)).collect();
+                let gs: Vec<FixedPoint> = rows.iter().map(|r| fp(r.1)).collect();
+                let want: Vec<FixedPoint> = rows.iter().map(|r| fp(r.2)).collect();
+                assert_eq!(sigmoid_mul_exact_slice(&xs, &gs), want, "sigmoid_mul_exact_slice");
+                let mut out = vec![FixedPoint::ZERO; want.len()];
+                sigmoid_mul_exact_into(&xs, &gs, &mut out);
+                assert_eq!(out, want, "sigmoid_mul_exact_into");
+                let mut ip = xs.clone();
+                sigmoid_mul_exact_in_place(&mut ip, &gs);
+                assert_eq!(ip, want, "sigmoid_mul_exact_in_place");
+            }
+
+            #[test]
+            fn softmax_scratch_stack_and_heap_paths_agree() {
+                if !EXACT {
+                    return;
+                }
+                // Exercise both <= 256 (stack scratch) and > 256 (heap scratch)
+                for &n in &[1usize, 17, 256, 300] {
+                    let scores: Vec<FixedPoint> = (0..n).map(|i| FixedPoint::from_raw(<$S as WideInt>::from_i128((i % 7) as i128 - 3).shl_bits($F - 3))).collect();
+                    let probs = softmax(&scores).unwrap();
+                    assert_eq!(probs.len(), n);
+                    let dim = if n > 256 { 8 } else { 16 };
+                    let vals: Vec<FixedPoint> = (0..n * dim).map(|i| FixedPoint::from_raw(<$S as WideInt>::from_i128((i % 5) as i128 - 2).shl_bits($F - 4))).collect();
+                    let mix_alloc = softmax_mix_flat_values(&scores, &vals, dim).unwrap();
+                    let mut mix_into = vec![FixedPoint::ZERO; dim];
+                    softmax_mix_flat_values_into(&scores, &vals, dim, &mut mix_into).unwrap();
+                    assert_eq!(mix_alloc, mix_into);
                 }
             }
 

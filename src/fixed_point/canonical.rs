@@ -67,6 +67,8 @@
 //! - **LazyExpr::from(StackValue)**: Chain results into new expressions (zero precision loss)
 
 // Re-export the complete FASC API
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 pub use super::universal::fasc::{
     LazyExpr,
     LazyMatrixExpr,

@@ -10,6 +10,8 @@
 //! adjoints, brackets) carry their state at the compute tier (2 x FRAC_BITS)
 //! and round each output to storage once.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::FixedVector;
 use super::FixedMatrix;
 use super::manifold::Manifold;

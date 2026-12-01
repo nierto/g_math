@@ -66,7 +66,7 @@ mod sealed {
 /// use g_math::fixed_point::Fixed;
 /// let x = Fixed::<i128, 40>::one(); // error: no such format
 /// ```
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 #[repr(transparent)]
 pub struct Fixed<S, const F: u32> {
     pub(crate) raw: S,
@@ -604,38 +604,114 @@ impl<const F: u32> FixedNum for Fixed<i32, F> {
 }
 
 // ============================================================================
-// 64-bit storage: Q32.32 on i64, compute tier Q64.64 on i128
+// 64-bit storage, any split: Q(64-F).F on i64, compute tier Q(128-2F).2F on i128
 // ============================================================================
+//
+// F = 32 (Q32.32) calls the native Q64.64 engines directly (bit-identical to
+// 0.7.6, zero shift overhead). Any other split `2 <= F <= 62` lifts its
+// 2F-bit compute word to Q128.128 on I256, runs the Q128.128 engine, and
+// rounds back to 2F bits (saturating to i128::MAX / MIN on overflow).
 
-impl sealed::Sealed for Fixed<i64, 32> {}
-impl FixedNum for Fixed<i64, 32> {
+mod c64 {
+    use super::*;
+
+    #[inline(always)]
+    fn up<const F: u32>(val: i128) -> I256 {
+        I256::from_i128(val) << ((128 - 2 * F) as usize)
+    }
+
+    #[inline(always)]
+    fn down<const F: u32>(val: I256) -> i128 {
+        const { assert!(F >= 2 && F <= 62) }
+        let s = 128 - 2 * F;
+        let round_bit = val.bit(s - 1);
+        let mut q = val >> s;
+        if round_bit {
+            q = q + I256::from_i128(1);
+        }
+        if !q.fits_in_i128() {
+            if q.is_negative() { i128::MIN } else { i128::MAX }
+        } else {
+            q.as_i128()
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn exp<const F: u32>(x: i128) -> i128 {
+        if F == 32 { exp_q64_64_native(x) } else { down::<F>(exp_q128_128_native(up::<F>(x))) }
+    }
+    #[inline(always)]
+    pub(super) fn ln<const F: u32>(x: i128) -> i128 {
+        if x <= 0 { return i128::MIN; }
+        if F == 32 { ln_q64_64_native(x) } else { down::<F>(ln_q128_128_native(up::<F>(x))) }
+    }
+    #[inline(always)]
+    pub(super) fn sqrt<const F: u32>(x: i128) -> i128 {
+        if x < 0 { return i128::MIN; }
+        if F == 32 { sqrt_q64_64_native(x) } else { down::<F>(sqrt_q128_128_native(up::<F>(x))) }
+    }
+    #[inline(always)]
+    pub(super) fn sin<const F: u32>(x: i128) -> i128 {
+        if F == 32 { sincos_q64_64_native(x).0 } else { down::<F>(sincos_q128_128_native(up::<F>(x)).0) }
+    }
+    #[inline(always)]
+    pub(super) fn cos<const F: u32>(x: i128) -> i128 {
+        if F == 32 { sincos_q64_64_native(x).1 } else { down::<F>(sincos_q128_128_native(up::<F>(x)).1) }
+    }
+    #[inline(always)]
+    pub(super) fn sincos<const F: u32>(x: i128) -> (i128, i128) {
+        if F == 32 {
+            sincos_q64_64_native(x)
+        } else {
+            let (s, c) = sincos_q128_128_native(up::<F>(x));
+            (down::<F>(s), down::<F>(c))
+        }
+    }
+    #[inline(always)]
+    pub(super) fn atan<const F: u32>(x: i128) -> i128 {
+        if F == 32 { atan_q64_64_native(x) } else { down::<F>(atan_q128_128_compute(up::<F>(x))) }
+    }
+    #[inline(always)]
+    pub(super) fn atan2<const F: u32>(y: i128, x: i128) -> i128 {
+        if F == 32 { atan2_q64_64_native(y, x) } else { down::<F>(atan2_q128_128_compute(up::<F>(y), up::<F>(x))) }
+    }
+    #[inline(always)]
+    pub(super) fn pi_half<const F: u32>() -> i128 {
+        if F == 32 { PI_HALF_Q64 } else { down::<F>(I256::from_words(PI_HALF_Q128)) }
+    }
+    #[inline(always)]
+    pub(super) fn pi_half_trunc<const F: u32>() -> i128 {
+        if F == 32 { PI_HALF_Q64 } else { (I256::from_words(PI_HALF_Q128) >> (128 - 2 * F)).as_i128() }
+    }
+}
+
+impl<const F: u32> sealed::Sealed for Fixed<i64, F> {}
+impl<const F: u32> FixedNum for Fixed<i64, F> {
     type Storage = i64;
     #[inline]
     fn from_raw_storage(raw: Self::Storage) -> Self { Self { raw } }
     #[inline]
     fn raw_storage(self) -> Self::Storage { self.raw }
-    const FRAC_BITS: u32 = 32;
+    const FRAC_BITS: u32 = {
+        assert!(F >= 2 && F <= 62, "Fixed<i64, F>: F must be between 2 and 62");
+        F
+    };
     const STORAGE_TIER: u8 = 2;
     const CONVERGENCE_SHIFT: u32 = 16;
     #[inline]
     fn upscale_to_compute(val: i64) -> i128 {
-        // i64 → i128, shift left 32 (Q32.32 → Q64.64)
-        (val as i128) << 32
+        // i64 → i128, shift left F (storage → compute tier 2F)
+        (val as i128) << Self::FRAC_BITS
     }
     #[inline]
     fn downscale_to_storage(val: i128) -> Result<i64, OverflowDetected> {
-        // The round bit is added at the compute width BEFORE the range check:
-        // checking first let a value that rounds up to 2^(W-1) through, and the
-        // bump then overflowed the storage type (a panic in debug builds, a wrap
-        // in release; before 0.6.4).
-        // i128 → i64, shift right 32 with rounding (Q64.64 → Q32.32)
-        let round_bit = (val & (1i128 << 31)) != 0;
-        let shifted = (val >> 32) + round_bit as i128;
+        let round_bit = (val & (1i128 << (Self::FRAC_BITS - 1))) != 0;
+        let shifted = (val >> Self::FRAC_BITS) + round_bit as i128;
         i64::try_from(shifted).map_err(|_| OverflowDetected::TierOverflow)
     }
     #[inline]
     fn downscale_to_storage_floor(val: i128) -> Result<i64, OverflowDetected> {
-        let shifted = val >> 32;
+        let shifted = val >> Self::FRAC_BITS;
         if shifted > i64::MAX as i128 || shifted < i64::MIN as i128 {
             return Err(OverflowDetected::TierOverflow);
         }
@@ -643,8 +719,8 @@ impl FixedNum for Fixed<i64, 32> {
     }
     #[inline]
     fn downscale_to_storage_ceil(val: i128) -> Result<i64, OverflowDetected> {
-        let inexact = (val & ((1i128 << 32) - 1)) != 0;
-        let shifted = val >> 32;
+        let inexact = (val & ((1i128 << Self::FRAC_BITS) - 1)) != 0;
+        let shifted = val >> Self::FRAC_BITS;
         if shifted > i64::MAX as i128 || shifted < i64::MIN as i128 {
             return Err(OverflowDetected::TierOverflow);
         }
@@ -665,10 +741,11 @@ impl FixedNum for Fixed<i64, 32> {
     }
     fn compute_checked_multiply(a: i128, b: i128) -> Result<i128, OverflowDetected> {
         const OVERFLOW: OverflowDetected = OverflowDetected::TierOverflow;
-        // i128 x i128 -> I256 >> 64 -> i128 (with rounding)
+        // i128 x i128 -> I256 >> 2F -> i128 (with rounding)
         let product = I256::from_i128(a) * I256::from_i128(b);
-        let round_bit = (product & (I256::from_i128(1) << 63)) != I256::zero();
-        let mut shifted = product >> 64;
+        let cf = 2 * Self::FRAC_BITS;
+        let round_bit = product.bit(cf - 1);
+        let mut shifted = product >> cf;
         if round_bit { shifted = shifted + I256::from_i128(1); }
         if !(shifted.fits_in_i128()) { return Err(OVERFLOW); }
         Ok(shifted.as_i128())
@@ -676,7 +753,7 @@ impl FixedNum for Fixed<i64, 32> {
     #[inline]
     fn compute_checked_divide(a: i128, b: i128) -> Result<i128, OverflowDetected> {
         if b == 0i128 { return Err(OverflowDetected::DivisionByZero); }
-        let (n, d) = (I256::from_i128(a) << 64, I256::from_i128(b));
+        let (n, d) = (I256::from_i128(a) << ((2 * Self::FRAC_BITS) as usize), I256::from_i128(b));
         let q = n / d;
         let q = nearest!(n, d, q, n - q * d, I256::zero(), I256::from_i128(1));
         if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
@@ -684,24 +761,41 @@ impl FixedNum for Fixed<i64, 32> {
     }
     #[inline]
     fn make_compute_int(n: i64) -> i128 {
-        (n as i128) << 64
+        (n as i128)
+            .checked_mul(1i128 << (2 * Self::FRAC_BITS))
+            .expect("make_compute_int: integer outside compute range")
     }
     fn compute_mul_div_int(c: i128, num: i64, den: i64) -> Result<i128, OverflowDetected> {
         if den <= 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(Self::compute_multiply(c, Self::make_compute_int(num)), Self::make_compute_int(den))
+        if F == 32 {
+            return Self::compute_divide(Self::compute_multiply(c, Self::make_compute_int(num)), Self::make_compute_int(den));
+        }
+        let n = I256::from_i128(c) * I256::from_i128(num as i128);
+        let d = I256::from_i128(den as i128);
+        let (q, r) = crate::fixed_point::domains::binary_fixed::i256::divmod_i256_by_i256(n, d);
+        let q = nearest!(n, d, q, r, I256::zero(), I256::from_i128(1));
+        if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
+        Ok(q.as_i128())
     }
     fn compute_div_count(c: i128, n: usize) -> Result<i128, OverflowDetected> {
         if n == 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(c, Self::make_compute_int(n as i64))
+        if F == 32 {
+            return Self::compute_divide(c, Self::make_compute_int(n as i64));
+        }
+        let d = I256::from_i128(n as i128);
+        let num = I256::from_i128(c);
+        let (q, r) = crate::fixed_point::domains::binary_fixed::i256::divmod_i256_by_i256(num, d);
+        let q = nearest!(num, d, q, r, I256::zero(), I256::from_i128(1));
+        if !q.fits_in_i128() { return Err(OverflowDetected::TierOverflow); }
+        Ok(q.as_i128())
     }
     #[inline]
     fn one_storage() -> i64 {
-        1i64 << 32
+        1i64 << Self::FRAC_BITS
     }
     fn truncated_raw(mantissa: u64, shift: i32, negative: bool) -> Result<i64, OverflowDetected> {
         const WIDTH: u32 = 64;
         let magnitude: u128 = if shift >= 0 {
-            // a magnitude of more than 128 bits overflows every width here
             if 64 - mantissa.leading_zeros() as i32 + shift > 128 {
                 return Err(OverflowDetected::TierOverflow);
             }
@@ -721,17 +815,17 @@ impl FixedNum for Fixed<i64, 32> {
     #[inline]
     fn try_fixed_multiply(a: i64, b: i64) -> Result<i64, OverflowDetected> {
         let overflow = OverflowDetected::TierOverflow;
-        // i64*i64->i128, >>32 with round-bit: nearest, ties toward +inf
+        // i64*i64->i128, >>FRAC_BITS with round-bit: nearest, ties toward +inf
         let wide = (a as i128) * (b as i128);
-        let round_bit = ((wide >> 31) & 1) as i64;
-        let q = wide >> 32;
+        let round_bit = ((wide >> (Self::FRAC_BITS - 1)) & 1) as i64;
+        let q = wide >> Self::FRAC_BITS;
         if q as i64 as i128 != q { return Err(overflow); }
         (q as i64).checked_add(round_bit).ok_or(overflow)
     }
     #[inline]
     fn try_fixed_divide(a: i64, b: i64) -> Result<i64, OverflowDetected> {
         let overflow = OverflowDetected::TierOverflow;
-        let num = (a as i128) << 32;
+        let num = (a as i128) << Self::FRAC_BITS;
         let den = b as i128;
         if den == 0 { return Err(OverflowDetected::DivisionByZero); }
         let q = num / den;
@@ -743,40 +837,35 @@ impl FixedNum for Fixed<i64, 32> {
     }
     #[inline]
     fn try_from_int(v: i32) -> Result<i64, OverflowDetected> {
-        Ok((v as i64) << 32)
+        i64::try_from((v as i128) << Self::FRAC_BITS).map_err(|_| OverflowDetected::TierOverflow)
     }
     #[inline]
     fn try_to_int(raw: i64) -> Result<i32, OverflowDetected> {
-        i32::try_from(raw >> 32).map_err(|_| OverflowDetected::TierOverflow)
+        i32::try_from(raw >> Self::FRAC_BITS).map_err(|_| OverflowDetected::TierOverflow)
     }
     #[inline]
     fn float_bits(raw: i64, fraction_bits: u32, exponent_bits: u32) -> u64 {
         let magnitude = (raw as i128).unsigned_abs();
         let words = [magnitude as u64, (magnitude >> 64) as u64];
-        ieee_bits(raw < 0, &words, 32, fraction_bits, exponent_bits)
+        ieee_bits(raw < 0, &words, Self::FRAC_BITS as i32, fraction_bits, exponent_bits)
     }
 
     #[inline]
-    fn direct_exp(x: i128) -> i128 { exp_q64_64_native(x) }
+    fn direct_exp(x: i128) -> i128 { c64::exp::<F>(x) }
     #[inline]
-    fn direct_ln(x: i128) -> i128 {
-        if x <= 0 {
-            return i128::MIN;
-        }
-        ln_q64_64_native(x)
-    }
+    fn direct_ln(x: i128) -> i128 { c64::ln::<F>(x) }
     #[inline]
-    fn direct_sqrt(x: i128) -> i128 { sqrt_q64_64_native(x) }
+    fn direct_sqrt(x: i128) -> i128 { c64::sqrt::<F>(x) }
     #[inline]
-    fn direct_sin(x: i128) -> i128 { sincos_q64_64_native(x).0 }
+    fn direct_sin(x: i128) -> i128 { c64::sin::<F>(x) }
     #[inline]
-    fn direct_cos(x: i128) -> i128 { sincos_q64_64_native(x).1 }
+    fn direct_cos(x: i128) -> i128 { c64::cos::<F>(x) }
     #[inline]
-    fn direct_atan(x: i128) -> i128 { atan_q64_64_native(x) }
+    fn direct_atan(x: i128) -> i128 { c64::atan::<F>(x) }
     #[inline]
-    fn direct_atan2(y: i128, x: i128) -> i128 { atan2_q64_64_native(y, x) }
+    fn direct_atan2(y: i128, x: i128) -> i128 { c64::atan2::<F>(y, x) }
     #[inline]
-    fn compute_pi_half() -> i128 { PI_HALF_Q64 }
+    fn compute_pi_half() -> i128 { c64::pi_half::<F>() }
 
     #[inline]
     fn exp_at_compute_tier(x: i128) -> i128 { Self::direct_exp(x) }
@@ -789,13 +878,13 @@ impl FixedNum for Fixed<i64, 32> {
     #[inline]
     fn cos_at_compute_tier(x: i128) -> i128 { Self::direct_cos(x) }
     #[inline]
-    fn sincos_at_compute_tier(x: i128) -> (i128, i128) { sincos_q64_64_native(x) }
+    fn sincos_at_compute_tier(x: i128) -> (i128, i128) { c64::sincos::<F>(x) }
     #[inline]
     fn atan_at_compute_tier(x: i128) -> i128 { Self::direct_atan(x) }
     #[inline]
     fn atan2_at_compute_tier(y: i128, x: i128) -> i128 { Self::direct_atan2(y, x) }
     #[inline]
-    fn pi_half_at_compute_tier() -> i128 { PI_HALF_Q64 }
+    fn pi_half_at_compute_tier() -> i128 { c64::pi_half_trunc::<F>() }
 }
 
 // ============================================================================

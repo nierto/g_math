@@ -30,7 +30,7 @@
 //! - Shadow: `CompactShadow` propagation through all arithmetic ops
 
 use crate::fixed_point::domains::symbolic::rational::rational_number::OverflowDetected;
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 // DomainType is canonically defined in core_types::domain_metadata (with Reserved4-7 for future domains).
 // Re-exported here for convenience with existing `ugod::DomainType` imports.

@@ -4,8 +4,10 @@
 //! ARCHITECTURE: Based on proven I128 pattern, optimized for fixed-point operations
 //! PRECISION: Foundation for ultra-high precision transcendental operations
 
-use std::ops::{Add, Sub, Mul, Shl, Shr, BitOr, BitAnd, Neg};
-use std::cmp::{Ord, PartialOrd, Ordering};
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
+use core::ops::{Add, Sub, Mul, Shl, Shr, BitOr, BitAnd, Neg};
+use core::cmp::{Ord, PartialOrd, Ordering};
 use crate::fixed_point::i256::I256;
 
 /// 512-bit signed integer for Q128.128 compute-tier arithmetic
@@ -13,7 +15,7 @@ use crate::fixed_point::i256::I256;
 /// ARCHITECTURE: Array of 8 × 64-bit words (little-endian)
 /// USAGE: Enables Q256.256 fixed-point format with ~77 decimal places
 /// COMPATIBILITY: Follows proven I128/I256 patterns for consistent API
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct I512 {
     /// Stored as eight 64-bit words (little-endian)
     pub words: [u64; 8],
@@ -397,8 +399,8 @@ impl Sub for I512 {
 }
 
 /// Display trait implementation for I512
-impl std::fmt::Display for I512 {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for I512 {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         // exact at every width (0.6.3 printed values beyond i128 as a
         // saturated I256 approximation)
         let digits = crate::fixed_point::domains::binary_fixed::i256::twos_complement_words_to_decimal(&self.words);
@@ -556,7 +558,7 @@ impl Mul for I512 {
     }
 }
 
-impl std::ops::Div for I512 {
+impl core::ops::Div for I512 {
     type Output = Self;
 
     #[inline(always)]
@@ -565,7 +567,7 @@ impl std::ops::Div for I512 {
     }
 }
 
-impl std::ops::Rem for I512 {
+impl core::ops::Rem for I512 {
     type Output = Self;
 
     #[inline(always)]

@@ -7,8 +7,8 @@
 //! **CRITICAL**: This type is REQUIRED for native I1024 × I1024 multiplication
 //! Without I2048, multiply_i1024_q512_512() loses ~26.5 ULP per exp() call
 
-use std::ops::{Add, Sub, Mul, Shl, Shr, BitOr, BitAnd, Neg};
-use std::cmp::{Ord, PartialOrd, Ordering};
+use core::ops::{Add, Sub, Mul, Shl, Shr, BitOr, BitAnd, Neg};
+use core::cmp::{Ord, PartialOrd, Ordering};
 use crate::fixed_point::domains::binary_fixed::i1024::I1024;
 use crate::fixed_point::domains::binary_fixed::i512::I512;
 use crate::fixed_point::domains::binary_fixed::i256::I256;
@@ -18,7 +18,7 @@ use crate::fixed_point::domains::binary_fixed::i256::I256;
 /// ARCHITECTURE: Array of 32 × 64-bit words (little-endian)
 /// USAGE: Enables I1024 × I1024 → I2048 native multiplication
 /// PRIMARY USE: Q512.512 transcendental functions (the compute tier of Q256.256)
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct I2048 {
     /// Stored as thirty-two 64-bit words (little-endian)
     pub words: [u64; 32],

@@ -27,7 +27,7 @@
 pub(crate) const MAX_WORDS: usize = 32;
 
 #[cfg(test)]
-pub(crate) static ADD_BACKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(crate) static ADD_BACKS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 macro_rules! reciprocal_divisor {
     ($name:ident, $w:ty, $dw:ty, $bits:expr) => {
@@ -217,7 +217,7 @@ macro_rules! knuth_d {
                 if top < sub {
                     // qhat was one too large: add the divisor back
                     #[cfg(test)]
-                    ADD_BACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    ADD_BACKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                     qhat -= 1;
                     let mut c: $w = 0;
                     for i in 0..n {
@@ -370,7 +370,7 @@ mod tests {
     /// branch, the add-back included, is reached many times.
     #[test]
     fn knuth_d_on_8_bit_words_matches_native_division() {
-        ADD_BACKS.store(0, std::sync::atomic::Ordering::Relaxed);
+        ADD_BACKS.store(0, core::sync::atomic::Ordering::Relaxed);
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
         let mut cases = 0u64;
         for len in 1..=8usize {
@@ -409,7 +409,7 @@ mod tests {
                 cases += 1;
             }
         }
-        let adds = ADD_BACKS.load(std::sync::atomic::Ordering::Relaxed);
+        let adds = ADD_BACKS.load(core::sync::atomic::Ordering::Relaxed);
         eprintln!("8-bit words: {cases} cases, add-back reached {adds} times");
         assert!(adds >= 50, "add-back branch reached only {adds} times in {cases} cases");
     }

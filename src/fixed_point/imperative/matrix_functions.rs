@@ -12,6 +12,8 @@
 //! chains like `matrix_pow` (log → scalar_mul → exp) to stay wide
 //! throughout: the matrix analog of FASC's BinaryCompute chain persistence.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::compute_matrix::ComputeMatrix;
 use super::decompose::lu_decompose;
 use super::kernels;

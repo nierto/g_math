@@ -46,7 +46,7 @@
 //! Non-goals: IEEE 1788 decorations, reverse operations, midpoint-radius and
 //! affine forms. The measured widths did not call for any of them.
 
-use std::ops::{Add, Div, Mul, Neg, Sub};
+use core::ops::{Add, Div, Mul, Neg, Sub};
 
 use super::{FixedMatrix, FixedVector};
 use super::kernels;
@@ -195,7 +195,7 @@ where
 /// type returns an interval that contains the exact mathematical result for
 /// every choice of operands within the input intervals. See the module
 /// documentation for what that guarantee rests on and what it excludes.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Interval<T> {
     lo: T,
     hi: T,

@@ -197,7 +197,7 @@ pub fn decimal_compute_is_negative<C: DecimalWord>(a: &C) -> bool {
 }
 
 #[inline]
-pub fn decimal_compute_cmp<C: DecimalWord>(a: &C, b: &C) -> std::cmp::Ordering {
+pub fn decimal_compute_cmp<C: DecimalWord>(a: &C, b: &C) -> core::cmp::Ordering {
     a.cmp(b)
 }
 
@@ -322,9 +322,9 @@ fn div_round_half_even<C: DecimalWord>(value: C, divisor: C) -> C {
     let r_abs = decimal_compute_abs(r);
     // compare |r| with divisor - |r| (no doubling, so nothing can overflow)
     let bump = match r_abs.cmp(&(divisor - r_abs)) {
-        std::cmp::Ordering::Less => false,
-        std::cmp::Ordering::Greater => true,
-        std::cmp::Ordering::Equal => decimal_compute_halve(q) + decimal_compute_halve(q) != q,
+        core::cmp::Ordering::Less => false,
+        core::cmp::Ordering::Greater => true,
+        core::cmp::Ordering::Equal => decimal_compute_halve(q) + decimal_compute_halve(q) != q,
     };
     if !bump {
         q

@@ -56,7 +56,7 @@ struct HpConsts<C: DecimalWord> {
 }
 
 
-fn hp_consts<C: DecimalWord>() -> std::rc::Rc<HpConsts<C>> {
+fn hp_consts<C: DecimalWord>() -> alloc::rc::Rc<HpConsts<C>> {
     super::cache::typed_cached(|| Ok(build_hp_consts::<C>())).expect("decimal exp constants")
 }
 
@@ -120,10 +120,10 @@ fn n_ln2<C: DecimalWord>(c: &HpConsts<C>, n: i64) -> C::Hp {
 /// when `x > C::COMPUTE_BITS` (the result exceeds every compute value).
 fn exp_hp<C: DecimalWord>(x: C) -> Result<Option<(C::Hp, i64)>, OverflowDetected> {
     let bound = C::decimal_compute_from_int(C::COMPUTE_BITS);
-    if decimal_compute_cmp(&x, &bound) == std::cmp::Ordering::Greater {
+    if decimal_compute_cmp(&x, &bound) == core::cmp::Ordering::Greater {
         return Err(OverflowDetected::TierOverflow);
     }
-    if decimal_compute_cmp(&x, &decimal_compute_neg(bound)) == std::cmp::Ordering::Less {
+    if decimal_compute_cmp(&x, &decimal_compute_neg(bound)) == core::cmp::Ordering::Less {
         return Ok(None);
     }
     let c = hp_consts::<C>();

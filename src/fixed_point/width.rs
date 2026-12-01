@@ -17,6 +17,8 @@
 // consumes the rest of the surface as the migration proceeds.
 #![allow(dead_code)]
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use crate::fixed_point::core_types::errors::OverflowDetected;
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};
 use crate::fixed_point::i256::mul_i128_to_i256;
@@ -36,16 +38,16 @@ mod sealed {
 /// leaves the word is a typed `TierOverflow`, never a wrap.
 pub trait WideInt:
     Copy
-    + std::fmt::Debug
+    + core::fmt::Debug
     + Eq
     + Ord
     + Send
     + Sync
     + 'static
-    + std::ops::Add<Output = Self>
-    + std::ops::Sub<Output = Self>
-    + std::ops::Mul<Output = Self>
-    + std::ops::Neg<Output = Self>
+    + core::ops::Add<Output = Self>
+    + core::ops::Sub<Output = Self>
+    + core::ops::Mul<Output = Self>
+    + core::ops::Neg<Output = Self>
     + sealed::Sealed
 {
     const BITS: u32;
@@ -317,6 +319,34 @@ pub trait Storage: WideInt {
         false
     }
     #[doc(hidden)]
+    fn softcap_in_place_fast<const F: u32>(_x: &mut [Self], _cap: Self) -> bool
+    where
+        Fixed<Self, F>: FixedNum<Storage = Self>,
+    {
+        false
+    }
+    #[doc(hidden)]
+    fn sigmul_into_fast<const F: u32>(_x: &[Self], _gate: &[Self], _out: &mut [Self]) -> bool
+    where
+        Fixed<Self, F>: FixedNum<Storage = Self>,
+    {
+        false
+    }
+    #[doc(hidden)]
+    fn sigmul_in_place_fast<const F: u32>(_x: &mut [Self], _gate: &[Self]) -> bool
+    where
+        Fixed<Self, F>: FixedNum<Storage = Self>,
+    {
+        false
+    }
+    #[doc(hidden)]
+    fn silu_in_place_fast<const F: u32>(_x: &mut [Self]) -> bool
+    where
+        Fixed<Self, F>: FixedNum<Storage = Self>,
+    {
+        false
+    }
+    #[doc(hidden)]
     fn entropy_fast<const F: u32>(_weights: &[Self]) -> Option<Result<Self, OverflowDetected>>
     where
         Fixed<Self, F>: FixedNum<Storage = Self>,
@@ -402,7 +432,7 @@ impl Storage for i32 {
     #[inline] fn widen_compute(c: i64) -> i128 { c as i128 }
     #[inline] fn narrow_orient(o: i128) -> Option<Self> { i32::try_from(o).ok() }
     #[inline] fn narrow_orient_to_compute(o: i128) -> Option<i64> { i64::try_from(o).ok() }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline]
     fn dot_acc_fast(a: &[i32], b: &[i32]) -> Option<i64> {
         use crate::fixed_point::imperative::linalg::{long_dot_acc_i32, BOUNDED_DOT_MIN_LEN};
@@ -417,7 +447,7 @@ impl Storage for i32 {
             return false;
         }
         #[cfg(target_arch = "x86_64")]
-        if std::is_x86_feature_detected!("avx2") {
+        if crate::fixed_point::imperative::linalg::avx2_available() {
             // every position adds 2^(62 - F) to each numerator (see
             // mix_row_offset_avx2); the sum of the offsets is removed once
             use crate::fixed_point::imperative::linalg::{mix_row_offset_avx2, mix_rows4_offset_avx2};
@@ -440,6 +470,25 @@ impl Storage for i32 {
             }
             return true;
         }
+        #[cfg(target_arch = "aarch64")]
+        {
+            use crate::fixed_point::imperative::linalg::{mix_row_neon, mix_rows4_neon};
+            let dim = num.len();
+            let mut j = 0;
+            while j + 4 <= exps.len() {
+                let e = [exps[j], exps[j + 1], exps[j + 2], exps[j + 3]];
+                let v = [&row(j)[..dim], &row(j + 1)[..dim], &row(j + 2)[..dim], &row(j + 3)[..dim]];
+                // SAFETY: NEON is baseline on aarch64; rows have num.len() values.
+                unsafe { mix_rows4_neon(e, v, num, F) };
+                j += 4;
+            }
+            for j in j..exps.len() {
+                // SAFETY: as above.
+                unsafe { mix_row_neon(exps[j], &row(j)[..dim], num, F) };
+            }
+            return true;
+        }
+        #[allow(unreachable_code)]
         let round = 1i64 << (F - 1);
         for (j, &e) in exps.iter().enumerate() {
             let v = row(j);
@@ -456,6 +505,7 @@ impl Storage for i32 {
         let p = (x as i128) * gate_sigmoid_q64::<F>(gate as i128);
         Some(((p >> 64) + ((p >> 63) & 1)) as i32)
     }
+    #[cfg(feature = "std")]
     fn softcap_into_fast<const F: u32>(x: &[i32], cap: i32, out: &mut [i32]) -> bool
     where
         Fixed<i32, F>: FixedNum<Storage = i32>,
@@ -463,6 +513,7 @@ impl Storage for i32 {
         crate::fixed_point::imperative::softcap::softcap_i32_into::<i32, F>(x, F, cap, out);
         true
     }
+    #[cfg(feature = "std")]
     fn softcap_wide_into_fast<const F: u32>(x: &[i64], cap: i32, out: &mut [i32]) -> bool
     where
         Fixed<i32, F>: FixedNum<Storage = i32>,
@@ -470,6 +521,7 @@ impl Storage for i32 {
         crate::fixed_point::imperative::softcap::softcap_i32_into::<i64, F>(x, 2 * F, cap, out);
         true
     }
+    #[cfg(feature = "std")]
     fn swiglu_into_fast<const F: u32>(gate_up: &[i32], gate_cap: i32, up_cap: i32, out: &mut [i32]) -> bool
     where
         Fixed<i32, F>: FixedNum<Storage = i32>,
@@ -477,6 +529,7 @@ impl Storage for i32 {
         crate::fixed_point::imperative::softcap::swiglu_i32_into::<i32, F>(gate_up, F, gate_cap, up_cap, out);
         true
     }
+    #[cfg(feature = "std")]
     fn swiglu_wide_into_fast<const F: u32>(gate_up: &[i64], gate_cap: i32, up_cap: i32, out: &mut [i32]) -> bool
     where
         Fixed<i32, F>: FixedNum<Storage = i32>,
@@ -484,11 +537,44 @@ impl Storage for i32 {
         crate::fixed_point::imperative::softcap::swiglu_i32_into::<i64, F>(gate_up, 2 * F, gate_cap, up_cap, out);
         true
     }
+    #[cfg(feature = "std")]
     fn sigmul_wide_into_fast<const F: u32>(x: &[i64], gate: &[i64], out: &mut [i32]) -> bool
     where
         Fixed<i32, F>: FixedNum<Storage = i32>,
     {
         crate::fixed_point::imperative::softcap::sigmul_i32_into::<i64, F>(x, gate, 2 * F, out);
+        true
+    }
+    #[cfg(feature = "std")]
+    fn softcap_in_place_fast<const F: u32>(x: &mut [i32], cap: i32) -> bool
+    where
+        Fixed<i32, F>: FixedNum<Storage = i32>,
+    {
+        crate::fixed_point::imperative::softcap::softcap_i32_in_place::<F>(x, cap);
+        true
+    }
+    #[cfg(feature = "std")]
+    fn sigmul_into_fast<const F: u32>(x: &[i32], gate: &[i32], out: &mut [i32]) -> bool
+    where
+        Fixed<i32, F>: FixedNum<Storage = i32>,
+    {
+        crate::fixed_point::imperative::softcap::sigmul_i32_into::<i32, F>(x, gate, F, out);
+        true
+    }
+    #[cfg(feature = "std")]
+    fn sigmul_in_place_fast<const F: u32>(x: &mut [i32], gate: &[i32]) -> bool
+    where
+        Fixed<i32, F>: FixedNum<Storage = i32>,
+    {
+        crate::fixed_point::imperative::softcap::sigmul_i32_in_place::<F>(x, gate);
+        true
+    }
+    #[cfg(feature = "std")]
+    fn silu_in_place_fast<const F: u32>(x: &mut [i32]) -> bool
+    where
+        Fixed<i32, F>: FixedNum<Storage = i32>,
+    {
+        crate::fixed_point::imperative::softcap::silu_i32_in_place::<F>(x);
         true
     }
     fn entropy_fast<const F: u32>(weights: &[i32]) -> Option<Result<i32, OverflowDetected>>
@@ -502,8 +588,8 @@ impl Storage for i32 {
     where
         Fixed<i32, F>: FixedNum<Storage = i32>,
     {
-        use crate::fixed_point::imperative::linalg::{max_abs_avx2, unchecked_dot_avx2};
-        if !std::is_x86_feature_detected!("avx2") {
+        use crate::fixed_point::imperative::linalg::{avx2_available, max_abs_avx2, unchecked_dot_avx2};
+        if !avx2_available() {
             return false;
         }
         let q_max = unsafe { max_abs_avx2(q) };
@@ -512,6 +598,21 @@ impl Storage for i32 {
         }
         for (o, key) in out.iter_mut().zip(keys_flat.chunks_exact(dim)) {
             *o = crate::fixed_point::imperative::kernels::round_to_storage::<Fixed<i32, F>>(unsafe { unchecked_dot_avx2(q, key) });
+        }
+        true
+    }
+    #[cfg(target_arch = "aarch64")]
+    fn dot_many_into_fast<const F: u32>(q: &[i32], keys_flat: &[i32], dim: usize, out: &mut [i32]) -> bool
+    where
+        Fixed<i32, F>: FixedNum<Storage = i32>,
+    {
+        use crate::fixed_point::imperative::linalg::{max_abs_neon, unchecked_dot_neon};
+        let q_max = unsafe { max_abs_neon(q) };
+        if (dim as u128) * (q_max as u128) * (1u128 << 31) >= 1u128 << 63 {
+            return false;
+        }
+        for (o, key) in out.iter_mut().zip(keys_flat.chunks_exact(dim)) {
+            *o = crate::fixed_point::imperative::kernels::round_to_storage::<Fixed<i32, F>>(unsafe { unchecked_dot_neon(q, key) });
         }
         true
     }
@@ -607,6 +708,9 @@ impl Storage for i64 {
     where
         Fixed<i64, F>: FixedNum<Storage = i64>,
     {
+        if F > 32 {
+            return None;
+        }
         let p = crate::fixed_point::i256::mul_i128_to_i256(x as i128, gate_sigmoid_q64::<F>(gate as i128));
         let mut q = p >> 64u32;
         if p.words[0] >= 1u64 << 63 {
@@ -618,6 +722,9 @@ impl Storage for i64 {
     where
         Fixed<i64, F>: FixedNum<Storage = i64>,
     {
+        if F > 32 {
+            return None;
+        }
         Some(entropy_q64::<F>(weights.iter().map(|&w| w as i128)).and_then(|r| i64::try_from(r).map_err(|_| OverflowDetected::TierOverflow)))
     }
 }
@@ -757,7 +864,7 @@ mod tests {
 
     /// Every identity below is exact integer arithmetic, checked against the
     /// native `i128` on values small enough to fit it.
-    fn check_word<T: WideInt + std::fmt::Debug>() {
+    fn check_word<T: WideInt + core::fmt::Debug>() {
         let v = |x: i64| T::from_i64(x);
         assert_eq!(T::zero(), v(0));
         assert_eq!(T::one(), v(1));
@@ -815,10 +922,10 @@ mod tests {
         check_word::<I2048>();
     }
 
-    fn check_storage<S: Storage + std::fmt::Debug>()
+    fn check_storage<S: Storage + core::fmt::Debug>()
     where
-        S::Compute: std::fmt::Debug,
-        S::Orient: std::fmt::Debug,
+        S::Compute: core::fmt::Debug,
+        S::Orient: core::fmt::Debug,
     {
         let s = |x: i64| S::from_i64(x);
         let c = |x: i64| S::Compute::from_i64(x);

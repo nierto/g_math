@@ -389,6 +389,7 @@ impl<C: Cap> Mpf<C> {
     pub fn from_int(k: i128) -> Self { Self::from_raw(k, 0) }
 
     /// From limbs of another precision (`top` its top exponent).
+    #[cfg(feature = "std")]
     fn from_limbs(neg: bool, limbs: &[u64], e: i64, err: E) -> Self {
         let (r, round) = Self::norm(neg, limbs, e - (64 * limbs.len() as i64 - 1));
         r.with_err(sum(err, round))
@@ -585,9 +586,11 @@ impl<C: Cap> Mpf<C> {
 // ============================================================================
 
 /// A constant: magnitude limbs (the first `len`), top exponent, bound.
+#[cfg(feature = "std")]
 #[derive(Clone, Copy)]
 struct Konst { m: [u64; 65], len: usize, e: i64, err: E }
 
+#[cfg(feature = "std")]
 impl Konst {
     fn of<C: Cap>(v: Mpf<C>) -> Konst {
         let mut m = [0u64; 65];
@@ -598,22 +601,35 @@ impl Konst {
 }
 
 /// Per capacity (C2, C3, C5, C9, C17, C33, C65): ln 2, pi/2, gamma.
+#[cfg(feature = "std")]
 #[derive(Clone, Copy, Default)]
 struct Consts { ln2: Option<Konst>, half_pi: Option<Konst>, gamma: Option<Konst> }
 
+#[cfg(not(feature = "std"))]
+struct Consts { ln2: (), half_pi: (), gamma: () }
+
+#[cfg(feature = "std")]
 thread_local! {
     static CONSTS: core::cell::RefCell<[Consts; 7]> = core::cell::RefCell::new([Consts::default(); 7]);
 }
 
+#[cfg(feature = "std")]
 fn slot(l: usize) -> usize { match l { 2 => 0, 3 => 1, 5 => 2, 9 => 3, 17 => 4, 33 => 5, _ => 6 } }
 
-/// The cached constant of `C`, computed by `make` on first use.
+/// The cached constant of `C`, computed by `make` on first use (computed
+/// directly under `no_std`).
+#[cfg(feature = "std")]
 fn cached<C: Cap>(pick: fn(&mut Consts) -> &mut Option<Konst>, make: fn() -> MpfResult<C>) -> MpfResult<C> {
     let have = CONSTS.with(|c| *pick(&mut c.borrow_mut()[slot(C::L)]));
     if let Some(k) = have { return Ok(k.at::<C>()); }
     let v = make()?;
     CONSTS.with(|c| *pick(&mut c.borrow_mut()[slot(C::L)]) = Some(Konst::of(v)));
     Ok(v)
+}
+
+#[cfg(not(feature = "std"))]
+fn cached<C: Cap>(_pick: fn(&mut Consts) -> &mut (), make: fn() -> MpfResult<C>) -> MpfResult<C> {
+    make()
 }
 
 /// `atan(1/n)` by its series, with the truncation bound.
@@ -1280,7 +1296,7 @@ mod timing {
 
     fn t<F: FnMut() -> R, R>(name: &str, n: usize, mut f: F) {
         let s = Instant::now();
-        for _ in 0..n { std::hint::black_box(f()); }
+        for _ in 0..n { core::hint::black_box(f()); }
         eprintln!("{name:24} {:8.0} ns", s.elapsed().as_nanos() as f64 / n as f64);
     }
 

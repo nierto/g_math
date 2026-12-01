@@ -14,7 +14,7 @@
 //! ## Formats
 //!
 //! - `Fixed<i32, F>` for `2 <= F <= 30` (`Q16_16` is `F = 16`; `Fixed<i32, 10>` is Q22.10)
-//! - `Q32_32` = `Fixed<i64, 32>`: about 9 decimals
+//! - `Fixed<i64, F>` for `2 <= F <= 62` (`Q32_32` is `F = 32`: about 9 decimals)
 //! - `Q64_64` = `Fixed<i128, 64>`: about 19 decimals
 //! - `Q128_128` = `Fixed<I256, 128>`: about 38 decimals
 //! - `Q256_256` = `Fixed<I512, 256>`: about 77 decimals
@@ -43,6 +43,23 @@
 //! let v: FixedVector<Q64_64> = FixedVector::from_slice(&[Q64_64::from_int(3), Q64_64::from_int(4)]);
 //! assert_eq!(v.length(), Q64_64::from_int(5));
 //! ```
+
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+#[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
+pub(crate) mod alloc_prelude {
+    pub use alloc::{
+        borrow::ToOwned,
+        boxed::Box,
+        format,
+        string::{String, ToString},
+        vec,
+        vec::Vec,
+    };
+}
 
 // Internal modules
 /// Unit-test helpers: a suite written once is instantiated at six formats

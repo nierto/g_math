@@ -10,6 +10,8 @@
 //! - KV-cache compression (Tucker on batch × heads × seq × dim)
 //! - Adapter merging (CP decomposition of LoRA deltas)
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::{FixedVector, FixedMatrix};
 use super::tensor::Tensor;
 use super::decompose::svd_decompose;
