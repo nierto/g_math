@@ -839,7 +839,7 @@ Extract macro to replace the 5-way `#[cfg(table_format)]` blocks across all stac
 
 ---
 
-## Requested by consumers (gHyper/gFile): U2: cross-format rounding contract — DELIVERED (Unreleased)
+## Requested by consumers (gHyper/gFile): U2: cross-format rounding contract — DELIVERED (0.7.7)
 
 Delivered: `Fixed::try_convert` / `Fixed::convert`, `FixedVector::try_convert`,
 `FixedMatrix::try_convert`, and `Fixed::from_bytes_converting` implement and
@@ -1043,7 +1043,7 @@ The third compute domain after Binary and Decimal. Transcendental chains where A
 
 Cl(n,0,1) Clifford algebra with Vahlen matrix representation. Multivector arithmetic, geometric product, inner/outer products, grade extraction, and Vahlen matrix Mobius transformations. Fills a gap I'm not aware of an existing zero-float Rust crate addressing. Targeted for v0.5.0 release.
 
-### Other splits on the wider words — `Fixed<i64, F>` DELIVERED (Unreleased)
+### Other splits on the wider words — `Fixed<i64, F>` DELIVERED (0.7.7)
 
 `Fixed<i32, F>` (`2 <= F <= 30`) and `Fixed<i64, F>` (`2 <= F <= 62`, including
 `Fixed<i64, 40>`, `Fixed<i64, 48>`, `Fixed<i64, 56>`) are now supported across
@@ -1055,7 +1055,7 @@ and serialization (`tests/i64_splits_validation.rs`). Arbitrary splits on
 
 Pre-1.0 audit of exports, feature gating, StackValue extraction methods. The API tiers are documented (formats, canonical, imperative, fused, geometric, compute and wide tiers); every public function is executed by the suite (2026-10-16 coverage audit and its gate), but export hygiene is not yet audited.
 
-### Additional decimal operations — DELIVERED (Unreleased)
+### Additional decimal operations — DELIVERED (0.7.7)
 
 Delivered: `DecimalFixed::{rem, try_rem, powf, try_powf, exp2, try_exp2, log2,
 try_log2, log10, try_log10, log, try_log}` (plus `Rem`/`RemAssign`),

@@ -5,7 +5,7 @@ All notable changes to gMath will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.7] - 2026-12-01
 
 Additive and performance-focused: every pre-existing function returns the exact
 same integers, errors, and panics as 0.7.6 (and 0.7.2).
