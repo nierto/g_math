@@ -5,6 +5,14 @@ All notable changes to gMath will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.8] - 2026-12-07
+
+### Fixed
+
+- **Literal parser hardening (`try_from_str`):** fixed panics on non-ASCII input (byte-slicing inside multi-byte UTF-8 code points) and rejected malformed sign placements (e.g. `"1.-5"`, `"--1.5"`) that previously mis-parsed silently.
+- **Binary/compact deserializer hardening:** guarded against allocation OOM, zero dimensions, integer overflow, and `MIN` edge cases on untrusted inputs.
+- **`--no-default-features` lib tests & debug shift-left:** fixed lib tests compiling cleanly without optional features and fixed a debug-mode shift-left overflow in `fast.rs`.
+
 ## [0.7.7] - 2026-12-01
 
 Additive and performance-focused: every pre-existing function returns the exact
