@@ -91,6 +91,10 @@ name = "decimal_canonical"
 path = "tests/decimal_canonical.rs"
 
 [[test]]
+name = "audit_2026_12_06"
+path = "tests/audit_2026_12_06.rs"
+
+[[test]]
 name = "linalg"
 path = "tests/linalg.rs"
 

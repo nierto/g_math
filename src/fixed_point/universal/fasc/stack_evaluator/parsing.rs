@@ -103,34 +103,40 @@ impl<T: FascFormat> StackEvaluator<T> {
             return Err(OverflowDetected::ParseError);
         }
 
-        let is_negative = s.starts_with('-');
-        let integer_str = if is_negative { &s[1..dot_pos] } else { &s[..dot_pos] };
+        let (is_negative, integer_str) = if let Some(rest) = s[..dot_pos].strip_prefix('-') {
+            (true, rest)
+        } else if let Some(rest) = s[..dot_pos].strip_prefix('+') {
+            (false, rest)
+        } else {
+            (false, &s[..dot_pos])
+        };
         let fractional_str = &s[dot_pos + 1..];
+
+        // Strict ASCII digit validation BEFORE any slicing or `.parse::<i128>()`:
+        // - prevents UTF-8 char-boundary panics when truncating `fractional_str`
+        // - prevents silent mis-parses like "1.-5" -> 0.95 or "--1.5" -> 0.5
+        if integer_str.is_empty() && fractional_str.is_empty() {
+            return Err(OverflowDetected::ParseError);
+        }
+        if !integer_str.bytes().all(|b| b.is_ascii_digit())
+            || !fractional_str.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(OverflowDetected::ParseError);
+        }
+        let integer_digits = if integer_str.is_empty() { "0" } else { integer_str };
+        if fractional_str.is_empty() {
+            return self.parse_decimal_as_binary(s);
+        }
         let frac_len = fractional_str.len();
 
         // All formats use the i128 path for ≤38 digits (10^38 fits in i128).
         // Q256.256 extends to 76 digits via two-part parsing.
         let max_frac: usize = T::PARSE_MAX_FRAC;
 
-        // 0.5.0 item 1: on the narrow formats max_frac IS the decimal
-        // storage cap, so truncating here destroys information above one
-        // storage ulp: "0.000000001" on the realtime profile silently parsed to 0,
-        // turning later divisions into division-by-zero. Fall back to the
-        // exact Symbolic domain instead (the fractional twin of the item-0
-        // integer parse fallback). Trailing zeros carry no value: trim
-        // before the width check. The i128 rational holds 38 total digits;
-        // the integer part's digits shrink the fractional budget. Digits
-        // beyond the budget are dropped — at >= (38 - int_digits) decimals
-        // they sit far below one narrow-format storage ulp. Only if the
-        // budget cannot beat max_frac does this fall through to the old
-        // truncation.
         if T::NARROW_DECIMAL && frac_len > max_frac {
             let sym_frac_full = fractional_str.trim_end_matches('0');
-            let int_digits = integer_str.trim_start_matches('0').len();
+            let int_digits = integer_digits.trim_start_matches('0').len();
             let budget = 38usize.saturating_sub(int_digits);
-            // Digits past the budget cannot be dropped: far below one ulp,
-            // they still decide ties (a negative literal just past a tie
-            // rounded toward +infinity as if exactly on it).
             if sym_frac_full.len() > budget {
                 return self.parse_decimal_as_binary(s);
             }
@@ -138,7 +144,7 @@ impl<T: FascFormat> StackEvaluator<T> {
             if sym_len > max_frac {
                 let sym_frac = &sym_frac_full[..sym_len];
                 if let (Ok(int_mag), Ok(frac_mag)) =
-                    (integer_str.parse::<i128>(), sym_frac.parse::<i128>())
+                    (integer_digits.parse::<i128>(), sym_frac.parse::<i128>())
                 {
                     let den = 10_i128.pow(sym_len as u32);
                     if let Some(mag) = int_mag
@@ -152,32 +158,26 @@ impl<T: FascFormat> StackEvaluator<T> {
             }
         }
 
-        // Beyond max_frac the Decimal domain cannot hold the literal. On the
-        // wide formats convert it exactly to binary instead of truncating it
-        // (before 0.6.4 the extra digits were dropped: at Q128.128, where one
-        // ulp is 2.9e-39, "0." + 38 zeros + "999" = 3.4 ulp parsed to 0).
         if !T::NARROW_DECIMAL && frac_len > max_frac {
             return self.parse_decimal_as_binary(s);
         }
 
-        // Truncate to what the format can represent (the narrow formats
-        // only reach this with trailing zeros past max_frac, see above)
         let effective_frac_len = frac_len.min(max_frac);
         let effective_frac_str = &fractional_str[..effective_frac_len];
         if effective_frac_len > 38 {
             return self.parse_decimal_as_binary(s);
         }
 
-        // An integer part beyond i128, or a scaled value beyond i128: the
-        // Decimal domain cannot hold it, the exact binary conversion can
-        // (before 0.6.4: ParseError, or a truncating I256 fallback that
-        // missed the nearest rule by one unit).
         let (Ok(integer_part), Ok(fractional_part)) =
-            (integer_str.parse::<i128>(), effective_frac_str.parse::<i128>())
+            (integer_digits.parse::<i128>(), effective_frac_str.parse::<i128>())
         else {
             return self.parse_decimal_as_binary(s);
         };
-        let integer_part = if is_negative { -integer_part } else { integer_part };
+        let integer_part = if is_negative {
+            integer_part.checked_neg().ok_or(OverflowDetected::TierOverflow)?
+        } else {
+            integer_part
+        };
         let decimals = effective_frac_len as u8;
         let scale = 10_i128.pow(decimals as u32);
         let Some(scaled) = integer_part
@@ -191,9 +191,6 @@ impl<T: FascFormat> StackEvaluator<T> {
                 let shadow = CompactShadow::from_rational(scaled, scale as u128);
                 Ok(StackValue::Decimal(decimals, storage, shadow))
             }
-            // i32 / i64 words: the decimal storage is i32 / i64. Beyond it
-            // keep the exact rational (before 0.6.4 this wrapped: at Q22.10
-            // "467295.6470" evaluated to 37798.9, "214748.3648" to -214748.3648).
             Err(_) => Ok(StackValue::Symbolic(RationalNumber::new(scaled, scale as u128))),
         }
     }
@@ -202,10 +199,11 @@ impl<T: FascFormat> StackEvaluator<T> {
     /// binary storage: nearest, ties toward +infinity, any digit count;
     /// `TierOverflow` beyond the storage range.
     fn parse_decimal_as_binary(&self, s: &str) -> Result<StackValue<T>, OverflowDetected> {
-        // The canonical grammar only: digits, one '.', a leading '-'. The
-        // converter also reads exponent notation, which here would land in
-        // binary where "0.00001" is an exact decimal.
-        if !s.strip_prefix('-').unwrap_or(s).bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        let unsigned = s
+            .strip_prefix('-')
+            .or_else(|| s.strip_prefix('+'))
+            .unwrap_or(s);
+        if !unsigned.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
             return Err(OverflowDetected::ParseError);
         }
         match T::literal_to_storage(s) {
@@ -219,60 +217,67 @@ impl<T: FascFormat> StackEvaluator<T> {
         }
     }
 
-    /// Parse decimal as rational (for inexact decimals like 0.333)
     /// Parse repeating decimal notation (0.333..., 0.142857...)
-    ///
-    /// **MATHEMATICAL ALGORITHM**: Convert repeating decimal to exact rational
-    /// - Formula: 0.abc... = abc / (10^n - 1) where n = length of repeating part
-    /// - For mixed: k.abc... = k + (abc / (10^n - 1))
-    ///
-    /// **EXAMPLES**:
-    /// - "0.333..." → numerator = 333, denominator = 999 → reduces to 1/3
-    /// - "0.142857..." → numerator = 142857, denominator = 999999 → reduces to 1/7
-    /// - "2.333..." → 2 + 333/999 → 2331/999 → reduces to 7/3
     pub(crate) fn parse_repeating_decimal(&mut self, s: &str) -> Result<StackValue<T>, OverflowDetected> {
-        // Remove ellipsis
-        let trimmed = s.trim_end_matches("...");
+        let trimmed = s.strip_suffix("...").ok_or(OverflowDetected::ParseError)?;
         let dot_pos = trimmed.find('.').ok_or(OverflowDetected::ParseError)?;
-        // Reject multiple dots
         if trimmed[dot_pos + 1..].contains('.') {
             return Err(OverflowDetected::ParseError);
         }
 
-        let integer_part = trimmed[..dot_pos].parse::<i128>()
-            .map_err(|_| OverflowDetected::ParseError)?;
+        let (is_negative, int_str) = if let Some(rest) = trimmed[..dot_pos].strip_prefix('-') {
+            (true, rest)
+        } else if let Some(rest) = trimmed[..dot_pos].strip_prefix('+') {
+            (false, rest)
+        } else {
+            (false, &trimmed[..dot_pos])
+        };
         let repeating_str = &trimmed[dot_pos + 1..];
-        // Guard: 10^rep_len must fit in i128 (max 38 digits)
+
+        if int_str.is_empty()
+            || repeating_str.is_empty()
+            || !int_str.bytes().all(|b| b.is_ascii_digit())
+            || !repeating_str.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(OverflowDetected::ParseError);
+        }
         if repeating_str.len() > 38 {
             return Err(OverflowDetected::Overflow);
         }
+
+        let int_mag = int_str.parse::<i128>()
+            .map_err(|_| OverflowDetected::ParseError)?;
         let rep_len = repeating_str.len() as u32;
         let rep_value = repeating_str.parse::<i128>()
             .map_err(|_| OverflowDetected::ParseError)?;
 
-        // Safe: rep_len <= 38, so 10^38 fits in i128
-        // Denominator is 999...9 (n nines) = 10^n - 1
         let denominator = 10_i128.pow(rep_len)
             .checked_sub(1)
             .ok_or(OverflowDetected::Overflow)?;
 
-        // Numerator = integer_part * denominator + repeating_value
-        let numerator = integer_part
+        let mag_numerator = int_mag
             .checked_mul(denominator)
             .and_then(|v| v.checked_add(rep_value))
             .ok_or(OverflowDetected::Overflow)?;
+        let numerator = if is_negative {
+            mag_numerator.checked_neg().ok_or(OverflowDetected::Overflow)?
+        } else {
+            mag_numerator
+        };
 
-        // RationalNumber will reduce to lowest terms (333/999 → 1/3)
         let rational = RationalNumber::new(numerator, denominator as u128);
         Ok(StackValue::Symbolic(rational))
     }
 
-    /// Parse hex literal to binary domain: the integer it denotes (`0xFF` is
-    /// 255). Before 0.6.4 the digits were stored as raw storage bits at tier 1
-    /// while the shadow said 255/1, so `0xFF` alone, `0xFF + 1` and the shadow
-    /// disagreed, and values beyond the storage width wrapped.
+    /// Parse hex literal to binary domain: the integer it denotes (`0xFF` is 255).
     pub(crate) fn parse_binary_hex(&mut self, s: &str) -> Result<StackValue<T>, OverflowDetected> {
-        let hex_str = s.trim_start_matches("0x").trim_start_matches("0X");
+        let hex_str = s
+            .strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .ok_or(OverflowDetected::ParseError)?;
+        if hex_str.is_empty() || !hex_str.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(OverflowDetected::ParseError);
+        }
         let value = i128::from_str_radix(hex_str, 16)
             .map_err(|_| OverflowDetected::ParseError)?;
         self.integer_value(value)
@@ -280,7 +285,13 @@ impl<T: FascFormat> StackEvaluator<T> {
 
     /// Parse binary literal: the integer it denotes (`0b101` is 5), as hex.
     pub(crate) fn parse_binary_bin(&mut self, s: &str) -> Result<StackValue<T>, OverflowDetected> {
-        let bin_str = s.trim_start_matches("0b").trim_start_matches("0B");
+        let bin_str = s
+            .strip_prefix("0b")
+            .or_else(|| s.strip_prefix("0B"))
+            .ok_or(OverflowDetected::ParseError)?;
+        if bin_str.is_empty() || !bin_str.bytes().all(|b| b == b'0' || b == b'1') {
+            return Err(OverflowDetected::ParseError);
+        }
         let value = i128::from_str_radix(bin_str, 2)
             .map_err(|_| OverflowDetected::ParseError)?;
         self.integer_value(value)
@@ -289,17 +300,29 @@ impl<T: FascFormat> StackEvaluator<T> {
     /// Parse fraction to symbolic domain
     pub(crate) fn parse_fraction(&mut self, s: &str) -> Result<StackValue<T>, OverflowDetected> {
         let slash_pos = s.find('/').ok_or(OverflowDetected::ParseError)?;
-        // Reject multiple slashes (e.g. "1/2/3")
         if s[slash_pos + 1..].contains('/') {
             return Err(OverflowDetected::ParseError);
         }
 
-        let numerator = s[..slash_pos].parse::<i128>()
+        let num_raw = &s[..slash_pos];
+        let den_raw = &s[slash_pos + 1..];
+        let num_digits = num_raw
+            .strip_prefix('-')
+            .or_else(|| num_raw.strip_prefix('+'))
+            .unwrap_or(num_raw);
+        if num_digits.is_empty()
+            || den_raw.is_empty()
+            || !num_digits.bytes().all(|b| b.is_ascii_digit())
+            || !den_raw.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(OverflowDetected::ParseError);
+        }
+
+        let numerator = num_raw.parse::<i128>()
             .map_err(|_| OverflowDetected::ParseError)?;
-        let denominator = s[slash_pos + 1..].parse::<u128>()  // Parse as u128 for denominator
+        let denominator = den_raw.parse::<u128>()
             .map_err(|_| OverflowDetected::ParseError)?;
 
-        // Guard: zero denominator would panic in RationalNumber::new (assert_ne!)
         if denominator == 0 {
             return Err(OverflowDetected::DivisionByZero);
         }

@@ -225,7 +225,12 @@ where
             return Err(OverflowDetected::InvalidInput);
         }
         let n = u32::from_be_bytes(bytes[0..4].try_into().unwrap()) as usize;
-        let expected = 4 + n * S::BYTES;
+        let payload_len = n
+            .checked_mul(S::BYTES)
+            .ok_or(OverflowDetected::InvalidInput)?;
+        let expected = 4usize
+            .checked_add(payload_len)
+            .ok_or(OverflowDetected::InvalidInput)?;
         if bytes.len() < expected {
             return Err(OverflowDetected::InvalidInput);
         }
@@ -269,8 +274,13 @@ where
         }
         let rows = u32::from_be_bytes(bytes[0..4].try_into().unwrap()) as usize;
         let cols = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
-        let n = rows * cols;
-        let expected = 8 + n * S::BYTES;
+        let n = rows.checked_mul(cols).ok_or(OverflowDetected::InvalidInput)?;
+        let payload_len = n
+            .checked_mul(S::BYTES)
+            .ok_or(OverflowDetected::InvalidInput)?;
+        let expected = 8usize
+            .checked_add(payload_len)
+            .ok_or(OverflowDetected::InvalidInput)?;
         if bytes.len() < expected {
             return Err(OverflowDetected::InvalidInput);
         }
@@ -317,7 +327,9 @@ where
             return Err(OverflowDetected::InvalidInput);
         }
         let rank = bytes[0] as usize;
-        let header_len = 1 + rank * 4;
+        let header_len = 1usize
+            .checked_add(rank.checked_mul(4).ok_or(OverflowDetected::InvalidInput)?)
+            .ok_or(OverflowDetected::InvalidInput)?;
         if bytes.len() < header_len {
             return Err(OverflowDetected::InvalidInput);
         }
@@ -326,8 +338,24 @@ where
             let offset = 1 + i * 4;
             shape.push(u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize);
         }
-        let total: usize = shape.iter().product::<usize>().max(1);
-        let expected = header_len + total * S::BYTES;
+        // Validate both total element count AND right-to-left stride products
+        // so Tensor::from_data / compute_strides can never overflow or mismatch.
+        let total = shape
+            .iter()
+            .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+            .ok_or(OverflowDetected::InvalidInput)?;
+        shape
+            .iter()
+            .skip(1)
+            .rev()
+            .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+            .ok_or(OverflowDetected::InvalidInput)?;
+        let payload_len = total
+            .checked_mul(S::BYTES)
+            .ok_or(OverflowDetected::InvalidInput)?;
+        let expected = header_len
+            .checked_add(payload_len)
+            .ok_or(OverflowDetected::InvalidInput)?;
         if bytes.len() < expected {
             return Err(OverflowDetected::InvalidInput);
         }
@@ -529,7 +557,16 @@ where
             full[offset..offset + copy_len].copy_from_slice(&payload[src_offset..src_offset + copy_len]);
             Self::from_raw(S::from_be_slice(&full))
         };
-        let signed = |val: Self| if is_neg { -val } else { val };
+        let signed = |val: Self| -> Result<Self, OverflowDetected> {
+            if is_neg {
+                val.raw()
+                    .checked_neg_wide()
+                    .map(Self::from_raw)
+                    .ok_or(OverflowDetected::InvalidInput)
+            } else {
+                Ok(val)
+            }
+        };
         match size_class {
             COMPACT_ZERO => Ok((Self::ZERO, 1)),
             COMPACT_SMALL => {
@@ -537,26 +574,32 @@ where
                     return Err(OverflowDetected::InvalidInput);
                 }
                 let sig_len = bytes[1] as usize;
-                if bytes.len() < 2 + sig_len {
+                let end = 2usize
+                    .checked_add(sig_len)
+                    .ok_or(OverflowDetected::InvalidInput)?;
+                if sig_len > S::BYTES || bytes.len() < end {
                     return Err(OverflowDetected::InvalidInput);
                 }
-                Ok((signed(magnitude(&bytes[2..2 + sig_len], sig_len)), 2 + sig_len))
+                Ok((signed(magnitude(&bytes[2..end], sig_len))?, end))
             }
             COMPACT_MEDIUM => {
                 if bytes.len() < 3 {
                     return Err(OverflowDetected::InvalidInput);
                 }
                 let sig_len = u16::from_be_bytes(bytes[1..3].try_into().unwrap()) as usize;
-                if bytes.len() < 3 + sig_len {
+                let end = 3usize
+                    .checked_add(sig_len)
+                    .ok_or(OverflowDetected::InvalidInput)?;
+                if sig_len > S::BYTES || bytes.len() < end {
                     return Err(OverflowDetected::InvalidInput);
                 }
-                Ok((signed(magnitude(&bytes[3..3 + sig_len], sig_len)), 3 + sig_len))
+                Ok((signed(magnitude(&bytes[3..end], sig_len))?, end))
             }
             _ => {
                 if bytes.len() < 1 + S::BYTES {
                     return Err(OverflowDetected::InvalidInput);
                 }
-                Ok((signed(Self::from_raw(S::from_be_slice(&bytes[1..1 + S::BYTES]))), 1 + S::BYTES))
+                Ok((signed(Self::from_raw(S::from_be_slice(&bytes[1..1 + S::BYTES])))?, 1 + S::BYTES))
             }
         }
     }
@@ -587,6 +630,11 @@ where
             return Err(OverflowDetected::InvalidInput);
         }
         let n = u32::from_be_bytes(bytes[0..4].try_into().unwrap()) as usize;
+        // Each compact-encoded element requires at least 1 byte on the wire;
+        // reject impossible counts BEFORE allocating to prevent OOM aborts.
+        if n > bytes.len() - 4 {
+            return Err(OverflowDetected::InvalidInput);
+        }
         let mut data = Vec::with_capacity(n);
         let mut pos = 4;
         for _ in 0..n {
@@ -644,7 +692,7 @@ mod serde_impl {
                         }
                         // formats that write bytes as an array of u8 (JSON, among others)
                         fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                            let mut v = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                            let mut v = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(4096));
                             while let Some(b) = seq.next_element::<u8>()? {
                                 v.push(b);
                             }
@@ -688,7 +736,7 @@ mod serde_impl {
                 }
                 // formats that write bytes as an array of u8 (JSON, among others)
                 fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                    let mut v = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                    let mut v = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(4096));
                     while let Some(b) = seq.next_element::<u8>()? {
                         v.push(b);
                     }
@@ -821,7 +869,10 @@ mod serde_impl {
         fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
             let (rows, cols, data): (usize, usize, Vec<crate::fixed_point::DecimalFixed<D>>) =
                 Deserialize::deserialize(deserializer)?;
-            if data.len() != rows.saturating_mul(cols) {
+            let expected = rows
+                .checked_mul(cols)
+                .ok_or_else(|| de::Error::custom("DecimalMatrix: rows * cols overflow"))?;
+            if data.len() != expected {
                 return Err(de::Error::custom("DecimalMatrix: data length does not match rows * cols"));
             }
             Ok(crate::fixed_point::DecimalMatrix::from_slice(rows, cols, &data))

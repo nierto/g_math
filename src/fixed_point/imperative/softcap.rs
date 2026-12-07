@@ -700,7 +700,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
     use crate::fixed_point::domains::binary_fixed::transcendental::mpf::{Mpf, C3};

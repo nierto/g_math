@@ -239,7 +239,11 @@ impl<T: FixedNum> Num<T> for Fast<T> {
         for i in (0..words).rev() {
             if i + 1 != words { out = out.shl_bits(64); }
             let w = r.word(i);
-            out = out + <T::Storage as WideInt>::from_i128((w >> 32) as i128).shl_bits(32) + <T::Storage as WideInt>::from_i128((w & 0xffff_ffff) as i128);
+            let hi = (w >> 32) as i128;
+            if hi != 0 {
+                out = out + <T::Storage as WideInt>::from_i128(hi).shl_bits(32);
+            }
+            out = out + <T::Storage as WideInt>::from_i128((w & 0xffff_ffff) as i128);
         }
         Ok(if neg { -out } else { out })
     }

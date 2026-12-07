@@ -389,7 +389,7 @@ impl<C: Cap> Mpf<C> {
     pub fn from_int(k: i128) -> Self { Self::from_raw(k, 0) }
 
     /// From limbs of another precision (`top` its top exponent).
-    #[cfg(feature = "std")]
+    #[cfg(any(feature = "std", test))]
     fn from_limbs(neg: bool, limbs: &[u64], e: i64, err: E) -> Self {
         let (r, round) = Self::norm(neg, limbs, e - (64 * limbs.len() as i64 - 1));
         r.with_err(sum(err, round))

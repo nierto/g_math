@@ -44,7 +44,7 @@
 //! assert_eq!(v.length(), Q64_64::from_int(5));
 //! ```
 
-#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(all(not(feature = "std"), not(test)), no_std)]
 
 extern crate alloc;
 
