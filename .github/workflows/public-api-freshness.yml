@@ -31,3 +31,19 @@ jobs:
             echo "::error::PUBLIC_API.md is stale. Run: rustc -O scripts/gen-public-api.rs -o /tmp/gen-public-api && /tmp/gen-public-api" >&2
             exit 1
           fi
+
+  guarantees:
+    # Every public item has a guarantee class, and every class above
+    # "deterministic only" names a test that is part of a test target and
+    # exercises the item (scripts/gen_guarantees.py, scripts/guarantees.rules).
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Guarantee table is complete, backed and up to date
+        run: python3 scripts/gen_guarantees.py --check

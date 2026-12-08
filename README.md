@@ -83,6 +83,10 @@ The complete per-symbol index - every public item and a one-line summary - is
 Live signatures are on [docs.rs](https://docs.rs/g_math). This README never
 re-hosts either.
 
+What each of those items guarantees (exact, correctly rounded, an enclosure,
+a measured bound, or determinism only) and the test that backs the claim is
+in **[`GUARANTEES.md`](GUARANTEES.md)**, generated and checked in CI.
+
 ## Guides
 
 Each layer and cross-cutting concept has a focused guide under `docs/`.

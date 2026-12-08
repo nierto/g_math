@@ -41,7 +41,11 @@ Everything else (the `universal`/`fasc` internals, the domain implementations
 beneath `DecimalFixed` and the ternary types, the shadow/router internals, and
 every `#[doc(hidden)]` item) is **internal and may change
 between releases**. The complete per-symbol index of the supported surface is
-generated into **[PUBLIC_API.md](PUBLIC_API.md)**; it is not hand-maintained.
+generated into **[PUBLIC_API.md](PUBLIC_API.md)**; it is not hand-maintained. Which guarantee
+each of those items carries, and the test that backs it, is in
+**[GUARANTEES.md](GUARANTEES.md)** (generated and checked in CI; an item listed
+there as "deterministic only" has no accuracy claim, whatever the sections
+below say about its area).
 
 This crate is pre-1.0: the surface above is what stabilization targets, but
 breaking changes may still occur on minor versions until 1.0. Version lives in

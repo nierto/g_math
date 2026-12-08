@@ -1,0 +1,266 @@
+# The guarantee registry: which class each public item claims and which gate
+# backs the claim. Read by scripts/gen_guarantees.py, which writes
+# GUARANTEES.md and fails when a claim has no gate that names the item.
+#
+#   section | type | names | class | rule, bound or note | gates
+#
+# section: the heading in PUBLIC_API.md (glob). type: the type a method
+# belongs to, `-` for free items, `*` for any. names: globs, space separated.
+# class: exact, rounded, enclosure, bounded, deterministic, structural, type.
+# gates: files under tests/ (or a path with a slash), space separated;
+# `file#token` names a witness other than the item's own name.
+# When several rules match an item the LAST one wins: general rules first,
+# exceptions after them. Items PUBLIC_API.md lists as a const, enum, struct,
+# trait or type need no rule.
+#
+# A class above "deterministic" was given only where the gate was read and
+# compares with an independent reference (mpmath, exact integers or
+# rationals): equality gives exact / rounded, a tolerance in storage units
+# gives bounded. A decimal tolerance, a round trip, an identity between two
+# library paths or integer-only cases give "deterministic" with a note.
+# docs/design/GUARANTEES.md has the method and the limits.
+
+# ---------------------------------------------------------------------------
+# Canonical
+# ---------------------------------------------------------------------------
+Canonical* | - | LazyExpr LazyMatrixExpr DomainMatrix ConstantId StackEvaluator StackValue FascFormat GmathMode ComputeMode OutputMode CompactShadow ShadowConstantId | type | |
+Canonical* | - | set_gmath_mode reset_gmath_mode | structural | ambient mode setters, deprecated since 0.7.9 |
+Canonical* | - | gmath gmath_parse gmath_parse_in with_evaluator | structural | builds or parses an expression; a literal is an exact leaf, rounding happens in `evaluate` |
+Canonical* | - | evaluate | rounded | binary result: nearest, ties toward +infinity; decimal result: half to even; one rounding of the exact value of the tree on its exact leaves | chain_correct_rounding_validation.rs decimal_chain_correct_rounding_validation.rs
+Canonical* | - | evaluate_in | rounded | as `evaluate` (the same core, explicit mode) | chain_correct_rounding_validation.rs#evaluate determinism.rs
+Canonical* | - | evaluate_matrix | deterministic | exact integer cases and agreement with the eager path are checked; no reference gate | fasc_width_validation.rs lazy_matrix_validation.rs
+Canonical* | - | evaluate_sincos | deterministic | checked to a decimal tolerance only (0.01 on 32-bit words) | fused_transcendentals_validation.rs
+Canonical* | - | evaluate_sinhcosh | deterministic | checked within 1 unit of `Fixed::sinhcosh`, not against a reference | sinhcosh_validation.rs
+Canonical* | - | evaluate_sincos_in evaluate_sinhcosh_in | deterministic | no gate names it |
+
+# ---------------------------------------------------------------------------
+# Fixed
+# ---------------------------------------------------------------------------
+Fixed | - | * | type | |
+Fixed | Fixed | from_raw_storage raw_storage upscale_to_compute downscale_to_storage downscale_to_storage_floor downscale_to_storage_ceil compute_ceiling exp_sentinel_reached compute_checked_multiply compute_checked_divide make_compute_int compute_mul_div_int compute_div_count one_storage truncated_raw try_fixed_multiply try_fixed_divide float_bits direct_exp direct_ln direct_sqrt direct_sin direct_cos direct_atan direct_atan2 compute_pi_half exp_at_compute_tier ln_at_compute_tier sqrt_at_compute_tier sin_at_compute_tier cos_at_compute_tier sincos_at_compute_tier atan_at_compute_tier atan2_at_compute_tier pi_half_at_compute_tier compute_subtract | deterministic | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |
+Fixed | Fixed | from_raw raw raw_slice from_raw_slice raw_slice_mut from_raw_slice_mut ZERO one is_negative is_zero | structural | |
+Fixed | Fixed | abs from_int try_from_int | deterministic | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |
+Fixed | Fixed | to_int try_to_int | rounded | floor | narrowing_defects_validation.rs
+Fixed | Fixed | try_convert convert | rounded | exact when widening; narrowing: nearest, ties toward +infinity | cross_format_conversion_validation.rs
+Fixed | Fixed | from_f32 try_from_f32 from_f64 try_from_f64 | rounded | truncation toward zero | float_boundary_validation.rs
+Fixed | Fixed | to_f32 to_f64 | rounded | exact when the raw fits the significand, else nearest, ties to even | float_boundary_validation.rs
+Fixed | Fixed | exp ln sqrt tan atan asin acos sinh cosh tanh asinh acosh atanh atan2 try_exp try_ln try_sqrt try_tan try_atan try_asin try_acos try_sinh try_cosh try_tanh try_asinh try_acosh try_atanh try_atan2 | rounded | nearest, ties toward +infinity | exp_full_range_validation.rs verify/src/bin/fixed_samples.rs
+Fixed | Fixed | sin cos try_sin try_cos | rounded | nearest, ties toward +infinity | i64_splits_validation.rs large_trig_validation.rs verify/src/bin/fixed_samples.rs
+Fixed | Fixed | pow try_pow | rounded | nearest, ties toward +infinity, for a positive base; other bases are not gated | exp_full_range_validation.rs verify/src/bin/fixed_samples.rs
+Fixed | Fixed | sincos try_sincos | rounded | nearest, ties toward +infinity (gated at Q32.32 and wider) | large_trig_validation.rs
+Fixed | Fixed | sinhcosh try_sinhcosh | bounded | within 1 unit | sinhcosh_validation.rs
+Fixed | Fixed | inv_sqrt try_inv_sqrt | deterministic | checked to a decimal tolerance only | fused_ops_validation.rs
+Fixed | Fixed | from_str try_from_str | rounded | nearest, ties toward +infinity, from the exact decimal value | wide_q64_validation.rs
+Fixed | Fixed | sincos_wide | bounded | within 1 unit on the gated angles (Q8.24) | q8_24_validation.rs
+Fixed | Fixed | sincos_wide_q64 | deterministic | checked at multiples of pi/2 and against `wide::sincos_q64` | wide_q64_validation.rs
+Fixed | Fixed | try_add try_sub try_neg | exact | or `TierOverflow` | operator_overflow_validation.rs
+Fixed | Fixed | try_mul try_div | rounded | nearest, ties toward +infinity, from the exact product or quotient | operator_overflow_validation.rs rounding_unification.rs#nprod
+
+# ---------------------------------------------------------------------------
+# FixedVector, FixedMatrix
+# ---------------------------------------------------------------------------
+FixedVector | FixedVector | new from_slice len dimension is_empty map iter iter_mut as_slice as_mut_slice | structural | |
+FixedVector | FixedVector | from_f32_slice | rounded | truncation toward zero, per component | api_gaps_validation.rs
+FixedVector | FixedVector | dot rotate_pairs | rounded | nearest, ties toward +infinity, from the exact sum of products | one_rounding_validation.rs
+FixedVector | FixedVector | dot_precise length_squared | deterministic | exact integer cases only | linalg_validation.rs#dot_precise
+FixedVector | FixedVector | length metric_distance_safe | bounded | within 1 unit | one_rounding_validation.rs
+FixedVector | FixedVector | normalize normalized cross | rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | projective_tensor_compute_tier_validation.rs
+FixedVector | FixedVector | length_fused distance_to | deterministic | checked against `length` to a decimal tolerance | fused_ops_validation.rs
+FixedVector | FixedVector | outer_product | deterministic | exact integer cases only | linalg_validation.rs
+FixedVector | FixedVector | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedVector
+FixedMatrix | FixedMatrix | new rows cols get set from_slice from_fn identity diagonal transpose is_square row col submatrix set_submatrix swap_rows | structural | |
+FixedMatrix | FixedMatrix | trace mul_vector kronecker | deterministic | exact integer cases only | linalg_validation.rs#mul_vector width_types_validation.rs
+FixedMatrix | FixedMatrix | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedMatrix
+
+# ---------------------------------------------------------------------------
+# DecimalFixed
+# ---------------------------------------------------------------------------
+DecimalFixed | - | compile_time_power_of_10 | structural | |
+DecimalFixed | DecimalFixed | SCALE MAX_VALUE MIN_VALUE ZERO ONE from_raw raw_value is_zero is_negative is_positive | structural | |
+DecimalFixed | DecimalFixed | abs integer_part fractional_part | deterministic | exact by construction; only the panics outside the range are gated | narrowing_defects_validation.rs#integer_part
+DecimalFixed | DecimalFixed | from_integer try_from_integer from_parts from_decimal_str_decimal | exact | or an error where the value leaves i128 | narrowing_defects_validation.rs#from_integer defects_065_validation.rs#from_decimal_str_decimal
+DecimalFixed | DecimalFixed | try_add try_sub try_neg | exact | or `TierOverflow` | narrowing_defects_validation.rs
+DecimalFixed | DecimalFixed | try_mul try_div | rounded | half to even, from the exact product or quotient | decimal_rounding_mode_validation.rs narrowing_defects_validation.rs
+DecimalFixed | DecimalFixed | try_mul_with try_div_with try_mul_div try_mul_div_with mul_div | rounded | one rounding with the given tie rule (half to even by default) | decimal_rounding_mode_validation.rs
+DecimalFixed | DecimalFixed | rem try_rem | deterministic | only the division-by-zero error is gated | decimal_extensions_validation.rs
+DecimalFixed | DecimalFixed | pure_decimal_multiply_decimal pure_decimal_multiply_optimized_decimal multiply_exact_decimal pure_decimal_add_decimal pure_decimal_subtract_decimal pure_decimal_negate_decimal pure_decimal_divide_decimal | deterministic | older named forms of the arithmetic; no gate names them |
+DecimalFixed | DecimalFixed | multiply_batch_decimal | rounded | half to even, per element | api_gaps_validation.rs
+DecimalFixed | DecimalFixed | to_f64_lossy | rounded | nearest binary64, ties to even | api_gaps_validation.rs
+DecimalFixed | DecimalFixed | try_convert | deterministic | no gate names it on `DecimalFixed` |
+DecimalFixed | DecimalFixed | convert_with_rounding convert_with_rounding_mode try_convert_with_rounding | rounded | exact when widening; dropped digits round with the given tie rule (half to even by default) | decimal_rounding_mode_validation.rs
+DecimalFixed | DecimalFixed | to_binary_q256 | exact | | narrowing_defects_validation.rs
+DecimalFixed | DecimalFixed | from_binary_q256 try_from_binary_q256 | rounded | half to even | narrowing_defects_validation.rs
+DecimalFixed | DecimalFixed | exp ln sqrt sin cos tan atan atan2 asin acos sinh cosh tanh asinh acosh atanh try_exp try_ln try_sqrt try_sin try_cos try_tan try_atan try_atan2 try_asin try_acos try_sinh try_cosh try_tanh try_asinh try_acosh try_atanh | rounded | half to even at the type's scale | decimal_tier_by_d_validation.rs
+DecimalFixed | DecimalFixed | sincos try_sincos sinhcosh try_sinhcosh | deterministic | checked equal to the separate functions and at trivial arguments | decimal_try_transcendentals_validation.rs
+DecimalFixed | DecimalFixed | powf exp2 log2 log10 log try_powf try_exp2 try_log2 try_log10 try_log | rounded | half to even at the type's scale | decimal_extensions_validation.rs
+DecimalFixed | DecimalVector | new from_slice from_vec len is_empty as_slice as_mut_slice map iter iter_mut | structural | |
+DecimalFixed | DecimalVector | try_add try_sub try_neg try_scale_with try_scale scale try_sum sum try_dot try_length_squared length_squared try_length | deterministic | no gate names it |
+DecimalFixed | DecimalVector | try_dot_with dot length | rounded | one rounding of the exact value, half to even by default | decimal_extensions_validation.rs
+DecimalFixed | DecimalMatrix | new from_slice from_fn identity rows cols as_slice get set transpose | structural | |
+DecimalFixed | DecimalMatrix | try_trace try_add try_sub try_mul_vector try_mat_mul_with try_mat_mul mat_mul | deterministic | no reference gate (identity products only) |
+DecimalFixed | DecimalMatrix | trace try_mul_vector_with mul_vector | deterministic | one hand-computed case each | decimal_extensions_validation.rs
+
+# ---------------------------------------------------------------------------
+# Fused operations
+# ---------------------------------------------------------------------------
+Fused* | - | sqrt_sum_sq inv_sqrt_sum_sq euclidean_distance silu softmax softmax_mix softmax_mix_values rms_norm_factor | deterministic | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | fused_ops_validation.rs
+Fused* | - | euclidean_distance_squared mobius_denominator_sq softmax_mix_flat softmax_mix_flat_into dot_many_scaled dot_many_scaled_into dot_many_into | deterministic | no reference gate |
+Fused* | - | softmax_mix_flat_values softmax_mix_flat_values_into softcap_top_k | deterministic | checked equal to another library form only | softcap_validation.rs
+Fused* | - | dot dot_many | deterministic | exact dyadic cases and equality with `quadratic_form`; no reference gate | i64_splits_validation.rs#dot( width_types_validation.rs#dot_many(
+Fused* | - | quadratic_form | rounded | nearest, ties toward +infinity, from the exact triple-product sum | interval_enclosure.rs certified_geometry_refs_validation.rs
+Fused* | - | try_quadratic_form | rounded | as `quadratic_form` (its fallible core); the gate names it for the overflow error | interval_enclosure.rs
+Fused* | - | rms_norm_factor_eps_wide | rounded | nearest, ties toward +infinity (gated on the 64-bit and wider words) | wide_q64_validation.rs
+Fused* | - | rms_norm rms_norm_in_place | rounded | nearest, ties toward +infinity, per element | one_rounding_validation.rs
+Fused* | - | sigmoid_mul sigmoid_mul_slice sigmoid_mul_in_place entropy | rounded | nearest, ties toward +infinity | wide_gates_validation.rs
+Fused* | - | softcap softcap_slice softcap_in_place softcap_wide_slice softcapped_swiglu softcapped_swiglu_interleaved softcapped_swiglu_interleaved_into softcapped_swiglu_interleaved_wide softcapped_swiglu_interleaved_wide_into sigmoid_mul_wide_slice sigmoid_mul_wide_into sigmoid_mul_exact_slice sigmoid_mul_exact_into sigmoid_mul_exact_in_place silu_slice silu_into silu_in_place silu_wide_slice silu_wide_into | rounded | nearest, ties toward +infinity | softcap_validation.rs
+
+# ---------------------------------------------------------------------------
+# Certified intervals and predicates
+# ---------------------------------------------------------------------------
+Certified intervals | * | point new try_new lo hi width is_point contains contains_zero is_certainly_positive is_certainly_negative | structural | |
+Certified intervals | Interval | try_add try_sub try_neg try_mul try_div try_sqrt try_quadratic_form sqrt dot quadratic_form dot_intervals | enclosure | `[floor, ceil]` of the exact value for point operands (at most one unit wide) | interval_enclosure.rs
+Certified intervals | Interval | try_dot try_dot_intervals | enclosure | the fallible cores of `dot` and `dot_intervals` | interval_enclosure.rs#dot(
+Certified intervals | DecimalInterval | try_add try_sub try_neg try_mul try_div try_sqrt try_dot sqrt dot | enclosure | `[floor, ceil]` of the exact value for point operands (at most one unit wide) | decimal_interval_enclosure.rs
+Certified and* | - | orient2d orient3d incircle insphere | exact | the sign of the exact determinant | exact_predicates_validation.rs
+Certified and* | - | pd_verdict | exact | a verdict is a proof about the stored matrix, or `Inconclusive` | pd_verdict_validation.rs
+Certified and* | * | flip is_proven_positive_definite | structural | |
+
+# ---------------------------------------------------------------------------
+# Linear algebra
+# ---------------------------------------------------------------------------
+Linear* | - | lu_decompose qr_decompose cholesky_decompose | bounded | factors within 1 unit on the gated well-conditioned cases | one_rounding_validation.rs
+Linear* | - | eigen_symmetric svd_decompose schur_decompose | bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | decomposition_convergence_validation.rs
+Linear* | - | frobenius_norm | bounded | within 1 unit | one_rounding_validation.rs
+Linear* | - | norm_1 norm_inf | deterministic | exact integer cases only | l1c_l1d_l3a_validation.rs
+Linear* | - | least_squares | deterministic | one case at 0 units | api_gaps_validation.rs
+Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace solve determinant inverse matrix_pow | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
+Linear* | - | condition_number_1 | rounded | nearest, ties toward +infinity (gated on dyadic matrices) | projective_tensor_compute_tier_validation.rs
+Linear* | - | pseudoinverse | deterministic | checked within the SVD contract only | projective_tensor_compute_tier_validation.rs
+Linear* | - | matrix_exp matrix_sqrt matrix_log | bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | one_rounding_validation.rs
+Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
+Linear* | LUDecomposition | solve determinant inverse | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
+Linear* | LUDecomposition | refine | deterministic | one case within 1 unit | decompose_validation.rs
+Linear* | QRDecomposition | solve | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
+Linear* | CholeskyDecomposition | solve determinant | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
+Linear* | ComputeMatrix | * | deterministic | working matrix of the matrix functions, public for the generic code; gated only through them |
+Linear* | WideMatrix | * | deterministic | working matrix of the matrix functions, public for the generic code; gated only through them |
+Linear* | Fixed | * | deterministic | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |
+
+# ---------------------------------------------------------------------------
+# Geometry
+# ---------------------------------------------------------------------------
+Geometry | * | dimension algebra_dim matrix_dim base_dim fiber_dim | structural | |
+Geometry | * | hat vee identity_element | structural | places or reads entries |
+Geometry | * | exp_map log_map distance parallel_transport inner_product norm compose group_inverse lie_exp lie_log adjoint bracket act | deterministic | no reference gate in storage units (round trips or decimal tolerances only) |
+Geometry | * | eval | deterministic | evaluation node of the exact evaluator; gated through the map it implements |
+Geometry | - | differentiation_step | structural | returns the step `2^-k` |
+Geometry | - | christoffel riemann_curvature ricci_tensor scalar_curvature | rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | curvature_compute_tier_validation.rs
+Geometry | - | sectional_curvature | bounded | within 2 units of the central-difference scheme the function defines (0 for orthogonal directions, 2 for near-parallel ones) | curvature_compute_tier_validation.rs
+Geometry | - | ricci_from_riemann scalar_from_ricci | deterministic | checked to a decimal tolerance only | l3b_curvature_validation.rs
+Geometry | - | geodesic_integrate parallel_transport_ode | bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | ode_compute_state_validation.rs
+Geometry | - | to_homogeneous is_at_infinity | structural | |
+Geometry | - | from_homogeneous compose_projective apply_representation change_chart | deterministic | checked to a decimal tolerance only | l4b_projective_validation.rs#from_homogeneous l5a_fiber_bundle_validation.rs#change_chart
+Geometry | - | projective_transform cross_ratio | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
+Geometry | - | projective_transform_homogeneous | deterministic | one case at 0 units | api_gaps_validation.rs
+Geometry | - | cross_ratio_1d stereo_project stereo_unproject | rounded | nearest, ties toward +infinity | geometry_correct_rounding_validation.rs
+Geometry | - | vector_bundle_curvature | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | lie_fiber_compute_tier_validation.rs
+Geometry | EuclideanSpace | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
+Geometry | Sphere | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs
+Geometry | Sphere | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
+Geometry | HyperbolicSpace | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs
+Geometry | HyperbolicSpace | norm | bounded | within 1 unit | one_rounding_validation.rs
+Geometry | SPDManifold | inner_product norm exp_map parallel_transport | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | manifold_compute_tier_validation.rs
+Geometry | SPDManifold | log_map distance | bounded | within 1 unit | manifold_compute_tier_validation.rs
+Geometry | Grassmannian | norm distance | rounded | nearest, ties toward +infinity (gated inputs) | manifold_compute_tier_validation.rs
+Geometry | Grassmannian | exp_map log_map parallel_transport | bounded | within 1 unit | manifold_compute_tier_validation.rs
+Geometry | StiefelManifold | norm log_map distance | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | manifold_compute_tier_validation.rs
+Geometry | ProductManifold | new | structural | |
+Geometry | ProductManifold | inner_product distance | bounded | within 1 unit | manifold_compute_tier_validation.rs
+Geometry | SO3 | hat_so3 vee_so3 | structural | places or reads entries |
+Geometry | SO3 | bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | SO3 | rodrigues_exp | bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | lie_fiber_compute_tier_validation.rs
+Geometry | SO3 | exp_map log_map distance parallel_transport lie_exp lie_log | rounded | nearest, ties toward +infinity, per entry | geometry_correct_rounding_validation.rs
+Geometry | SO3 | rodrigues_log | deterministic | checked to a decimal tolerance; `lie_log` is the gated entry point | l4a_lie_group_validation.rs
+Geometry | SE3 | hat_se3 vee_se3 extract_rotation extract_translation from_rt | structural | places or reads entries |
+Geometry | SE3 | group_inverse adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | SE3 | se3_exp | bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | lie_fiber_compute_tier_validation.rs
+Geometry | SE3 | exp_map log_map distance lie_exp lie_log | rounded | nearest, ties toward +infinity, per entry | geometry_correct_rounding_validation.rs
+Geometry | SE3 | se3_log | deterministic | checked by round trip to a decimal tolerance; `lie_log` is the gated entry point | l4a_lie_group_validation.rs
+Geometry | SOn | hat_son vee_son | structural | places or reads entries |
+Geometry | SOn | exp_map log_map distance | bounded | within 1 unit | lie_fiber_compute_tier_validation.rs
+Geometry | SOn | lie_log adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | GLn | hat_gln vee_gln | structural | places or reads entries |
+Geometry | GLn | exp_map | bounded | within 1 unit | lie_fiber_compute_tier_validation.rs
+Geometry | GLn | log_map distance group_inverse adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | SLn | hat_sln vee_sln | structural | places or reads entries |
+Geometry | SLn | project_traceless exp_map log_map bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | SLn | distance group_inverse adjoint | bounded | within 1 unit | lie_fiber_compute_tier_validation.rs
+Geometry | EuclideanMetric | metric metric_inverse | structural | the identity |
+Geometry | SphereMetric | metric christoffel_closed_form scalar_curvature_closed_form | rounded | nearest, ties toward +infinity | curvature_compute_tier_validation.rs
+Geometry | HyperbolicMetric | metric christoffel_closed_form | rounded | nearest, ties toward +infinity | curvature_compute_tier_validation.rs
+Geometry | HyperbolicMetric | scalar_curvature_closed_form | deterministic | no gate names it on this type |
+Geometry | Moebius | new identity to_matrix | structural | |
+Geometry | Moebius | apply compose determinant | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
+Geometry | Moebius | inverse | deterministic | checked by round trip to a decimal tolerance | l4b_projective_validation.rs
+Geometry | MoebiusComplex | new | structural | |
+Geometry | MoebiusComplex | apply compose | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
+Geometry | MoebiusComplex | inverse | deterministic | checked by round trip to a decimal tolerance | l4b_projective_validation.rs
+Geometry | TrivialBundle | project lift local_trivialization horizontal_lift vertical_component parallel_transport_along | deterministic | checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
+Geometry | VectorBundle | flat with_connection | structural | |
+Geometry | VectorBundle | project lift local_trivialization vertical_component | deterministic | checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
+Geometry | VectorBundle | horizontal_lift parallel_transport_along | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | lie_fiber_compute_tier_validation.rs
+Geometry | PrincipalBundle | trivial set_transition | structural | |
+Geometry | PrincipalBundle | transition verify_cocycle project lift local_trivialization | deterministic | checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
+
+# ---------------------------------------------------------------------------
+# ODE, tensors
+# ---------------------------------------------------------------------------
+ODE | - | ode_fn | structural | |
+ODE | * | eval new | structural | |
+ODE | - | rk4_integrate rk45_integrate verlet_integrate | bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | ode_compute_state_validation.rs
+ODE | - | rk4_step verlet_step monitor_invariant | deterministic | checked against closed forms to a tolerance of a few units or a decimal one | l2a_ode_validation.rs
+Tensors | Tensor | * | structural | |
+Tensors | - | contract outer transpose trace antisymmetrize | deterministic | integer cases to a decimal tolerance only | tensor_validation.rs
+Tensors | - | symmetrize | bounded | within 1 unit | one_rounding_validation.rs
+Tensors | - | raise_index lower_index | rounded | nearest, ties toward +infinity (one gated configuration per format) | api_gaps_validation.rs#lower_index
+Tensors | - | truncated_svd_auto truncated_svd tucker_decompose | deterministic | run and checked through `reconstruct` | api_gaps_validation.rs
+Tensors | - | cp_decompose | deterministic | gated through `reconstruct` | projective_tensor_compute_tier_validation.rs
+Tensors | * | reconstruct | bounded | within 2 units on the gated dyadic cases (0 measured except CP) | projective_tensor_compute_tier_validation.rs
+Tensors | * | compression_ratio | structural | a ratio of element counts (`f64`, informational) |
+
+# ---------------------------------------------------------------------------
+# Balanced ternary
+# ---------------------------------------------------------------------------
+Balanced* | - | UniversalTernaryFixed TernaryTier TernaryTier1 TernaryTier2 TernaryTier3 TernaryTier4 TernaryTier5 TernaryTier6 TernaryValue TernaryRaw SCALE_TQ10_10 SCALE_TQ20_20 SCALE_TQ40_40 OverflowDetected TritQ1_9 | type | |
+Balanced* | - | pack_trits unpack_trits | deterministic | no integration gate names it |
+Balanced* | Trit | from_i8 as_i8 | structural | |
+Balanced* | - | add_ternary_tq10_10 add_ternary_tq20_20 add_ternary_tq40_40 subtract_ternary_tq10_10 subtract_ternary_tq20_20 subtract_ternary_tq40_40 negate_ternary_tq* | exact | | ternary_domain_validation.rs
+Balanced* | - | add_ternary_tq80_80 subtract_ternary_tq80_80 add_ternary_tq320_320 subtract_ternary_tq320_320 | deterministic | checked equal to the wide integer's checked add or subtract | api_gaps_validation.rs
+Balanced* | - | add_ternary_tq80_80_checked subtract_ternary_tq80_80_checked add_ternary_tq160_160 subtract_ternary_tq160_160 divide_ternary_tq80_80_checked | deterministic | no gate names it |
+Balanced* | - | multiply_ternary_tq10_10 multiply_ternary_tq20_20 divide_ternary_tq10_10 divide_ternary_tq20_20 | rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity) | ternary_domain_validation.rs
+Balanced* | - | multiply_ternary_tq40_40 multiply_ternary_tq80_80 multiply_ternary_tq80_80_checked multiply_ternary_tq160_160 multiply_ternary_tq320_320 divide_ternary_tq40_40 divide_ternary_tq80_80 divide_ternary_tq160_160 divide_ternary_tq320_320 | deterministic | gated only where the product or quotient is exact | ternary_domain_validation.rs
+
+# ---------------------------------------------------------------------------
+# Compute tier, wide tier
+# ---------------------------------------------------------------------------
+Compute-tier* | - | one ceiling from_fixed | structural | |
+Compute-tier* | - | to_fixed try_to_fixed | rounded | nearest, ties toward +infinity; panics (`to_fixed`) or `None` beyond storage | compute_tier_validation.rs
+Compute-tier* | - | exp ln sqrt sinhcosh sigmoid softplus ln1p | bounded | the value narrowed by `to_fixed` equals the nearest storage value on the gated 32-bit and Q32.32 formats (within 1 unit at F of 4 or less); the raw compute-tier value is within the per-function bound of the gate (0 to 5 compute units) | compute_tier_validation.rs
+Wide* | - | exp_q64 ln_q64 sin_q64 cos_q64 sincos_q64 | bounded | within the gate's bound in units of 2^-64 (exp 4 relative, ln 55, sin and cos 3 up to two pi and growing with the argument) | wide_q64_validation.rs
+Wide* | - | try_from_str try_ratio_from_str | rounded | nearest, ties toward +infinity, from the exact rational (`try_ratio_from_str`: exact) | wide_q64_validation.rs#try_from_str wide_gates_validation.rs#try_ratio_from_str
+Wide* | - | sigmoid_q64 softplus_q64 silu_q64 | bounded | narrowed once, equal to the nearest value at 40 and at 20 fraction bits; the Q64.64 value itself within the gate's bound | wide_gates_validation.rs
+Wide* | - | sqrt_q64 sqrt_q64_to narrow_q64 mul_div_nearest | rounded | nearest, ties toward +infinity | wide_gates_validation.rs
+Wide* | - | mul_div_floor mul_div_floor_u128 | rounded | floor of the exact value | wide_gates_validation.rs
+
+# ---------------------------------------------------------------------------
+# Serialization
+# ---------------------------------------------------------------------------
+Serialization | * | to_bytes from_bytes | exact | a lossless encoding (round trip gated); malformed bytes give an error | linalg_validation.rs
+Serialization | Fixed | to_raw_bytes from_raw_bytes from_bytes_legacy | exact | a lossless encoding (round trip gated); malformed bytes give an error | linalg_validation.rs
+Serialization | Fixed | format_tag legacy_tag raw_byte_len | structural | |
+Serialization | * | to_compact_bytes from_compact_bytes | exact | a lossless encoding (round trip gated) | determinism.rs
+Serialization | Tensor | to_bytes from_bytes | exact | a lossless encoding (round trip gated) | s1_serialization_extended.rs
+Serialization | ManifoldPoint | euclidean sphere hyperbolic spd grassmannian | structural | |
+Serialization | ManifoldPoint | to_bytes from_bytes | exact | a lossless encoding; the round trip compares coordinates for the Euclidean and sphere points only | s1_serialization_extended.rs
+Serialization | Fixed | from_bytes_converting | rounded | exact when widening; narrowing: nearest, ties toward +infinity | cross_format_conversion_validation.rs
+Serialization | V | * | structural | serde visitor plumbing |
