@@ -1,0 +1,45 @@
+# Bound soundness of Mpf, the arithmetic every correctly rounded result is
+# decided on: for a seeded corpus at all seven capacities, the exact value
+# (mpmath, at two precisions above the result's) must lie within the error
+# bound the result claims. See verify/README.md.
+#
+# pinned: the corpus of seed 20261208, the same on every run.
+# fresh: a corpus drawn from the run id, different on every run; the seed is
+#   printed so a failure can be reproduced.
+name: bound-soundness
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  mpf-bounds:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Install mpmath
+        run: |
+          python3 -m venv /tmp/verify-venv
+          /tmp/verify-venv/bin/pip install -q mpmath==1.3.0
+
+      - name: Build the dump
+        run: cd verify && cargo build --release
+
+      - name: Pinned corpus
+        run: |
+          verify/target/release/mpf_bounds 20261208 400 > /tmp/mpf-pinned.tsv
+          /tmp/verify-venv/bin/python verify/check_mpf_bounds.py /tmp/mpf-pinned.tsv
+
+      - name: Fresh corpus
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          echo "seed $RUN_ID"
+          verify/target/release/mpf_bounds "$RUN_ID" 400 > /tmp/mpf-fresh.tsv
+          /tmp/verify-venv/bin/python verify/check_mpf_bounds.py /tmp/mpf-fresh.tsv

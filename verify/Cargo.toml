@@ -1,0 +1,14 @@
+# Verification gates that need an oracle outside the crate (mpmath). Not
+# published. Each binary writes what the library computed, with the bound it
+# claims, for a seeded corpus; a Python script recomputes with mpmath at a
+# higher precision and judges. See verify/README.md.
+[package]
+name = "g_math_verify"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+g_math = { path = ".." }
+
+[workspace]

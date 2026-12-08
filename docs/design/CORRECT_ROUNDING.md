@@ -152,3 +152,19 @@ same cycle.
 - Gates (no tolerance): chains 2,100 + 3 x 7,000, decimal chains 1,400 +
   14,000, geometry 9,660 + 32,200, engine-bound calibration 66,000, Mpf
   against the oracle at three capacities.
+
+## 8. Bound soundness gate (2026-12-08)
+
+Section 6 records that a bound which is too small would misround silently.
+Until now `Mpf`'s bounds were checked against the in-crate 1000-bit `Big`
+path on 18 arguments at three of the seven capacities. They are now also
+checked against mpmath, outside the crate: `verify/` dumps every operation
+and function with the bound it claims at all seven capacities (128 to 4,160
+bits), and `verify/check_mpf_bounds.py` tests that the exact value lies
+inside it (references at two precisions above the result's, the oracle
+required to be finer than the bound by `2^-64`). Two corpora of 84,021
+cases: no violation, no wrong domain error, none unresolved. Three
+deliberate defects in `mpf.rs` are each reported by the gate. CI:
+`.github/workflows/bound-soundness.yml`, a pinned corpus and a fresh one per
+run. Not covered by it: the compute-tier margins of `exact::fast` (still
+measured against `Mpf`) and the rounding decision `round_to_raw`.

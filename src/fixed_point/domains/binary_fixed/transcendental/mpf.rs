@@ -342,6 +342,15 @@ impl<C: Cap> Mpf<C> {
 
     pub fn with_err(mut self, err: E) -> Self { self.err = err; self }
 
+    /// The value and its bound as integers, for the bound-soundness gate
+    /// (`verify/`): the exact value this stands for lies within
+    /// `bound_m * 2^bound_x` of `(-1)^neg * M * 2^(e - P + 1)`, `M` the
+    /// little-endian limbs (zero: all limbs zero). `None`: claimed exact.
+    #[doc(hidden)]
+    pub fn parts(&self) -> (bool, &[u64], i64, Option<(u64, i64)>) {
+        (self.neg, self.m.as_ref(), self.e, self.err.map(|b| (b.m, b.x)))
+    }
+
     /// One unit of the last place: `2^(e - P + 1)`.
     fn ulp_exp(&self) -> i64 { self.e - Self::P + 1 }
 

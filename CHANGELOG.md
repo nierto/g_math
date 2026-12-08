@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Explicit-mode evaluation:** `evaluate_in(&expr, mode)`, `gmath_parse_in(s, mode)`, `evaluate_sincos_in`, `evaluate_sinhcosh_in` and `StackEvaluator::with_mode(mode)` / `StackEvaluator::mode()`. They read no ambient state: the result depends on the expression and the mode only. Under one mode they return exactly what the ambient functions return (tested for all 25 mode pairs at every format).
+- **Bound-soundness gate for `Mpf`** (`verify/`, CI job `bound-soundness`): every correctly rounded result is decided from a value with an error bound, so the claim is as true as the bounds are sound. The gate checks, with mpmath outside the crate, that the exact value lies within the bound each `Mpf` operation and function claims, at all seven capacities (128 to 4,160 bits), over the domain edges, arguments next to the multiples of pi/2 and arguments that carry a bound of their own. Two corpora of 84,021 cases: no violation. It reports each of three deliberate defects planted in `mpf.rs`. Not part of the published crate.
 - **`rust-version = "1.84"`**, measured: 1.75 to 1.83 fail to compile the library (1.83 on integer `isqrt`), 1.84 builds it with default features, without features and with every optional feature.
 - **CI jobs:** `package` (tests the crate as packaged), `msrv`, `aarch64` (full suite on an arm64 runner) and `wasm32` (the `no_std` library builds for `wasm32-unknown-unknown`).
 
