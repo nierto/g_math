@@ -22,7 +22,7 @@ build = "build.rs"
 # The patterns are anchored at the crate root: an unanchored "tests/" also
 # removed src/**/tests/ and left the 0.7.8 crate unable to build its own
 # lib tests (E0583). The `package` CI job tests the packaged crate.
-exclude = ["/tests/", "/differential/", "/verify/", "/scripts/", "/.github/", "/.cargo/", "/geodeploy.yaml"]
+exclude = ["/tests/", "/differential/", "/verify/", "/determinism/", "/scripts/", "/.github/", "/.cargo/", "/geodeploy.yaml"]
 
 [build-dependencies]
 # Pure Rust BigInt for build-time table generation
@@ -108,3 +108,7 @@ path = "tests/linalg.rs"
 [[test]]
 name = "geometry"
 path = "tests/geometry.rs"
+
+[[test]]
+name = "determinism"
+path = "tests/determinism.rs"

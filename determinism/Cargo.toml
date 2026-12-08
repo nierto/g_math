@@ -1,0 +1,24 @@
+# The determinism certificate (tests/determinism.rs of the main crate) as a
+# crate of its own with no dependency but g_math, so it builds for targets
+# the main crate's dev-dependencies do not (wasm32) and cross targets build
+# nothing they do not run. Not published. See docs/design/DETERMINISM.md.
+#   cd determinism && cargo test --release --target <triple>
+#   cd determinism && cargo test --release --no-default-features   (no_std library)
+[package]
+name = "g_math_determinism"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["std"]
+std = ["g_math/std"]
+
+[dependencies]
+g_math = { path = "..", default-features = false }
+
+[[test]]
+name = "determinism"
+path = "../tests/determinism.rs"
+
+[workspace]

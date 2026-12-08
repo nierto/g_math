@@ -64,6 +64,11 @@ truncate toward zero and reject NaN, infinity and out-of-range values (an error
 from the `try_` forms, a panic otherwise, never a wrapped value). All rounding is
 integer arithmetic, so the result (including any error) is identical everywhere.
 
+The claim is tested, not only argued: `tests/determinism.rs` compares 404
+digests of seeded results with a committed table on every build, and
+[docs/design/DETERMINISM.md](docs/design/DETERMINISM.md) lists the targets
+that have reproduced it and those that have not yet run.
+
 ## 3. Rounding contract
 
 **Unified 2026-08-23 (0.5.0)**: one rule per domain, identical on every

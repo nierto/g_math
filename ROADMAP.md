@@ -560,8 +560,9 @@ published 0.6.7 at six builds. Design: `docs/design/WIDTH_AS_TYPE.md`,
 - **Explicit routing mode.** `evaluate_in`, `gmath_parse_in`, `evaluate_sincos_in`, `evaluate_sinhcosh_in`, `StackEvaluator::with_mode`; the ambient setters are deprecated and go in 0.8.0. `Fixed::try_from_str` no longer writes ambient state.
 - **Bound soundness of `Mpf`** against mpmath at all seven capacities (`verify/check_mpf_bounds.py`, CI `bound-soundness`).
 - **Sampled results and compute-tier margins of `Fixed<S, F>`** against mpmath at eight formats (`verify/check_fixed_samples.py`, CI `fixed-samples`). Six defects found and fixed: wide `exp` family at |x| >= 2^127, `tanh` at saturation, `asin`/`acos` panic on few integer bits, `asinh` of the minimum, `pow` underflow, `pow` with `ln x` beyond the compute word; the `pow` margin on the wide words widened (0.81 of it was in use).
+- **Determinism certificate** (`tests/determinism.rs`, `docs/design/DETERMINISM.md`): 404 digests reproduced on six builds of x86_64, 32-bit x86 and wasm32; CI jobs for riscv64 and big-endian s390x under qemu-user. `schur_decompose` panic at Q2.30 found and fixed.
 
-Open after it: `exp` at Q32.32 uses half its margin on the sample (the least room left anywhere); at Q22.10 the compute tier leaves many hard arguments to the 1000-bit path (cost only).
+Open after it: `exp` at Q32.32 uses half its margin on the sample (the least room left anywhere); at Q22.10 the compute tier leaves many hard arguments to the 1000-bit path (cost only). The certificate has not yet run on aarch64, riscv64 or s390x.
 
 ### v0.7.6: exact Walsh-Hadamard transform
 

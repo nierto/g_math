@@ -21,6 +21,12 @@
 #   no features, and every optional feature.
 # aarch64: the full suite on an arm64 runner.
 # wasm32: the no_std library builds for wasm32-unknown-unknown.
+# determinism-*: the determinism certificate (tests/determinism.rs against
+#   tests/data/determinism_digests.tsv) on the builds the full suite does not
+#   cover: x86_64 without std (scalar paths), with AVX2 and BMI2 at compile
+#   time, and unoptimised; 32-bit x86; wasm32 under node; riscv64 and s390x
+#   (big-endian) under qemu-user. full-suite and aarch64 run it as one of
+#   their test targets. See docs/design/DETERMINISM.md.
 name: ci
 
 on:
@@ -169,3 +175,90 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo check --locked --lib --no-default-features --target wasm32-unknown-unknown
           cargo check --locked --lib --no-default-features --features serde --target wasm32-unknown-unknown
+
+  determinism-x86:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Without std (scalar paths)
+        working-directory: determinism
+        run: cargo test --locked --release --no-default-features
+
+      - name: AVX2 and BMI2 at compile time
+        working-directory: determinism
+        env:
+          RUSTFLAGS: "-C target-feature=+avx2,+bmi2"
+          CARGO_TARGET_DIR: target-avx2
+        run: |
+          grep -q avx2 /proc/cpuinfo && grep -q bmi2 /proc/cpuinfo
+          cargo test --locked --release
+
+      - name: Unoptimised, overflow checks on
+        working-directory: determinism
+        run: cargo test --locked
+
+      - name: 32-bit x86
+        working-directory: determinism
+        run: |
+          rustup target add i686-unknown-linux-musl
+          cargo test --locked --release --target i686-unknown-linux-musl
+
+  determinism-wasm32:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: wasm32 under node, with and without std
+        working-directory: determinism
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: "node --no-warnings ${{ github.workspace }}/determinism/wasi_run.mjs"
+        run: |
+          rustup target add wasm32-wasip1
+          cargo test --locked --release --target wasm32-wasip1
+          cargo test --locked --release --target wasm32-wasip1 --no-default-features
+
+  determinism-qemu:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - triple: riscv64gc-unknown-linux-gnu
+            env: RISCV64GC_UNKNOWN_LINUX_GNU
+            gnu: riscv64-linux-gnu
+            qemu: qemu-riscv64
+          - triple: s390x-unknown-linux-gnu
+            env: S390X_UNKNOWN_LINUX_GNU
+            gnu: s390x-linux-gnu
+            qemu: qemu-s390x
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Cross linker and emulator
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user gcc-${{ matrix.gnu }}
+          rustup target add ${{ matrix.triple }}
+
+      - name: Certificate on ${{ matrix.triple }}
+        working-directory: determinism
+        run: |
+          export CARGO_TARGET_${{ matrix.env }}_LINKER=${{ matrix.gnu }}-gcc
+          export CARGO_TARGET_${{ matrix.env }}_RUNNER="${{ matrix.qemu }} -L /usr/${{ matrix.gnu }}"
+          cargo test --locked --release --target ${{ matrix.triple }}

@@ -1298,8 +1298,11 @@ where
     } else {
         (Fixed::<S, F>::compute_checked_add(kernels::compute_abs::<Fixed<S, F>>(hs(nn - 1, nn - 2)), kernels::compute_abs::<Fixed<S, F>>(hs(nn - 2, nn - 3)))?, hs(nn - 1, nn - 1))
     };
-    let three_quarters = Fixed::<S, F>::compute_divide(Fixed::<S, F>::make_compute_int(3), Fixed::<S, F>::make_compute_int(4))?;
-    let seven_sixteenths = Fixed::<S, F>::compute_divide(Fixed::<S, F>::make_compute_int(7), Fixed::<S, F>::make_compute_int(16))?;
+    // as ratios of one: the integer 16 itself is beyond the compute word of
+    // a format with two integer bits (Q2.30), and forming it panicked
+    let one = Fixed::<S, F>::make_compute_int(1);
+    let three_quarters = Fixed::<S, F>::compute_mul_div_int(one, 3, 4)?;
+    let seven_sixteenths = Fixed::<S, F>::compute_mul_div_int(one, 7, 16)?;
     let w = Fixed::<S, F>::compute_checked_add(anchor, Fixed::<S, F>::compute_multiply(three_quarters, s_c))?;
     let trace = Fixed::<S, F>::compute_checked_add(w, w)?;
     let det = Fixed::<S, F>::compute_checked_add(
