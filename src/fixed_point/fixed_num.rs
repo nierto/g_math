@@ -234,7 +234,9 @@ pub trait FixedNum: Copy + sealed::Sealed {
     #[inline]
     fn sinhcosh_at_compute_tier(x: Compute<Self>) -> (Compute<Self>, Compute<Self>) {
         let ep = Self::exp_at_compute_tier(x);
-        let en = Self::exp_at_compute_tier(Self::compute_negate(x));
+        // -x of the compute word's minimum does not exist; e^-x is then at
+        // the ceiling, as it is for every x that far below zero
+        let en = Self::compute_checked_negate(x).map_or_else(|_| Self::compute_ceiling(), Self::exp_at_compute_tier);
         let sinh_c = Self::compute_halve(Self::compute_subtract(ep, en));
         let cosh_sum = Self::compute_checked_add(ep, en).unwrap_or_else(|_| Self::compute_ceiling());
         let cosh_c = Self::compute_halve(cosh_sum);
@@ -483,8 +485,11 @@ impl<const F: u32> FixedNum for Fixed<i32, F> {
         if den <= 0 { return Err(OverflowDetected::DivisionByZero); }
         let p = (c as i128) * (num as i128);
         let d = den as i128;
-        // floor((2p + d) / 2d): nearest, ties toward +infinity
-        let q = (2 * p + d).div_euclid(2 * d);
+        // floor((2p + d) / 2d): nearest, ties toward +infinity. From the
+        // floored quotient and its remainder, so that 2p is never formed
+        // (it left i128 for c = num = i64::MIN)
+        let (floor, rem) = (p.div_euclid(d), p.rem_euclid(d));
+        let q = if rem >= d - rem { floor + 1 } else { floor };
         i64::try_from(q).map_err(|_| OverflowDetected::TierOverflow)
     }
     fn compute_div_count(c: i64, n: usize) -> Result<i64, OverflowDetected> {
@@ -768,7 +773,12 @@ impl<const F: u32> FixedNum for Fixed<i64, F> {
     fn compute_mul_div_int(c: i128, num: i64, den: i64) -> Result<i128, OverflowDetected> {
         if den <= 0 { return Err(OverflowDetected::DivisionByZero); }
         if F == 32 {
-            return Self::compute_divide(Self::compute_multiply(c, Self::make_compute_int(num)), Self::make_compute_int(den));
+            // the product at the compute tier when it fits (it panicked when
+            // it did not); otherwise the exact 256-bit path below, which
+            // gives the same quotient
+            if let Ok(product) = Self::compute_checked_multiply(c, Self::make_compute_int(num)) {
+                return Self::compute_divide(product, Self::make_compute_int(den));
+            }
         }
         let n = I256::from_i128(c) * I256::from_i128(num as i128);
         let d = I256::from_i128(den as i128);
@@ -779,7 +789,9 @@ impl<const F: u32> FixedNum for Fixed<i64, F> {
     }
     fn compute_div_count(c: i128, n: usize) -> Result<i128, OverflowDetected> {
         if n == 0 { return Err(OverflowDetected::DivisionByZero); }
-        if F == 32 {
+        // a count beyond i64 read as a negative divisor through `as i64`;
+        // it takes the 256-bit path, which gives the same quotient
+        if F == 32 && i64::try_from(n).is_ok() {
             return Self::compute_divide(c, Self::make_compute_int(n as i64));
         }
         let d = I256::from_i128(n as i128);
@@ -977,11 +989,15 @@ impl FixedNum for Fixed<i128, 64> {
     }
     fn compute_mul_div_int(c: I256, num: i64, den: i64) -> Result<I256, OverflowDetected> {
         if den <= 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(Self::compute_multiply(c, Self::make_compute_int(num)), Self::make_compute_int(den))
+        // checked: an intermediate product beyond the compute tier is an
+        // error here (it panicked)
+        Self::compute_divide(Self::compute_checked_multiply(c, Self::make_compute_int(num))?, Self::make_compute_int(den))
     }
     fn compute_div_count(c: I256, n: usize) -> Result<I256, OverflowDetected> {
         if n == 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(c, Self::make_compute_int(n as i64))
+        // a count beyond i64 read as a negative divisor through `as i64`
+        let n = i64::try_from(n).map_err(|_| OverflowDetected::TierOverflow)?;
+        Self::compute_divide(c, Self::make_compute_int(n))
     }
     #[inline]
     fn one_storage() -> i128 {
@@ -1190,11 +1206,15 @@ impl FixedNum for Fixed<I256, 128> {
     }
     fn compute_mul_div_int(c: I512, num: i64, den: i64) -> Result<I512, OverflowDetected> {
         if den <= 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(Self::compute_multiply(c, Self::make_compute_int(num)), Self::make_compute_int(den))
+        // checked: an intermediate product beyond the compute tier is an
+        // error here (it panicked)
+        Self::compute_divide(Self::compute_checked_multiply(c, Self::make_compute_int(num))?, Self::make_compute_int(den))
     }
     fn compute_div_count(c: I512, n: usize) -> Result<I512, OverflowDetected> {
         if n == 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(c, Self::make_compute_int(n as i64))
+        // a count beyond i64 read as a negative divisor through `as i64`
+        let n = i64::try_from(n).map_err(|_| OverflowDetected::TierOverflow)?;
+        Self::compute_divide(c, Self::make_compute_int(n))
     }
     #[inline]
     fn one_storage() -> I256 {
@@ -1428,11 +1448,15 @@ impl FixedNum for Fixed<I512, 256> {
     }
     fn compute_mul_div_int(c: I1024, num: i64, den: i64) -> Result<I1024, OverflowDetected> {
         if den <= 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(Self::compute_multiply(c, Self::make_compute_int(num)), Self::make_compute_int(den))
+        // checked: an intermediate product beyond the compute tier is an
+        // error here (it panicked)
+        Self::compute_divide(Self::compute_checked_multiply(c, Self::make_compute_int(num))?, Self::make_compute_int(den))
     }
     fn compute_div_count(c: I1024, n: usize) -> Result<I1024, OverflowDetected> {
         if n == 0 { return Err(OverflowDetected::DivisionByZero); }
-        Self::compute_divide(c, Self::make_compute_int(n as i64))
+        // a count beyond i64 read as a negative divisor through `as i64`
+        let n = i64::try_from(n).map_err(|_| OverflowDetected::TierOverflow)?;
+        Self::compute_divide(c, Self::make_compute_int(n))
     }
     #[inline]
     fn one_storage() -> I512 {

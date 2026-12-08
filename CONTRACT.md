@@ -243,6 +243,40 @@ workspace per format and thread-local constant caches (`sure::ln2` and
 thread-locals are used and the canonical routing mode is held in a
 process-global atomic. It produces values; it does not call out.
 
+## 8. Panic contract
+
+- **A function that returns `Result` or `Option` does not panic for any value
+  of its arguments.** Out-of-range results, domain errors, division by zero,
+  malformed text and malformed bytes all come back as the error (or `None`).
+- **It may panic for a shape precondition**, which its documentation names:
+  slices or vectors of different lengths, a matrix that is not square where
+  one is required, an index out of range, a length that is not a power of two
+  for the Walsh-Hadamard transform, a format parameter outside its stated
+  range (`frac_bits > 64` in `wide::sqrt_q64_to`). These are errors in the
+  call, not in the data.
+- **A function that returns a plain value panics where it cannot return one**
+  (the operators `+ - * /`, `Fixed::exp`, `fused::dot`, ...). Where a fallible
+  twin exists it is named `try_*`; [GUARANTEES.md](GUARANTEES.md) lists, per
+  item, which of the two it is and the twin to call.
+
+The first point is swept, not only stated: `verify/src/bin/panic_sweep.rs`
+calls every fallible public function with seeded arguments of valid shape and
+arbitrary value (the whole word, the neighbourhood of its ends, of zero, one,
+the powers of two and the multiples of pi/2; matrices from near the identity
+to every entry at the ends of the word; valid, damaged and random bytes and
+strings) and `verify/check_panic_sweep.py` fails on any panic and on any
+fallible function that is not swept.
+
+**Known breaches (0.7.9).** The sweep found that 54 fallible functions of the
+geometry layer (most Lie-group maps, the SPD, Grassmann, Stiefel and product
+manifolds, curvature, the geodesic and transport integrators, `rk45_integrate`,
+the vector bundle, two projective maps) still panic where a value leaves the
+format, because they use the panicking operators inside a fallible function.
+They are listed in `verify/panic_sweep.exempt` and marked "may still panic" in
+GUARANTEES.md. `Sphere`, `HyperbolicSpace`, `EuclideanSpace`, the scalar and
+decimal types, the fused kernels, intervals, linear algebra, the canonical
+evaluator, parsers and deserializers hold the contract on the sweep.
+
 ## Disclaimer
 
 This software is provided **"as is"**, without warranty of any kind, express or

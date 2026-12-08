@@ -260,15 +260,27 @@ where
     }
 
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(base + tangent)
+        // component by component: a sum beyond the format is an error here
+        // (the `+` of two vectors panics on it)
+        let sum: Result<Vec<Fixed<S, F>>, OverflowDetected> = base.iter().zip(tangent.iter()).map(|(b, t)| b.try_add(*t)).collect();
+        assert_eq!(base.len(), tangent.len(), "EuclideanSpace: dimension mismatch");
+        Ok(FixedVector::from_slice(&sum?))
     }
 
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(target - base)
+        let diff: Result<Vec<Fixed<S, F>>, OverflowDetected> = target.iter().zip(base.iter()).map(|(t, b)| t.try_sub(*b)).collect();
+        assert_eq!(base.len(), target.len(), "EuclideanSpace: dimension mismatch");
+        Ok(FixedVector::from_slice(&diff?))
     }
 
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
-        Ok(p.metric_distance_safe(q))
+        // `FixedVector::metric_distance_safe` with every step fallible: the
+        // same differences, the same exact sum of squares, the same root
+        assert_eq!(p.len(), q.len(), "EuclideanSpace: dimension mismatch");
+        let diff: Result<Vec<S>, OverflowDetected> = p.iter().zip(q.iter()).map(|(a, b)| a.try_sub(*b).map(|d| d.raw())).collect();
+        let diff = diff?;
+        let sum = kernels::exact_dot::<Fixed<S, F>>(&diff, &diff)?;
+        Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::sqrt_at_compute_tier(sum))?))
     }
 
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
@@ -481,6 +493,23 @@ impl HyperbolicSpace {
         Fixed::<S, F>::compute_checked_add(spatial, Fixed::<S, F>::compute_negate(temporal)).expect("Minkowski product exceeds the compute tier")
     }
 
+    /// [`minkowski_dot_compute`](Self::minkowski_dot_compute) for the
+    /// fallible maps: the same exact value, `Err(TierOverflow)` where it
+    /// leaves the compute tier.
+    fn try_minkowski_dot_compute<S: Storage, const F: u32>(u: &FixedVector<Fixed<S, F>>, v: &FixedVector<Fixed<S, F>>) -> Result<Compute<Fixed<S, F>>, OverflowDetected>
+    where
+        Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+    {
+        assert_eq!(u.len(), v.len());
+        let n = u.len();
+        if n == 0 { return Ok(Fixed::<S, F>::upscale_to_compute(Fixed::ZERO.raw())); }
+        let u_raw: Vec<S> = (1..n).map(|i| u[i].raw()).collect();
+        let v_raw: Vec<S> = (1..n).map(|i| v[i].raw()).collect();
+        let spatial = kernels::exact_dot::<Fixed<S, F>>(&u_raw, &v_raw)?;
+        let temporal = kernels::exact_dot::<Fixed<S, F>>(&[u[0].raw()], &[v[0].raw()])?;
+        Fixed::<S, F>::compute_checked_add(spatial, Fixed::<S, F>::compute_checked_negate(temporal)?)
+    }
+
     /// Minkowski norm: sqrt(<v,v>_M) for spacelike vectors (tangent vectors).
     /// For tangent vectors on H^n, <v,v>_M >= 0. Product and root at the
     /// compute tier, one rounding.
@@ -510,9 +539,9 @@ impl HyperbolicSpace {
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
         assert_eq!(p.len(), q.len(), "HyperbolicSpace: dimension mismatch");
-        let alpha = Fixed::<S, F>::compute_negate(Self::minkowski_dot_compute(p, q));
-        let pp = Fixed::<S, F>::compute_negate(Self::minkowski_dot_compute(p, p));
-        let qq = Fixed::<S, F>::compute_negate(Self::minkowski_dot_compute(q, q));
+        let alpha = Fixed::<S, F>::compute_checked_negate(Self::try_minkowski_dot_compute(p, q)?)?;
+        let pp = Fixed::<S, F>::compute_checked_negate(Self::try_minkowski_dot_compute(p, p)?)?;
+        let qq = Fixed::<S, F>::compute_checked_negate(Self::try_minkowski_dot_compute(q, q)?)?;
         let zero = Fixed::<S, F>::make_compute_int(0);
         let positive = |x: &C<S, F>| !Fixed::<S, F>::compute_is_negative(x) && !Fixed::<S, F>::compute_is_zero(x);
         if !(positive(&pp) && positive(&qq) && positive(&alpha)) {
@@ -553,7 +582,7 @@ where
     /// tier, one rounding per component. (Before 0.6.4 theta, sinh, cosh,
     /// 1/theta and each product were rounded to storage.)
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        let theta_sq = Self::minkowski_dot_compute(tangent, tangent);
+        let theta_sq = Self::try_minkowski_dot_compute(tangent, tangent)?;
         if Fixed::<S, F>::compute_is_zero(&theta_sq) { return Ok(base.clone()); }
         let (br, vr) = (raws(base), raws(tangent));
         let timelike = Fixed::<S, F>::compute_is_negative(&theta_sq);
@@ -589,9 +618,9 @@ impl HyperbolicSpace {
     where Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
     {
         assert_eq!(p.len(), q.len(), "HyperbolicSpace: dimension mismatch");
-        let alpha = Fixed::<S, F>::compute_negate(Self::minkowski_dot_compute(p, q));
-        let pp = Fixed::<S, F>::compute_negate(Self::minkowski_dot_compute(p, p));
-        let qq = Fixed::<S, F>::compute_negate(Self::minkowski_dot_compute(q, q));
+        let alpha = Fixed::<S, F>::compute_checked_negate(Self::try_minkowski_dot_compute(p, q)?)?;
+        let pp = Fixed::<S, F>::compute_checked_negate(Self::try_minkowski_dot_compute(p, p)?)?;
+        let qq = Fixed::<S, F>::compute_checked_negate(Self::try_minkowski_dot_compute(q, q)?)?;
         let positive = |x: &C<S, F>| !Fixed::<S, F>::compute_is_negative(x) && !Fixed::<S, F>::compute_is_zero(x);
         if !(positive(&pp) && positive(&qq) && positive(&alpha)) { return Err(OverflowDetected::DomainError); }
         Ok(S::widen_product(alpha, alpha) == S::widen_product(pp, qq))
@@ -601,7 +630,7 @@ impl HyperbolicSpace {
     where Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
     {
         let tc = up_vec(tangent);
-        let theta_sq = Self::minkowski_dot_compute(tangent, tangent);
+        let theta_sq = Self::try_minkowski_dot_compute(tangent, tangent)?;
         // Timelike (negative) shouldn't happen for tangent vectors: handled
         // gracefully as before, with the magnitude's root
         let theta = sqrt_c(if Fixed::<S, F>::compute_is_negative(&theta_sq) { Fixed::<S, F>::compute_negate(theta_sq) } else { theta_sq });

@@ -626,6 +626,7 @@ Result of LU decomposition with partial pivoting: PA = LU.
 | --- | --- |
 | `solve` | Solve Ax = b: forward then back substitution on the compute-tier factors, every sum exact, the solution rounded once. |
 | `determinant` | Determinant: det(A) = (-1)^num_swaps * product(U diagonal), formed at the compute tier from the compute-tier factor and rounded once. |
+| `try_determinant` | [`determinant`](Self::determinant) returning `Err(TierOverflow)` where the determinant leaves the format. |
 | `refine` | Iterative refinement: the residual `b - Ax` exact at the compute tier, the correction solved at the compute tier, `x + dx` rounded once. |
 | `inverse` | Compute A^{-1} by solving AX = I column by column at the compute tier, every entry rounded once. |
 

@@ -24,6 +24,13 @@ use crate::fixed_point::fixed_num::{Compute, Fixed, FixedNum};
 use crate::fixed_point::width::Storage;
 use crate::fixed_point::{I256, I512};
 
+/// The largest value of a storage word.
+fn largest<S: Storage>() -> S {
+    let mut bytes = vec![0xffu8; S::BYTES];
+    bytes[0] = 0x7f;
+    S::from_be_slice(&bytes)
+}
+
 /// The matrix arithmetic the matrix functions run on.
 trait FnMatrix<S: Storage, const F: u32>: Sized
 where
@@ -60,17 +67,20 @@ where
     fn identity(n: usize) -> Self { ComputeMatrix::identity(n) }
     fn dim(&self) -> usize { self.rows() }
     fn copy(&self) -> Self { ComputeMatrix::copy(self) }
-    fn add(&self, o: &Self) -> Result<Self, OverflowDetected> { Ok(ComputeMatrix::add(self, o)) }
-    fn sub(&self, o: &Self) -> Result<Self, OverflowDetected> { Ok(ComputeMatrix::sub(self, o)) }
+    fn add(&self, o: &Self) -> Result<Self, OverflowDetected> { ComputeMatrix::try_add(self, o) }
+    fn sub(&self, o: &Self) -> Result<Self, OverflowDetected> { ComputeMatrix::try_sub(self, o) }
     fn halve(&self) -> Self { ComputeMatrix::halve(self) }
-    fn mat_mul(&self, o: &Self) -> Result<Self, OverflowDetected> { Ok(ComputeMatrix::mat_mul(self, o)) }
-    fn scalar_mul(&self, s: Self::S) -> Result<Self, OverflowDetected> { Ok(ComputeMatrix::scalar_mul(self, s)) }
+    fn mat_mul(&self, o: &Self) -> Result<Self, OverflowDetected> { ComputeMatrix::try_mat_mul(self, o) }
+    fn scalar_mul(&self, s: Self::S) -> Result<Self, OverflowDetected> { ComputeMatrix::try_scalar_mul(self, s) }
     fn fraction(num: i64, den: i64) -> Self::S {
         Fixed::<S, F>::compute_mul_div_int(Fixed::<S, F>::make_compute_int(1), num, den).expect("coefficient fits the compute tier")
     }
-    fn is_zero(&self) -> bool { self.frobenius_norm_compute().is_zero() }
-    fn norm_1(&self) -> Fixed<S, F> { self.norm_1_compute() }
-    fn frobenius_below(&self, t: Fixed<S, F>) -> bool { self.frobenius_norm_compute() < t }
+    // A norm beyond the format is not zero, is not below any threshold, and
+    // reads as the largest value: the functions that scale by it then fail
+    // on their own checked arithmetic instead of panicking here.
+    fn is_zero(&self) -> bool { self.try_frobenius_norm_compute().map_or(false, |v| v.is_zero()) }
+    fn norm_1(&self) -> Fixed<S, F> { self.try_norm_1_compute().unwrap_or(Fixed::from_raw(largest::<S>())) }
+    fn frobenius_below(&self, t: Fixed<S, F>) -> bool { self.try_frobenius_norm_compute().map_or(false, |v| v < t) }
     fn step_below(&self, reference: &Self, bits: u32) -> bool {
         let norm = |m: &Self| -> Option<Self::S> {
             let mut sum = Fixed::<S, F>::make_compute_int(0);
@@ -173,7 +183,9 @@ where
     let one = Fixed::<S, F>::one();
     let half = one.div_count(2);
     while scale >= half {
-        scale = scale / (one + one);
+        // by a count: the value 2 itself is beyond a format with two
+        // integer bits (Q2.30), where forming it panicked
+        scale = scale.div_count(2);
         s += 1;
     }
     // ... then far enough below 0.5 for the Pade [6/6] truncation error,

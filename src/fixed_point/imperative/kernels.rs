@@ -52,17 +52,17 @@ pub(crate) fn dot_acc_checked<T: FixedNum>(pairs: impl Iterator<Item = (T::Stora
 
 /// `init - sum a_i b_i` at the compute tier, unrounded (the products are
 /// exact there). Checked like [`dot_acc`].
-pub(crate) fn sub_dot_compute<T: FixedNum>(init: T::Storage, a: &[T::Storage], b: &[T::Storage]) -> Compute<T> {
-    const OVERFLOW: &str = "compute_tier_sub_dot: sum exceeds the compute tier";
+/// `init - sum a_i b_i` exact at the compute tier, `Err(TierOverflow)` where
+/// it leaves it.
+pub(crate) fn try_sub_dot_compute<T: FixedNum>(init: T::Storage, a: &[T::Storage], b: &[T::Storage]) -> Result<Compute<T>, OverflowDetected> {
     assert_eq!(a.len(), b.len(), "compute_tier_sub_dot_compute: length mismatch");
     let mut acc = T::upscale_to_compute(init);
     for (x, y) in a.iter().zip(b) {
-        acc = acc.checked_sub_wide(x.mul_wide(*y)).expect(OVERFLOW);
+        acc = acc.checked_sub_wide(x.mul_wide(*y)).ok_or(OverflowDetected::TierOverflow)?;
     }
-    acc
+    Ok(acc)
 }
 
-/// `sum a_i b_i` at the compute tier; `Err(TierOverflow)` instead of a panic.
 pub(crate) fn exact_dot<T: FixedNum>(a: &[T::Storage], b: &[T::Storage]) -> Result<Compute<T>, OverflowDetected> {
     assert_eq!(a.len(), b.len(), "exact_dot: length mismatch");
     let mut acc = Compute::<T>::zero();

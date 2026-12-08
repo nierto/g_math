@@ -139,6 +139,7 @@ Linear* | - | pseudoinverse | deterministic | checked within the SVD contract on
 Linear* | - | matrix_exp matrix_sqrt matrix_log | bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | one_rounding_validation.rs
 Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
 Linear* | LUDecomposition | solve determinant inverse | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
+Linear* | LUDecomposition | try_determinant | bounded | as `determinant` (the same value, an error where it leaves the format) | panic_contract_validation.rs
 Linear* | LUDecomposition | refine | deterministic | one case within 1 unit | decompose_validation.rs
 Linear* | QRDecomposition | solve | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 Linear* | CholeskyDecomposition | solve determinant | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs

@@ -11,6 +11,10 @@
 # pinned: the corpus of seed 20261208, the same on every run.
 # fresh: a corpus drawn from the run id, different on every run; the seed is
 #   printed so a failure can be reproduced.
+#
+# panic-sweep: every fallible public function on seeded arguments of valid
+#   shape and arbitrary value; no panic outside verify/panic_sweep.exempt, and
+#   no fallible function left unswept (CONTRACT.md section 8).
 name: bound-soundness
 
 on:
@@ -80,3 +84,35 @@ jobs:
           echo "seed $RUN_ID"
           verify/target/release/fixed_samples "$RUN_ID" 4000 > /tmp/fixed-fresh.tsv
           /tmp/verify-venv/bin/python verify/check_fixed_samples.py /tmp/fixed-fresh.tsv 4
+
+  panic-sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      # from verify/: its .cargo/config.toml sets --cfg gmath_verify
+      - name: Build the sweep
+        working-directory: verify
+        run: cargo build --locked --release --bin panic_sweep
+
+      - name: Pinned seed
+        working-directory: verify
+        run: |
+          target/release/panic_sweep 20261208 2000 > /tmp/sweep-pinned.out
+          python3 check_panic_sweep.py /tmp/sweep-pinned.out
+
+      # A fresh seed can reach a panic the pinned one does not. In the geometry
+      # layer that is expected until its functions are converted (they are
+      # listed function by function in panic_sweep.exempt): add the line.
+      # Anywhere else it is a new defect.
+      - name: Fresh seed
+        working-directory: verify
+        run: |
+          echo "seed ${{ github.run_id }}"
+          target/release/panic_sweep "${{ github.run_id }}" 2000 > /tmp/sweep-fresh.out
+          python3 check_panic_sweep.py /tmp/sweep-fresh.out

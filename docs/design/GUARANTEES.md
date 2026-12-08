@@ -8,9 +8,10 @@ Status: built 2026-12-08 (0.7.9 cycle). The table is
 CONTRACT.md states the guarantees in prose, per area, and names gates per
 paragraph. Nothing tied one public function to one claim and one test, so a
 function could be public with no accuracy gate and nothing would notice.
-`GUARANTEES.md` has one row per item of the public surface (the 951 items
-`PUBLIC_API.md` lists): the strongest claim made for it and the gate that
-backs the claim.
+`GUARANTEES.md` has one row per item of the public surface (the items
+`PUBLIC_API.md` lists, 952 at the time of writing): the strongest claim made
+for it, the gate that backs the claim, and what the item does when it cannot
+return a value (section 8).
 
 ## 2. The classes
 
@@ -85,7 +86,8 @@ claim more than "deterministic only" without a test that calls it.
 
 951 items: 47 exact, 231 correctly rounded, 22 enclosure, 63 bounded, 291
 deterministic only, 210 structural, 87 types. Of the 654 that compute
-something, 363 carry a claim with a gate and 291 do not.
+something, 363 carry a claim with a gate and 291 do not. (One item and one
+bounded row were added the same day with `LUDecomposition::try_determinant`.)
 
 Where the 291 are:
 
@@ -123,3 +125,20 @@ row above "deterministic only".
 Edit `scripts/guarantees.rules` (the last matching rule wins: general rules
 first, exceptions after), run `python3 scripts/gen_guarantees.py`, commit
 both files. Raise a class only after reading the gate's assertion.
+
+## 8. The "On failure" column
+
+Read from the source by `verify/check_panic_sweep.py` (signatures and doc
+comments) and from `verify/panic_sweep.exempt`:
+
+- `error`: the item returns `Result` or `Option`. CONTRACT.md section 8 says
+  it then does not panic for any value of its arguments, and the panic sweep
+  checks that.
+- `error; may still panic`: it returns `Result` and the sweep has seen it
+  panic. A known breach with a line in the exemption file.
+- `panics; try_x returns the error`: the infallible form of a fallible twin.
+- `panics (documented), no fallible form`: its documentation says it panics
+  and there is no `try_` twin. The list to read before calling the crate on
+  untrusted values.
+- blank: no failure path the scan can see. Not a proof that the item cannot
+  panic: an item whose panic is undocumented is blank.

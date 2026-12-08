@@ -85,7 +85,13 @@ where
     /// Determinant: det(A) = (-1)^num_swaps * product(U diagonal), formed at
     /// the compute tier from the compute-tier factor and rounded once.
     pub fn determinant(&self) -> Fixed<S, F> {
-        Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(self.compute.determinant()))
+        self.try_determinant().expect("LUDecomposition::determinant: the determinant leaves the format")
+    }
+
+    /// [`determinant`](Self::determinant) returning `Err(TierOverflow)`
+    /// where the determinant leaves the format.
+    pub fn try_determinant(&self) -> Result<Fixed<S, F>, OverflowDetected> {
+        Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(self.compute.try_determinant()?)?))
     }
 
     /// Iterative refinement: the residual `b - Ax` exact at the compute tier,
@@ -93,10 +99,10 @@ where
     pub fn refine(&self, a: &FixedMatrix<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>, x: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         let n = a.rows();
         let x_raw: Vec<S> = (0..n).map(|j| x[j].raw()).collect();
-        let r: Vec<Compute<Fixed<S, F>>> = (0..n)
-            .map(|i| kernels::sub_dot_compute::<Fixed<S, F>>(b[i].raw(), &a.row_raw_range(i, 0, n), &x_raw))
+        let r: Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected> = (0..n)
+            .map(|i| kernels::try_sub_dot_compute::<Fixed<S, F>>(b[i].raw(), &a.row_raw_range(i, 0, n), &x_raw))
             .collect();
-        let dx = self.compute.solve(&r)?;
+        let dx = self.compute.solve(&r?)?;
         let refined: Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected> = (0..n)
             .map(|i| Fixed::<S, F>::compute_checked_add(Fixed::<S, F>::upscale_to_compute(x[i].raw()), dx[i]))
             .collect();
@@ -547,7 +553,15 @@ where
     }
 
     // Sort descending by absolute value
-    eigen_pairs.sort_by(|a, b| b.0.abs().partial_cmp(&a.0.abs()).unwrap_or(core::cmp::Ordering::Equal));
+    // by magnitude, largest first; the word's minimum has no positive twin
+    // (`abs` panicked on it) and is the largest magnitude there is
+    let magnitude = |x: Fixed<S, F>| if x.is_negative() { x.try_neg().ok() } else { Some(x) };
+    eigen_pairs.sort_by(|a, b| match (magnitude(b.0), magnitude(a.0)) {
+        (None, None) => core::cmp::Ordering::Equal,
+        (None, Some(_)) => core::cmp::Ordering::Greater,
+        (Some(_), None) => core::cmp::Ordering::Less,
+        (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(core::cmp::Ordering::Equal),
+    });
 
     let vectors_all = narrow_matrix(&v)?;
     let mut values = FixedVector::<Fixed<S, F>>::new(n);
@@ -1277,7 +1291,7 @@ where
     let (a, b) = (hs(nn - 2, nn - 2), hs(nn - 2, nn - 1));
     let (c, d) = (hs(nn - 1, nn - 2), hs(nn - 1, nn - 1));
     let trace = Fixed::<S, F>::compute_checked_add(a, d)?;
-    let det = kernels::exact_sub_dot_compute::<Fixed<S, F>>(Fixed::<S, F>::make_compute_int(0), &[b, Fixed::<S, F>::compute_negate(a)], &[c, d])?;
+    let det = kernels::exact_sub_dot_compute::<Fixed<S, F>>(Fixed::<S, F>::make_compute_int(0), &[b, Fixed::<S, F>::compute_checked_negate(a)?], &[c, d])?;
     Ok((trace, det))
 }
 
@@ -1303,11 +1317,11 @@ where
     let one = Fixed::<S, F>::make_compute_int(1);
     let three_quarters = Fixed::<S, F>::compute_mul_div_int(one, 3, 4)?;
     let seven_sixteenths = Fixed::<S, F>::compute_mul_div_int(one, 7, 16)?;
-    let w = Fixed::<S, F>::compute_checked_add(anchor, Fixed::<S, F>::compute_multiply(three_quarters, s_c))?;
+    let w = Fixed::<S, F>::compute_checked_add(anchor, Fixed::<S, F>::compute_checked_multiply(three_quarters, s_c)?)?;
     let trace = Fixed::<S, F>::compute_checked_add(w, w)?;
     let det = Fixed::<S, F>::compute_checked_add(
-        Fixed::<S, F>::compute_multiply(w, w),
-        Fixed::<S, F>::compute_multiply(seven_sixteenths, Fixed::<S, F>::compute_multiply(s_c, s_c)),
+        Fixed::<S, F>::compute_checked_multiply(w, w)?,
+        Fixed::<S, F>::compute_checked_multiply(seven_sixteenths, Fixed::<S, F>::compute_checked_multiply(s_c, s_c)?)?,
     )?;
     Ok((trace, det))
 }
@@ -1331,8 +1345,8 @@ where
     let hs = |i: usize, j: usize| kernels::compute_scale_up::<Fixed<S, F>>(h.get(i, j), k);
     let (h11, h12, h21) = (hs(l, l), hs(l, l + 1), hs(l + 1, l));
     let (h22, h32) = (hs(l + 1, l + 1), hs(l + 2, l + 1));
-    let x = kernels::exact_sub_dot_compute::<Fixed<S, F>>(det, &[Fixed::<S, F>::compute_negate(h11), Fixed::<S, F>::compute_negate(h12), trace], &[h11, h21, h11])?;
-    let y = kernels::compute_product::<Fixed<S, F>>(h21, compute_sum(&[h11, h22, Fixed::<S, F>::compute_negate(trace)])?)?;
+    let x = kernels::exact_sub_dot_compute::<Fixed<S, F>>(det, &[Fixed::<S, F>::compute_checked_negate(h11)?, Fixed::<S, F>::compute_checked_negate(h12)?, trace], &[h11, h21, h11])?;
+    let y = kernels::compute_product::<Fixed<S, F>>(h21, compute_sum(&[h11, h22, Fixed::<S, F>::compute_checked_negate(trace)?])?)?;
     let z = kernels::compute_product::<Fixed<S, F>>(h21, h32)?;
 
     // Reflector introducing the bulge at rows l..l+3
@@ -1408,8 +1422,8 @@ where
     let (a, b) = (hs(i, i), hs(i, i + 1));
     let (c, d) = (hs(i + 1, i), hs(i + 1, i + 1));
     let half_gap_and_discriminant = |a: Compute<Fixed<S, F>>, b: Compute<Fixed<S, F>>, c: Compute<Fixed<S, F>>, d: Compute<Fixed<S, F>>| -> Result<_, OverflowDetected> {
-        let p = Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_checked_add(a, Fixed::<S, F>::compute_negate(d))?);
-        let disc = kernels::exact_sub_dot_compute::<Fixed<S, F>>(Fixed::<S, F>::make_compute_int(0), &[Fixed::<S, F>::compute_negate(p), Fixed::<S, F>::compute_negate(b)], &[p, c])?;
+        let p = Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_checked_add(a, Fixed::<S, F>::compute_checked_negate(d)?)?);
+        let disc = kernels::exact_sub_dot_compute::<Fixed<S, F>>(Fixed::<S, F>::make_compute_int(0), &[Fixed::<S, F>::compute_checked_negate(p)?, Fixed::<S, F>::compute_checked_negate(b)?], &[p, c])?;
         Ok((p, disc))
     };
     let (mut p, mut disc) = half_gap_and_discriminant(a, b, c, d)?;
@@ -1435,7 +1449,7 @@ where
     }
     let root = Fixed::<S, F>::sqrt_at_compute_tier(disc);
     let lead = if Fixed::<S, F>::compute_is_negative(&p) {
-        Fixed::<S, F>::compute_checked_add(p, Fixed::<S, F>::compute_negate(root))?
+        Fixed::<S, F>::compute_checked_add(p, Fixed::<S, F>::compute_checked_negate(root)?)?
     } else {
         Fixed::<S, F>::compute_checked_add(p, root)?
     };

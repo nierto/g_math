@@ -131,6 +131,57 @@ where
             Fixed::<S, F>::compute_halve(self.get(r, c)))
     }
 
+    /// Entry by entry through a fallible operation; the first error wins.
+    fn try_map(&self, mut f: impl FnMut(usize, Compute<Fixed<S, F>>) -> Result<Compute<Fixed<S, F>>, OverflowDetected>) -> Result<Self, OverflowDetected> {
+        let mut data = Vec::with_capacity(self.data.len());
+        for (i, v) in self.data.iter().enumerate() {
+            data.push(f(i, *v)?);
+        }
+        Ok(Self { rows: self.rows, cols: self.cols, data })
+    }
+
+    /// [`add`](Self::add) returning `Err(TierOverflow)` where an entry
+    /// leaves the compute tier.
+    pub fn try_add(&self, other: &Self) -> Result<Self, OverflowDetected> {
+        assert_eq!((self.rows, self.cols), (other.rows, other.cols));
+        self.try_map(|i, v| Fixed::<S, F>::compute_checked_add(v, other.data[i]))
+    }
+
+    /// [`sub`](Self::sub) returning `Err(TierOverflow)` where an entry
+    /// leaves the compute tier.
+    pub fn try_sub(&self, other: &Self) -> Result<Self, OverflowDetected> {
+        assert_eq!((self.rows, self.cols), (other.rows, other.cols));
+        self.try_map(|i, v| Fixed::<S, F>::compute_checked_subtract(v, other.data[i]))
+    }
+
+    /// [`scalar_mul`](Self::scalar_mul) returning `Err(TierOverflow)` where
+    /// an entry leaves the compute tier.
+    pub fn try_scalar_mul(&self, s: Compute<Fixed<S, F>>) -> Result<Self, OverflowDetected> {
+        self.try_map(|_, v| Fixed::<S, F>::compute_checked_multiply(v, s))
+    }
+
+    /// [`mat_mul`](Self::mat_mul) returning `Err(TierOverflow)` where an
+    /// entry leaves the compute tier.
+    pub fn try_mat_mul(&self, other: &Self) -> Result<Self, OverflowDetected> {
+        assert_eq!(self.cols, other.rows);
+        let mut data = Vec::with_capacity(self.rows * other.cols);
+        let mut neg_cols = Vec::with_capacity(other.cols);
+        for c in 0..other.cols {
+            let mut col = Vec::with_capacity(other.rows);
+            for v in other.col_vec(c) {
+                col.push(Fixed::<S, F>::compute_checked_negate(v)?);
+            }
+            neg_cols.push(col);
+        }
+        for r in 0..self.rows {
+            let row: Vec<Compute<Fixed<S, F>>> = (0..self.cols).map(|m| self.get(r, m)).collect();
+            for col in &neg_cols {
+                data.push(kernels::exact_sub_dot_compute::<Fixed<S, F>>(compute_zero::<S, F>(), &row, col)?);
+            }
+        }
+        Ok(Self { rows: self.rows, cols: other.cols, data })
+    }
+
     /// Matrix multiply at compute tier: each entry one rounding of its exact
     /// sum of products (0.6.3 rounded every product first). Panics if an
     /// entry leaves the compute tier.
@@ -173,6 +224,36 @@ where
             }
         }
         Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(Fixed::<S, F>::sqrt_at_compute_tier(sum_sq)))
+    }
+
+    /// [`frobenius_norm_compute`](Self::frobenius_norm_compute) returning
+    /// `Err(TierOverflow)` where the sum of squares leaves the compute tier
+    /// or the norm leaves storage.
+    pub fn try_frobenius_norm_compute(&self) -> Result<Fixed<S, F>, OverflowDetected> {
+        let mut sum_sq = compute_zero::<S, F>();
+        for v in &self.data {
+            sum_sq = Fixed::<S, F>::compute_checked_add(sum_sq, Fixed::<S, F>::compute_checked_multiply(*v, *v)?)?;
+        }
+        Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::sqrt_at_compute_tier(sum_sq))?))
+    }
+
+    /// [`norm_1_compute`](Self::norm_1_compute) returning
+    /// `Err(TierOverflow)` where a column sum leaves the compute tier or the
+    /// norm leaves storage.
+    pub fn try_norm_1_compute(&self) -> Result<Fixed<S, F>, OverflowDetected> {
+        let mut max_col_sum = compute_zero::<S, F>();
+        for c in 0..self.cols {
+            let mut col_sum = compute_zero::<S, F>();
+            for r in 0..self.rows {
+                let v = self.get(r, c);
+                let abs = if Fixed::<S, F>::compute_is_negative(&v) { Fixed::<S, F>::compute_checked_negate(v)? } else { v };
+                col_sum = Fixed::<S, F>::compute_checked_add(col_sum, abs)?;
+            }
+            if col_sum > max_col_sum {
+                max_col_sum = col_sum;
+            }
+        }
+        Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(max_col_sum)?))
     }
 
     /// 1-norm computed at tier N+1: max absolute column sum.
@@ -325,13 +406,14 @@ where
 
     /// `det A` at the compute tier: the product of U's diagonal, signed by
     /// the swap parity.
-    pub fn determinant(&self) -> Compute<Fixed<S, F>> {
+    /// `Err(TierOverflow)` where the product leaves the compute tier.
+    pub fn try_determinant(&self) -> Result<Compute<Fixed<S, F>>, OverflowDetected> {
         let n = self.u.rows();
         let mut acc = compute_one::<S, F>();
         for i in 0..n {
-            acc = Fixed::<S, F>::compute_multiply(acc, self.u.get(i, i));
+            acc = Fixed::<S, F>::compute_checked_multiply(acc, self.u.get(i, i))?;
         }
-        if self.num_swaps % 2 == 1 { Fixed::<S, F>::compute_negate(acc) } else { acc }
+        if self.num_swaps % 2 == 1 { Fixed::<S, F>::compute_checked_negate(acc) } else { Ok(acc) }
     }
 
     /// Solve Ax = b at compute tier. Returns compute-tier solution vector.

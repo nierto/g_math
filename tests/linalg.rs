@@ -39,6 +39,8 @@ mod layout_and_rotation_validation;
 mod linalg_validation;
 #[path = "one_rounding_validation.rs"]
 mod one_rounding_validation;
+#[path = "panic_contract_validation.rs"]
+mod panic_contract_validation;
 #[path = "pd_verdict_validation.rs"]
 mod pd_verdict_validation;
 #[path = "schur_narrow_integer_validation.rs"]

@@ -50,6 +50,31 @@ times, and the smaller term dropped from a sum of bounds.
 What it does not cover: the rounding decision `round_to_raw` itself, and
 the compute-tier margins, which the next gate tests.
 
+## The panic contract
+
+CONTRACT.md section 8: a function that returns `Result` or `Option` does not
+panic for any value of its arguments (shape preconditions aside).
+
+```
+cd verify
+cargo build --release --bin panic_sweep
+target/release/panic_sweep 20261208 2000 > sweep.out      # seed, cases per scalar function and format
+python3 check_panic_sweep.py sweep.out
+```
+
+`panic_sweep` calls every fallible public function under `catch_unwind` with
+seeded arguments of valid shape and arbitrary value, at eight binary formats
+and four decimal scales, and prints one `swept` line per function and one
+`PANIC` block per function and panic site (with the inputs; set
+`PANIC_SWEEP_TRACE=1` for the library frames). `check_panic_sweep.py` reads
+the list of fallible public functions from the source and fails when one
+panicked and is not listed as `may-panic` in `panic_sweep.exempt`, or is
+neither swept nor listed there as `not-swept`. A `may-panic` line is a known
+breach waiting for its fix; the checker names the ones that stayed quiet in a
+run.
+
+2,000 cases: about 1.7 million calls, 40 seconds.
+
 ## Results and compute-tier margins of `Fixed<S, F>`
 
 A transcendental of `Fixed<S, F>` computes one tier above storage (`2F`

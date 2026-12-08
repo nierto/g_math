@@ -167,7 +167,7 @@ where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
     let lu = lu_decompose(a)?;
-    Ok(lu.determinant())
+    lu.try_determinant()
 }
 
 /// Matrix inverse via LU decomposition.
@@ -327,7 +327,8 @@ where
     if sigma_min.is_zero() {
         return Err(OverflowDetected::DivisionByZero);
     }
-    Ok(sigma_max / sigma_min)
+    // a ratio beyond the format is an overflow, not a panic
+    sigma_max.try_div(sigma_min)
 }
 
 /// Nullspace basis: columns of V corresponding to near-zero singular values.
