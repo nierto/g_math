@@ -3,6 +3,16 @@
 //! Controls which domain computes and which domain formats the result.
 //! Default is `Auto:Auto`: existing parse_literal() routing is untouched.
 //!
+//! A mode is given explicitly to the `_in` functions (`evaluate_in`,
+//! `gmath_parse_in`, `evaluate_sincos_in`, `evaluate_sinhcosh_in`) or to
+//! `StackEvaluator::with_mode`; those never read ambient state.
+//!
+//! The ambient mode (`set_mode`, `reset_mode`; read by `evaluate`,
+//! `gmath_parse` and the other functions without `_in`) is deprecated and
+//! goes in 0.8.0. It is one value per thread under `std` and ONE VALUE FOR
+//! THE WHOLE PROCESS under `no_std`, where a write on one thread changes
+//! what every other thread computes next.
+//!
 //! **Examples**:
 //! - `"auto:auto"`: default behavior, no override
 //! - `"binary:ternary"`: parse all inputs as Binary, convert result to Ternary
@@ -131,7 +141,9 @@ fn decode_mode(bits: u8) -> GmathMode {
     GmathMode { compute, output }
 }
 
-/// Set the compute:output mode for the current thread (or process under `no_std`).
+/// Set the ambient compute:output mode for the current thread (for the
+/// whole process under `no_std`).
+#[deprecated(since = "0.7.9", note = "ambient state: pass the mode to `evaluate_in` / `gmath_parse_in` (or `StackEvaluator::with_mode`) instead; removed in 0.8.0")]
 pub fn set_mode(mode: GmathMode) {
     #[cfg(feature = "std")]
     GMATH_MODE.with(|m| m.set(mode));
@@ -139,7 +151,8 @@ pub fn set_mode(mode: GmathMode) {
     GMATH_MODE_BITS.store(encode_mode(mode), core::sync::atomic::Ordering::Relaxed);
 }
 
-/// Get the current compute:output mode for the current thread (or process under `no_std`).
+/// The ambient compute:output mode of the current thread (of the process
+/// under `no_std`): Auto:Auto unless the deprecated `set_mode` changed it.
 pub fn get_mode() -> GmathMode {
     #[cfg(feature = "std")]
     {
@@ -151,7 +164,9 @@ pub fn get_mode() -> GmathMode {
     }
 }
 
-/// Reset to default Auto:Auto mode
+/// Reset the ambient mode to the default Auto:Auto.
+#[deprecated(since = "0.7.9", note = "ambient state: pass the mode to `evaluate_in` / `gmath_parse_in` (or `StackEvaluator::with_mode`) instead; removed in 0.8.0")]
+#[allow(deprecated)]
 pub fn reset_mode() {
     set_mode(GmathMode::default());
 }
@@ -199,6 +214,11 @@ mod tests {
         assert!(GmathMode::from_str("auto:unknown").is_err());
     }
 
+    // std only: the ambient mode is per thread there. Under no_std it is one
+    // value for the process, and writing it here would change what tests
+    // on other threads compute.
+    #[cfg(feature = "std")]
+    #[allow(deprecated)]
     #[test]
     fn test_thread_local_set_get_reset() {
         reset_mode();

@@ -11,10 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The published crate can build its own lib tests again.** `exclude = ["tests/", ...]` was unanchored, so it also dropped `src/**/tests/` from the package and the 0.7.8 crate failed with E0583 on `cargo test --lib`. The patterns are now anchored at the crate root (`/tests/`, ...). `/.cargo/` and `/geodeploy.yaml` are no longer packaged.
 
+- **`Fixed::try_from_str` no longer writes the ambient routing mode.** For a non-decimal literal (hex, binary, ternary, a fraction, a named constant) it set the mode to binary:binary, evaluated, and restored it. Under `no_std` the ambient mode is one value for the whole process, so other threads computed in binary mode meanwhile (6 lib tests failed whenever the `no_std` suite ran in parallel; they passed on one thread). Under `std` a panic in between left the thread's mode changed. The literal is now evaluated with the mode as an argument; results are unchanged.
+
 ### Added
 
+- **Explicit-mode evaluation:** `evaluate_in(&expr, mode)`, `gmath_parse_in(s, mode)`, `evaluate_sincos_in`, `evaluate_sinhcosh_in` and `StackEvaluator::with_mode(mode)` / `StackEvaluator::mode()`. They read no ambient state: the result depends on the expression and the mode only. Under one mode they return exactly what the ambient functions return (tested for all 25 mode pairs at every format).
 - **`rust-version = "1.84"`**, measured: 1.75 to 1.83 fail to compile the library (1.83 on integer `isqrt`), 1.84 builds it with default features, without features and with every optional feature.
 - **CI jobs:** `package` (tests the crate as packaged), `msrv`, `aarch64` (full suite on an arm64 runner) and `wasm32` (the `no_std` library builds for `wasm32-unknown-unknown`).
+
+### Deprecated
+
+- **The ambient routing mode:** `set_gmath_mode`, `reset_gmath_mode` (`g_math::canonical`) and `set_mode`, `reset_mode` (`fasc::mode`). Removed in 0.8.0. `evaluate`, `gmath_parse` and the other functions without `_in` still follow the ambient mode until then, so existing programs compute what they computed.
 
 ## [0.7.8] - 2026-12-07
 

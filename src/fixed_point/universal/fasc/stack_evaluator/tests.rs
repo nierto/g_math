@@ -970,22 +970,148 @@ macro_rules! suite {
 
             #[test]
             fn test_gmath_parse_mode_routing() {
-                use crate::fixed_point::universal::fasc::mode::{set_mode, reset_mode, GmathMode, ComputeMode, OutputMode};
+                use crate::fixed_point::universal::fasc::mode::{GmathMode, ComputeMode, OutputMode};
 
-                // Parse under symbolic mode
-                set_mode(GmathMode { compute: ComputeMode::Symbolic, output: OutputMode::Auto });
+                // Parse under symbolic mode, given explicitly
+                let symbolic = GmathMode { compute: ComputeMode::Symbolic, output: OutputMode::Auto };
                 let s = String::from("1.5");
-                let expr = gmath_parse::<FixedPoint>(&s).unwrap();
-                let result = evaluate::<FixedPoint>(&expr).unwrap();
+                let expr = gmath_parse_in::<FixedPoint>(&s, symbolic).unwrap();
+                let result = evaluate_in::<FixedPoint>(&expr, symbolic).unwrap();
                 assert!(matches!(result, StackValue::Symbolic(_)),
                     "Symbolic mode should produce Symbolic result, got {:?}", result);
-                reset_mode();
 
                 // Parse under default auto mode
-                let expr2 = gmath_parse::<FixedPoint>(&s).unwrap();
-                let result2 = evaluate::<FixedPoint>(&expr2).unwrap();
+                let auto = GmathMode::default();
+                let expr2 = gmath_parse_in::<FixedPoint>(&s, auto).unwrap();
+                let result2 = evaluate_in::<FixedPoint>(&expr2, auto).unwrap();
                 assert!(matches!(result2, StackValue::Decimal(_, _, _)),
                     "Auto mode should route '1.5' to Decimal, got {:?}", result2);
+            }
+
+            // ========================================================================
+            // EXPLICIT MODE (`_in`) — no ambient state read or written
+            // ========================================================================
+
+            fn all_modes() -> Vec<crate::fixed_point::universal::fasc::mode::GmathMode> {
+                use crate::fixed_point::universal::fasc::mode::{GmathMode, ComputeMode as C, OutputMode as O};
+                let mut modes = Vec::new();
+                for compute in [C::Auto, C::Binary, C::Decimal, C::Symbolic, C::Ternary] {
+                    for output in [O::Auto, O::Binary, O::Decimal, O::Symbolic, O::Ternary] {
+                        modes.push(GmathMode { compute, output });
+                    }
+                }
+                modes
+            }
+
+            const MODE_LITERALS: [&str; 6] = ["1.5", "0.1", "1/3", "7", "-2.25", "0x10"];
+
+            /// The explicit functions return what the ambient ones return
+            /// under the same mode: every mode pair, literals and trees.
+            /// std only: the ambient mode is per thread there, so setting it
+            /// cannot disturb the tests on other threads.
+            #[cfg(feature = "std")]
+            #[allow(deprecated)]
+            #[test]
+            fn test_explicit_mode_equals_ambient_mode() {
+                use crate::fixed_point::universal::fasc::mode::{set_mode, reset_mode};
+                let show = |r: Result<StackValue<FixedPoint>, OverflowDetected>| format!("{:?}", r);
+                for mode in all_modes() {
+                    for lit in MODE_LITERALS {
+                        set_mode(mode);
+                        let ambient_parsed = gmath_parse::<FixedPoint>(lit).and_then(|e| evaluate(&e));
+                        let ambient_tree = evaluate::<FixedPoint>(&(gmath(lit) + gmath("0.25")));
+                        let ambient_exp = evaluate::<FixedPoint>(&gmath("0.5").exp());
+                        let ambient_sincos = evaluate_sincos::<FixedPoint>(&gmath("0.5")).map(|(s, c)| format!("{:?} {:?}", s, c));
+                        let ambient_sinhcosh = evaluate_sinhcosh::<FixedPoint>(&gmath("0.5")).map(|(s, c)| format!("{:?} {:?}", s, c));
+                        reset_mode();
+
+                        let parsed = gmath_parse_in::<FixedPoint>(lit, mode).and_then(|e| evaluate_in(&e, mode));
+                        let tree = evaluate_in::<FixedPoint>(&(gmath(lit) + gmath("0.25")), mode);
+                        let exp = evaluate_in::<FixedPoint>(&gmath("0.5").exp(), mode);
+                        let sincos = evaluate_sincos_in::<FixedPoint>(&gmath("0.5"), mode).map(|(s, c)| format!("{:?} {:?}", s, c));
+                        let sinhcosh = evaluate_sinhcosh_in::<FixedPoint>(&gmath("0.5"), mode).map(|(s, c)| format!("{:?} {:?}", s, c));
+
+                        assert_eq!(show(parsed), show(ambient_parsed), "parse {lit} under {mode:?}");
+                        assert_eq!(show(tree), show(ambient_tree), "tree {lit} under {mode:?}");
+                        assert_eq!(show(exp), show(ambient_exp), "exp under {mode:?}");
+                        assert_eq!(format!("{:?}", sincos), format!("{:?}", ambient_sincos), "sincos under {mode:?}");
+                        assert_eq!(format!("{:?}", sinhcosh), format!("{:?}", ambient_sinhcosh), "sinhcosh under {mode:?}");
+                    }
+                }
+            }
+
+            /// An explicit mode wins over the ambient one, and leaves both
+            /// the ambient mode and the evaluator's own mode as they were.
+            #[cfg(feature = "std")]
+            #[allow(deprecated)]
+            #[test]
+            fn test_explicit_mode_ignores_and_keeps_ambient_mode() {
+                use crate::fixed_point::universal::fasc::mode::{set_mode, reset_mode, get_mode, GmathMode, ComputeMode, OutputMode};
+                let symbolic = GmathMode { compute: ComputeMode::Symbolic, output: OutputMode::Auto };
+                set_mode(symbolic);
+                let explicit = evaluate_in::<FixedPoint>(&gmath("1.5"), GmathMode::default()).unwrap();
+                assert!(matches!(explicit, StackValue::Decimal(_, _, _)), "explicit auto under ambient symbolic, got {:?}", explicit);
+                assert_eq!(get_mode(), symbolic, "the ambient mode is untouched");
+                let ambient = evaluate::<FixedPoint>(&gmath("1.5")).unwrap();
+                assert!(matches!(ambient, StackValue::Symbolic(_)), "the evaluator follows the ambient mode again, got {:?}", ambient);
+                reset_mode();
+            }
+
+            /// A panic inside an explicit-mode call does not leave the mode
+            /// in force for the evaluator's next use.
+            #[test]
+            fn test_explicit_mode_is_restored_after_a_panic() {
+                use crate::fixed_point::universal::fasc::mode::{GmathMode, ComputeMode, OutputMode};
+                let symbolic = GmathMode { compute: ComputeMode::Symbolic, output: OutputMode::Symbolic };
+                let unwound = std::panic::catch_unwind(|| {
+                    with_evaluator_in::<FixedPoint, ()>(symbolic, |_| panic!("inside an explicit-mode call"));
+                });
+                assert!(unwound.is_err());
+                let seen = with_evaluator(|evaluator: &mut StackEvaluator<FixedPoint>| evaluator.mode());
+                assert_eq!(seen, GmathMode::default(), "the evaluator is back on the ambient default");
+            }
+
+            /// `StackEvaluator::with_mode` routes by its own mode.
+            #[test]
+            fn test_evaluator_with_mode() {
+                use crate::fixed_point::universal::fasc::mode::{GmathMode, ComputeMode, OutputMode};
+                let symbolic = GmathMode { compute: ComputeMode::Symbolic, output: OutputMode::Auto };
+                let mut evaluator = StackEvaluator::<FixedPoint>::with_mode(symbolic);
+                assert_eq!(evaluator.mode(), symbolic);
+                let value = evaluator.evaluate(&gmath("1.5")).unwrap();
+                assert!(matches!(value, StackValue::Symbolic(_)), "got {:?}", value);
+            }
+
+            /// `try_from_str` on a non-decimal literal runs the evaluator in
+            /// binary mode without writing the ambient mode: threads routing
+            /// "1.5" by the default mode keep getting a decimal while other
+            /// threads parse such literals. Up to 0.7.8 this failed under
+            /// no_std, where the ambient mode is one value for the process.
+            #[test]
+            fn test_try_from_str_does_not_change_what_other_threads_compute() {
+                use std::sync::atomic::{AtomicBool, Ordering};
+                use std::sync::Arc;
+                let stop = Arc::new(AtomicBool::new(false));
+                let writers: Vec<_> = (0..2).map(|_| {
+                    let stop = stop.clone();
+                    std::thread::spawn(move || {
+                        while !stop.load(Ordering::Relaxed) {
+                            FixedPoint::try_from_str("1/3").unwrap();
+                        }
+                    })
+                }).collect();
+                let readers: Vec<_> = (0..2).map(|_| {
+                    std::thread::spawn(move || {
+                        for _ in 0..2000 {
+                            let value = evaluate::<FixedPoint>(&gmath("1.5")).unwrap();
+                            assert!(matches!(value, StackValue::Decimal(_, _, _)), "default routing of 1.5, got {:?}", value);
+                        }
+                    })
+                }).collect();
+                let results: Vec<_> = readers.into_iter().map(|r| r.join()).collect();
+                stop.store(true, Ordering::Relaxed);
+                for w in writers { w.join().unwrap(); }
+                for r in results { r.unwrap(); }
             }
 
             // ========================================================================

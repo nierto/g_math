@@ -20,7 +20,7 @@ from 0.7.0.
   (checked and unchecked variants) across six tier formats; `pack_trits` /
   `unpack_trits` store 5 trits per byte. Ternary is also reachable through the
   [canonical layer](README_ROUTING.md) via `0t` literals or
-  `set_gmath_mode("...:ternary")`; transcendentals on ternary values route through
+  a `...:ternary` mode passed to `evaluate_in`; transcendentals on ternary values route through
   the binary engines.
 
 ## Public API

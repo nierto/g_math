@@ -13,6 +13,10 @@
 //!   cargo test --test transcendentals validation_benchmark:: -- --nocapture --test-threads=1
 
 
+// These tests still drive the ambient routing mode (set_gmath_mode), which is
+// deprecated since 0.7.9 and supported until 0.8.0.
+#![allow(deprecated)]
+
 // The q16_16 word's reference modules and dispatchers.
 macro_rules! word_items_q16_16 {
     () => {

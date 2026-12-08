@@ -16,8 +16,10 @@ Agents: prime from **[CONTRACT.scn.md](CONTRACT.scn.md)**.
 The supported, build-with surface is:
 
 - **Canonical**: `g_math::canonical` (`gmath`, `gmath_parse`, `evaluate`,
-  `evaluate_sincos`, `evaluate_sinhcosh`, `evaluate_matrix`, `set_gmath_mode`,
-  `reset_gmath_mode`, and the `LazyExpr` / `LazyMatrixExpr` / `DomainMatrix` types).
+  `evaluate_sincos`, `evaluate_sinhcosh`, `evaluate_matrix`, their explicit-mode
+  forms `evaluate_in`, `gmath_parse_in`, `evaluate_sincos_in`,
+  `evaluate_sinhcosh_in`, the deprecated ambient setters `set_gmath_mode` /
+  `reset_gmath_mode` (removed in 0.8.0), and the `LazyExpr` / `LazyMatrixExpr` / `DomainMatrix` types).
 - **Formats**: `g_math::fixed_point::{Fixed, FixedNum, Q16_16, Q32_32, Q64_64,
   Q128_128, Q256_256, Compute, Storage, WideInt, CircleStorage, Scalar,
   I256, I512, I1024, I2048}`: `Fixed<S, F>` for `S = i32` with `2 <= F <= 30`,

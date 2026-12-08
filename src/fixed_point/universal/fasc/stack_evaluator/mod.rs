@@ -21,6 +21,7 @@ mod tests;
 
 #[allow(unused_imports)]
 use super::lazy_expr::{LazyExpr, ConstantId, StackRef};
+use super::mode::{get_mode, GmathMode, OutputMode};
 use crate::fixed_point::universal::ugod::DomainType;
 use crate::fixed_point::domains::symbolic::rational::rational_number::{RationalNumber, OverflowDetected};
 use crate::fixed_point::universal::tier_types::CompactShadow;
@@ -377,6 +378,12 @@ pub struct StackEvaluator<T: FascFormat> {
     /// Current stack pointer
     stack_ptr: usize,
 
+    /// The compute:output mode this evaluator routes by. `None` follows the
+    /// ambient mode (`get_mode`, set by the deprecated `set_mode`); `Some`
+    /// is a mode given explicitly ([`StackEvaluator::with_mode`], the `_in`
+    /// functions) and never reads ambient state.
+    mode: Option<GmathMode>,
+
     /// The format evaluated: its tier limits, digit budgets and words.
     _format: PhantomData<T>,
 }
@@ -394,7 +401,26 @@ impl<T: FascFormat> StackEvaluator<T> {
             offset: 0,
             value_stack: [const { None }; 256],
             stack_ptr: 0,
+            mode: None,
             _format: PhantomData,
+        }
+    }
+
+    /// A new evaluator for the format `T` that routes by `mode` and never
+    /// reads the ambient mode.
+    pub fn with_mode(mode: GmathMode) -> Self {
+        let mut evaluator = Self::new();
+        evaluator.mode = Some(mode);
+        evaluator
+    }
+
+    /// The mode this evaluator routes by: the one it was given, or the
+    /// ambient mode when it was given none.
+    #[inline]
+    pub fn mode(&self) -> GmathMode {
+        match self.mode {
+            Some(mode) => mode,
+            None => get_mode(),
         }
     }
 
@@ -628,11 +654,40 @@ pub fn with_evaluator<T: FascFormat, R>(f: impl FnOnce(&mut StackEvaluator<T>) -
 /// computed by this thread's evaluator for `T`, the result materialized
 /// to its storage tier, then converted per the output mode.
 pub fn evaluate<T: FascFormat>(expr: &LazyExpr<T>) -> Result<StackValue<T>, OverflowDetected> {
-    with_evaluator(|evaluator| {
-        evaluator.reset();
-        let materialized = evaluator.evaluate(expr).and_then(|r| evaluator.materialize_compute(r));
-        let materialized = settle_tree(evaluator, expr, materialized)?;
-        evaluator.apply_output_mode(materialized)
+    with_evaluator(|evaluator| evaluate_on(evaluator, expr))
+}
+
+/// [`evaluate`] under an explicit compute:output `mode`. The ambient mode
+/// is neither read nor changed, so the result depends on `expr` and `mode`
+/// only.
+pub fn evaluate_in<T: FascFormat>(expr: &LazyExpr<T>, mode: GmathMode) -> Result<StackValue<T>, OverflowDetected> {
+    with_evaluator_in(mode, |evaluator| evaluate_on(evaluator, expr))
+}
+
+fn evaluate_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<StackValue<T>, OverflowDetected> {
+    evaluator.reset();
+    let materialized = evaluator.evaluate(expr).and_then(|r| evaluator.materialize_compute(r));
+    let materialized = settle_tree(evaluator, expr, materialized)?;
+    evaluator.apply_output_mode(materialized)
+}
+
+/// Run `f` on this thread's evaluator for `T` with `mode` in force for the
+/// call. The evaluator's previous mode is put back when `f` returns or
+/// unwinds, so a panic inside `f` cannot leave the mode changed.
+pub(crate) fn with_evaluator_in<T: FascFormat, R>(mode: GmathMode, f: impl FnOnce(&mut StackEvaluator<T>) -> R) -> R {
+    struct Restore<'a, T: FascFormat> {
+        evaluator: &'a mut StackEvaluator<T>,
+        previous: Option<GmathMode>,
+    }
+    impl<T: FascFormat> Drop for Restore<'_, T> {
+        fn drop(&mut self) {
+            self.evaluator.mode = self.previous;
+        }
+    }
+    with_evaluator(|evaluator: &mut StackEvaluator<T>| {
+        let previous = evaluator.mode.replace(mode);
+        let pinned = Restore { evaluator, previous };
+        f(&mut *pinned.evaluator)
     })
 }
 
@@ -648,11 +703,10 @@ fn settle_tree<T: FascFormat>(
     materialized: Result<StackValue<T>, OverflowDetected>,
 ) -> Result<StackValue<T>, OverflowDetected> {
     use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
-    use crate::fixed_point::universal::fasc::mode::{get_mode, OutputMode};
     if matches!(expr, LazyExpr::Literal(_) | LazyExpr::Value(_) | LazyExpr::Constant(_) | LazyExpr::Variable(_)) {
         return materialized;
     }
-    let want_binary = matches!(get_mode().output, OutputMode::Binary);
+    let want_binary = matches!(evaluator.mode().output, OutputMode::Binary);
     // a decimal result: its reading at the storage places must be the exact
     // value rounded once; the compute value stays when it already reads so
     if let Ok(StackValue::<T>::DecimalCompute(tier, val, _)) = &materialized {
@@ -749,37 +803,60 @@ fn settle_single_function<T: FascFormat>(
 
 /// `sin` and `cos` of `expr` from one range reduction, in the format `T`.
 pub fn evaluate_sincos<T: FascFormat>(expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
-    with_evaluator(|evaluator| {
-        evaluator.reset();
-        let inner_val = evaluator.evaluate(expr)?;
-        let (sin_compute, cos_compute) = evaluator.evaluate_sincos(inner_val)?;
-        let sin_mat = evaluator.materialize_compute(sin_compute)?;
-        let cos_mat = evaluator.materialize_compute(cos_compute)?;
-        let sin_out = evaluator.apply_output_mode(sin_mat)?;
-        let cos_out = evaluator.apply_output_mode(cos_mat)?;
-        Ok((sin_out, cos_out))
-    })
+    with_evaluator(|evaluator| sincos_on(evaluator, expr))
+}
+
+/// [`evaluate_sincos`] under an explicit compute:output `mode`; the ambient
+/// mode is neither read nor changed.
+pub fn evaluate_sincos_in<T: FascFormat>(expr: &LazyExpr<T>, mode: GmathMode) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
+    with_evaluator_in(mode, |evaluator| sincos_on(evaluator, expr))
+}
+
+fn sincos_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
+    evaluator.reset();
+    let inner_val = evaluator.evaluate(expr)?;
+    let (sin_compute, cos_compute) = evaluator.evaluate_sincos(inner_val)?;
+    let sin_mat = evaluator.materialize_compute(sin_compute)?;
+    let cos_mat = evaluator.materialize_compute(cos_compute)?;
+    let sin_out = evaluator.apply_output_mode(sin_mat)?;
+    let cos_out = evaluator.apply_output_mode(cos_mat)?;
+    Ok((sin_out, cos_out))
 }
 
 
 /// `sinh` and `cosh` of `expr` from one exponential, in the format `T`.
 pub fn evaluate_sinhcosh<T: FascFormat>(expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
-    with_evaluator(|evaluator| {
-        evaluator.reset();
-        let inner_val = evaluator.evaluate(expr)?;
-        let (sinh_compute, cosh_compute) = evaluator.evaluate_sinhcosh(inner_val)?;
-        let sinh_mat = evaluator.materialize_compute(sinh_compute)?;
-        let cosh_mat = evaluator.materialize_compute(cosh_compute)?;
-        let sinh_out = evaluator.apply_output_mode(sinh_mat)?;
-        let cosh_out = evaluator.apply_output_mode(cosh_mat)?;
-        Ok((sinh_out, cosh_out))
-    })
+    with_evaluator(|evaluator| sinhcosh_on(evaluator, expr))
+}
+
+/// [`evaluate_sinhcosh`] under an explicit compute:output `mode`; the
+/// ambient mode is neither read nor changed.
+pub fn evaluate_sinhcosh_in<T: FascFormat>(expr: &LazyExpr<T>, mode: GmathMode) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
+    with_evaluator_in(mode, |evaluator| sinhcosh_on(evaluator, expr))
+}
+
+fn sinhcosh_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
+    evaluator.reset();
+    let inner_val = evaluator.evaluate(expr)?;
+    let (sinh_compute, cosh_compute) = evaluator.evaluate_sinhcosh(inner_val)?;
+    let sinh_mat = evaluator.materialize_compute(sinh_compute)?;
+    let cosh_mat = evaluator.materialize_compute(cosh_compute)?;
+    let sinh_out = evaluator.apply_output_mode(sinh_mat)?;
+    let cosh_out = evaluator.apply_output_mode(cosh_mat)?;
+    Ok((sinh_out, cosh_out))
 }
 
 
 /// Parse a runtime string into a pre-evaluated expression in the format `T`.
 pub fn gmath_parse<T: FascFormat>(s: &str) -> Result<LazyExpr<T>, OverflowDetected> {
     let value = with_evaluator(|evaluator: &mut StackEvaluator<T>| evaluator.parse_literal_with_mode(s))?;
+    Ok(LazyExpr::Value(Box::new(value)))
+}
+
+/// [`gmath_parse`] under an explicit compute:output `mode`; the ambient mode
+/// is neither read nor changed.
+pub fn gmath_parse_in<T: FascFormat>(s: &str, mode: GmathMode) -> Result<LazyExpr<T>, OverflowDetected> {
+    let value = with_evaluator_in(mode, |evaluator: &mut StackEvaluator<T>| evaluator.parse_literal_with_mode(s))?;
     Ok(LazyExpr::Value(Box::new(value)))
 }
 

@@ -10,8 +10,8 @@ Modules: g_math::canonical
 
 | Item | Kind | Summary |
 | --- | --- | --- |
-| `set_gmath_mode` | fn | Set compute:output mode. |
-| `reset_gmath_mode` | fn | Reset to default Auto:Auto mode |
+| `set_gmath_mode` | fn | Set the ambient compute:output mode. |
+| `reset_gmath_mode` | fn | Reset the ambient mode to the default Auto:Auto. |
 
 **Re-exports**, signatures on [docs.rs](https://docs.rs/g_math):
 
@@ -29,6 +29,10 @@ Modules: g_math::canonical
 | `evaluate_matrix` | `super::universal::fasc` |
 | `evaluate_sincos` | `super::universal::fasc` |
 | `evaluate_sinhcosh` | `super::universal::fasc` |
+| `evaluate_in` | `super::universal::fasc` |
+| `evaluate_sincos_in` | `super::universal::fasc` |
+| `evaluate_sinhcosh_in` | `super::universal::fasc` |
+| `gmath_parse_in` | `super::universal::fasc` |
 | `with_evaluator` | `super::universal::fasc` |
 | `FascFormat` | `super::universal::fasc` |
 | `GmathMode` | `super::universal::fasc` |

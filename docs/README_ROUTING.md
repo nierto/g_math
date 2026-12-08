@@ -86,9 +86,27 @@ reasoning lives in `docs/design/TERNARY_ROUTING_COLUMN.md`). If a routed
 value cannot fit ternary storage in a narrow format, dispatch silently
 falls back to the previous route.
 
-**Mode routing.** `set_gmath_mode("compute:output")` forces the compute and output
-domains independently (`auto`, `binary`, `decimal`, `symbolic`, `ternary`);
-`reset_gmath_mode()` restores automatic routing.
+**Mode routing.** A `GmathMode` forces the compute and output domains
+independently (`auto`, `binary`, `decimal`, `symbolic`, `ternary`). Pass it to
+the call: `evaluate_in(&expr, mode)`, `gmath_parse_in(s, mode)`,
+`evaluate_sincos_in`, `evaluate_sinhcosh_in`, or build your own evaluator with
+`StackEvaluator::with_mode(mode)`. These read no ambient state, so the result
+depends on the expression and the mode only.
+
+```rust
+use g_math::canonical::{gmath, evaluate_in, GmathMode, StackValue};
+use g_math::fixed_point::Q64_64;
+
+let symbolic = GmathMode::from_str("symbolic:auto").unwrap();
+let third = evaluate_in::<Q64_64>(&(gmath("1") / gmath("3")), symbolic).unwrap();
+assert!(matches!(third, StackValue::Symbolic(_)));
+```
+
+`set_gmath_mode("compute:output")` and `reset_gmath_mode()` set an ambient mode
+that `evaluate`, `gmath_parse` and the other functions without `_in` follow.
+They are deprecated since 0.7.9 and go in 0.8.0: the ambient mode is one value
+per thread under `std` and one value for the whole process under `no_std`,
+where a write on one thread changes what every other thread computes next.
 
 ## Public API
 

@@ -5,6 +5,10 @@
 //! mpmath-validated where applicable. Every format the suite instantiates.
 
 
+// These tests still drive the ambient routing mode (set_gmath_mode), which is
+// deprecated since 0.7.9 and supported until 0.8.0.
+#![allow(deprecated)]
+
 macro_rules! suite {
     ($m:ident, $S:ty, $F:literal) => {
         mod $m {

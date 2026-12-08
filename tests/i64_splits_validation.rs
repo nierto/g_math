@@ -4,6 +4,10 @@
 //! arithmetic, fused ops, intervals, predicates, canonical FASC chains,
 //! serialization, and cross-format conversions.
 
+// These tests still drive the ambient routing mode (set_gmath_mode), which is
+// deprecated since 0.7.9 and supported until 0.8.0.
+#![allow(deprecated)]
+
 #[path = "data/i64_splits_refs.rs"]
 mod refs;
 

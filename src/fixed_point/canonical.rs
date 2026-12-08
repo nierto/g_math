@@ -82,6 +82,10 @@ pub use super::universal::fasc::{
     evaluate_matrix,
     evaluate_sincos,
     evaluate_sinhcosh,
+    evaluate_in,
+    evaluate_sincos_in,
+    evaluate_sinhcosh_in,
+    gmath_parse_in,
     with_evaluator,
     FascFormat,
     GmathMode,
@@ -92,14 +96,18 @@ pub use super::universal::fasc::{
 // Re-export shadow types for public API
 pub use super::universal::tier_types::{CompactShadow, ShadowConstantId};
 
-/// Set compute:output mode. Examples: "binary:ternary", "auto:auto", "decimal:binary"
+/// Set the ambient compute:output mode. Examples: "binary:ternary", "auto:auto", "decimal:binary"
+#[deprecated(since = "0.7.9", note = "ambient state: parse the mode with `GmathMode::from_str` and pass it to `evaluate_in` / `gmath_parse_in` instead; removed in 0.8.0")]
+#[allow(deprecated)]
 pub fn set_gmath_mode(mode_str: &str) -> Result<(), &'static str> {
     let mode = GmathMode::from_str(mode_str)?;
     super::universal::fasc::mode::set_mode(mode);
     Ok(())
 }
 
-/// Reset to default Auto:Auto mode
+/// Reset the ambient mode to the default Auto:Auto.
+#[deprecated(since = "0.7.9", note = "ambient state: pass the mode to `evaluate_in` / `gmath_parse_in` instead; removed in 0.8.0")]
+#[allow(deprecated)]
 pub fn reset_gmath_mode() {
     super::universal::fasc::mode::reset_mode();
 }

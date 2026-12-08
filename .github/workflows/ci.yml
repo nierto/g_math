@@ -120,6 +120,7 @@ jobs:
           tar -xzf target/package/g_math-*.crate -C /tmp/pkg
           cd /tmp/pkg/g_math-*
           cargo test --release --lib --features serde
+          cargo test --release --lib --no-default-features
 
   msrv:
     runs-on: ubuntu-latest

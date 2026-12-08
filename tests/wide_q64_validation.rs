@@ -8,6 +8,10 @@
 //! integers; no float arithmetic is performed.
 
 
+// These tests still drive the ambient routing mode (set_gmath_mode), which is
+// deprecated since 0.7.9 and supported until 0.8.0.
+#![allow(deprecated)]
+
 macro_rules! shared_items {
     ($S:ty, $F:literal) => {
             type FixedPoint = Fixed<$S, $F>;

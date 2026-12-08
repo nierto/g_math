@@ -8,7 +8,7 @@ use core::fmt;
 use core::ops::{Add, Sub, Mul, Div, Neg, AddAssign, SubAssign, MulAssign, DivAssign};
 
 use crate::fixed_point::canonical::{
-    LazyExpr, StackValue, evaluate, gmath_parse, CompactShadow, FascFormat,
+    LazyExpr, StackValue, evaluate, evaluate_in, gmath_parse_in, CompactShadow, FascFormat,
 };
 use crate::fixed_point::fixed_num::{Compute, FixedNum};
 pub use crate::fixed_point::fixed_num::Fixed;
@@ -923,13 +923,15 @@ where
     fn try_from_str_canonical(s: &str) -> Result<Self, OverflowDetected> {
         use crate::fixed_point::universal::fasc::mode;
 
-        let old_mode = mode::get_mode();
-        mode::set_mode(mode::GmathMode {
+        // The mode is an argument: up to 0.7.8 this wrote the ambient mode
+        // and restored it afterwards, which under no_std changed what other
+        // threads computed meanwhile and, on a panic in between, left the
+        // thread's mode at binary:binary.
+        let binary = mode::GmathMode {
             compute: mode::ComputeMode::Binary,
             output: mode::OutputMode::Binary,
-        });
-        let result = gmath_parse::<Self>(s).and_then(|expr| evaluate(&expr));
-        mode::set_mode(old_mode);
+        };
+        let result = gmath_parse_in::<Self>(s, binary).and_then(|expr| evaluate_in(&expr, binary));
 
         Self::try_from_stack_value(result?)
     }

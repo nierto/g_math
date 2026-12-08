@@ -709,8 +709,8 @@ impl<T: FascFormat> StackEvaluator<T> {
 
     /// Parse literal with mode override (Auto delegates to parse_literal unchanged)
     pub(crate) fn parse_literal_with_mode(&mut self, s: &str) -> Result<StackValue<T>, OverflowDetected> {
-        use crate::fixed_point::universal::fasc::mode::{ComputeMode, get_mode};
-        let mode = get_mode();
+        use crate::fixed_point::universal::fasc::mode::ComputeMode;
+        let mode = self.mode();
         match mode.compute {
             ComputeMode::Auto => self.parse_literal(s),
             ComputeMode::Binary => self.parse_as_binary(s),
@@ -951,8 +951,8 @@ impl<T: FascFormat> StackEvaluator<T> {
 
     /// Apply output mode conversion after evaluation
     pub(crate) fn apply_output_mode(&self, value: StackValue<T>) -> Result<StackValue<T>, OverflowDetected> {
-        use crate::fixed_point::universal::fasc::mode::{OutputMode, get_mode};
-        let mode = get_mode();
+        use crate::fixed_point::universal::fasc::mode::OutputMode;
+        let mode = self.mode();
         match mode.output {
             OutputMode::Auto => Ok(value),
             OutputMode::Binary => self.convert_to_binary(value),

@@ -32,7 +32,9 @@ integer arithmetic, results are bit-identical on every architecture - which make
 the crate suitable for blockchain consensus, financial auditing, and reproducible
 scientific computation.
 
-It is a library, not a service: pure computation, no I/O, no ambient state. Values
+It is a library, not a service: pure computation, no I/O. The one piece of ambient
+state, the routing mode behind the deprecated `set_gmath_mode`, is not read by
+the explicit-mode functions (`evaluate_in`, `gmath_parse_in`) and goes in 0.8.0. Values
 route across four numeric domains (binary, decimal, balanced ternary, symbolic
 rational), and 17 correctly rounded transcendental functions plus linear algebra,
 geometry and certified arithmetic are built on top. Every format, from
