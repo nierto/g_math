@@ -5,6 +5,17 @@ All notable changes to gMath will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **The published crate can build its own lib tests again.** `exclude = ["tests/", ...]` was unanchored, so it also dropped `src/**/tests/` from the package and the 0.7.8 crate failed with E0583 on `cargo test --lib`. The patterns are now anchored at the crate root (`/tests/`, ...). `/.cargo/` and `/geodeploy.yaml` are no longer packaged.
+
+### Added
+
+- **`rust-version = "1.84"`**, measured: 1.75 to 1.83 fail to compile the library (1.83 on integer `isqrt`), 1.84 builds it with default features, without features and with every optional feature.
+- **CI jobs:** `package` (tests the crate as packaged), `msrv`, `aarch64` (full suite on an arm64 runner) and `wasm32` (the `no_std` library builds for `wasm32-unknown-unknown`).
+
 ## [0.7.8] - 2026-12-07
 
 ### Fixed

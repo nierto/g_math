@@ -142,6 +142,9 @@ prime from **[`CONTRACT.scn.md`](CONTRACT.scn.md)**.
 cargo add g_math
 ```
 
+The minimum supported Rust version is 1.84 (`rust-version` in `Cargo.toml`,
+checked by the `msrv` CI job).
+
 ```rust
 use g_math::canonical::{gmath, evaluate};
 use g_math::fixed_point::{Fixed, Q64_64};

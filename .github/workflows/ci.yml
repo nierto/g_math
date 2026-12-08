@@ -14,6 +14,13 @@
 #   30, where most tests cannot be meaningful (one unit is 1/16 at F = 4).
 # docs: rustdoc with warnings as errors (broken intra-doc links, stray HTML);
 #   the README and guide examples run as doc tests in full-suite.
+# package: the crate as crates.io would serve it (cargo package), unpacked,
+#   built and lib-tested on its own, so a file the manifest excludes cannot
+#   break a published release unnoticed (0.7.8: E0583).
+# msrv: the library on the toolchain `rust-version` names, default features,
+#   no features, and every optional feature.
+# aarch64: the full suite on an arm64 runner.
+# wasm32: the no_std library builds for wasm32-unknown-unknown.
 name: ci
 
 on:
@@ -95,3 +102,69 @@ jobs:
         run: >
           cargo test --release --no-fail-fast --test transcendentals --test decimal_canonical --
           wide_q64_validation:: ugod_promotion_validation:: float_boundary_validation:: operator_overflow_validation::
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Package, unpack and test the packaged crate
+        run: |
+          cargo package --no-verify
+          mkdir /tmp/pkg
+          tar -xzf target/package/g_math-*.crate -C /tmp/pkg
+          cd /tmp/pkg/g_math-*
+          cargo test --release --lib --features serde
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Library on the declared minimum toolchain
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal --no-self-update
+          cargo "+$msrv" check --locked --lib
+          cargo "+$msrv" check --locked --lib --no-default-features
+          cargo "+$msrv" check --locked --lib --features serde,infinite-precision
+
+  aarch64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Full suite, every format, arm64
+        run: cargo test --release --features serde --no-fail-fast
+
+  wasm32:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: no_std library for wasm32
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked --lib --no-default-features --target wasm32-unknown-unknown
+          cargo check --locked --lib --no-default-features --features serde --target wasm32-unknown-unknown

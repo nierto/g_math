@@ -2,6 +2,9 @@
 name = "g_math"
 version = "0.7.8"
 edition = "2021"
+# Lowest toolchain the library builds on, checked by the `msrv` CI job
+# (integer `isqrt` is stable from 1.84; 1.83 fails on it).
+rust-version = "1.84"
 # integration tests are four group binaries (tests/<group>.rs), not one per file
 autotests = false
 description = "Deterministic fixed-point arithmetic, every format a type: correctly rounded transcendentals, decimal and symbolic domains, linear algebra, Lie groups, manifolds, ODE solvers, certified intervals. Pure Rust, zero-float"
@@ -16,7 +19,10 @@ categories = ["mathematics", "algorithms"]
 build = "build.rs"
 # The test suite and its reference tables (about 30 MB) stay in the
 # repository; the published crate carries the library, docs and examples.
-exclude = ["tests/", "differential/", "scripts/", ".github/"]
+# The patterns are anchored at the crate root: an unanchored "tests/" also
+# removed src/**/tests/ and left the 0.7.8 crate unable to build its own
+# lib tests (E0583). The `package` CI job tests the packaged crate.
+exclude = ["/tests/", "/differential/", "/scripts/", "/.github/", "/.cargo/", "/geodeploy.yaml"]
 
 [build-dependencies]
 # Pure Rust BigInt for build-time table generation
