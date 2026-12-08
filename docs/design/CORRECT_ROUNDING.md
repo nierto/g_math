@@ -168,3 +168,50 @@ deliberate defects in `mpf.rs` are each reported by the gate. CI:
 `.github/workflows/bound-soundness.yml`, a pinned corpus and a fresh one per
 run. Not covered by it: the compute-tier margins of `exact::fast` (still
 measured against `Mpf`) and the rounding decision `round_to_raw`.
+
+## 9. Sampled results and compute-tier margins (2026-12-08)
+
+The compute-tier margins (section 7: measured, not proven) are now tested
+against mpmath on every push. `verify/fixed_samples` calls the 17
+transcendentals of `Fixed<S, F>` at eight formats (Q22.10, Q16.16, Q8.24,
+Q2.30, Q32.32, Q64.64, Q128.128, Q256.256) on arguments drawn half from the
+whole word and half from within a few units of the hard places, and records
+through a hook compiled only under `--cfg gmath_verify` what `Fixed::settle`
+saw: the compute value, its margin, the decision.
+`verify/check_fixed_samples.py` requires every result to be the correctly
+rounded one, every error to be the right one, and every compute value the
+tier decided on to lie within its margin.
+
+The first samples found six defects, all present in 0.7.8, none in an
+argument range the earlier gates drew from:
+
+1. `exp` on Q128.128 and Q256.256 (and `sinh`, `cosh`, `tanh` through it)
+   narrowed the argument's integer part to 128 bits before the range test:
+   `exp(2^127)` was 0, `exp(-2^128)` was 1.
+2. `tanh` on the form `(e^2x - 1) / (e^2x + 1)` lost the margin where
+   `1 - tanh x` nears a storage unit (Q64.64 at x = 22.18: 2 units above
+   1). It now uses `t = e^-2|x|`, as the sure path does.
+3. `asin` and `acos` panicked near |x| = 1 on formats with few integer bits
+   (Q2.30 from |x| = 0.992): `x / sqrt(1 - x^2)` left the compute word.
+4. `asinh` of the word's minimum was reported as an overflow.
+5. `pow` reported an overflow where the result rounds to 0.
+6. `pow` on formats whose compute word cannot hold `ln x` (Q2.30) returned
+   a wrong value; `exact::fast` had the same unguarded `ln`.
+
+The margin report then showed `pow` on the wide words with no room: the
+worst of 6,895 sampled Q128.128 calls used 0.81 of its margin, because the
+margin did not grow with `y ln x` while the error of `ln x` does. The margin
+now takes the size of `y ln x` on the wide engines (worst case 1/32 after).
+
+On the final code: two samples of 544,000 cases, no wrong result, no margin
+exceeded, no panic, none unresolved. The worst case used half of its margin
+for `exp` at Q32.32 and a quarter or less everywhere else. A deliberate
+defect (margins 8 to 16 times
+smaller) is reported by the margin check on a sample where every result is
+still correct. Pinned cases: `tests/sampled_defects_validation.rs`.
+
+What the sample also shows: at Q22.10 the compute tier leaves a large share
+of the hard arguments to the sure path (it decided 107 of 881 `acos` calls
+that reached it, 2,557 of 4,000 `tan` calls), which is a cost, not an
+error.
+

@@ -12,3 +12,6 @@ publish = false
 g_math = { path = ".." }
 
 [workspace]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(gmath_verify)'] }

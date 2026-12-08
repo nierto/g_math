@@ -4,6 +4,9 @@
 //! Clone-able types with arithmetic operators and transcendentals.
 
 mod fixed_point;
+#[cfg(all(gmath_verify, feature = "std"))]
+#[doc(hidden)]
+pub mod verify_hook;
 mod fixed_vector;
 mod fixed_matrix;
 pub(crate) mod linalg;

@@ -453,6 +453,8 @@ where
             }
             None => false,
         };
+        #[cfg(all(gmath_verify, feature = "std"))]
+        super::verify_hook::record(c, rel + extra_bits, decided);
         if decided {
             if let Ok(r) = Self::downscale_to_storage(c) { return Ok(r); }
         }
@@ -575,6 +577,12 @@ where
         let xc = Self::upscale_to_compute(self.raw);
         let yc = Self::upscale_to_compute(exponent.raw);
         let sure = || sure::pow_to_raw::<S>(self.raw, exponent.raw, F);
+        // ln x beyond the compute word (Q2.30 holds |ln x| < 8, ln 2^-30 is
+        // -20.8): the engine saturates there, and up to 0.7.8 the saturated
+        // value went on into the product.
+        if !crate::fixed_point::exact::fast::ln_fits(xc, 2 * F) {
+            return Some(sure().map(|raw| Self { raw }).ok_or(OverflowDetected::TierOverflow));
+        }
         let y_ln_x = match Self::compute_checked_multiply(yc, Self::direct_ln(xc)) {
             Ok(v) => v,
             Err(_) => return Some(sure().map(|raw| Self { raw }).ok_or(OverflowDetected::TierOverflow)),
@@ -584,7 +592,13 @@ where
             return Some(sure().map(|raw| Self { raw }).ok_or(OverflowDetected::TierOverflow));
         }
         let y_mag = if exponent.raw.is_negative() { exponent.raw.checked_neg_wide().unwrap_or(exponent.raw) } else { exponent.raw };
-        let extra = (y_mag.shr_bits(F) + <S as WideInt>::one()).bit_length() + 1;
+        // The error of ln x reaches the result multiplied by y, and ln's own
+        // bound grows with |ln x|: on the wide engines the margin also takes
+        // the size of y ln x (measured 2026-12-08 without it: the worst of
+        // 6,895 sampled Q128.128 calls used 0.81 of the margin). The i32
+        // engines round a Q64.64 result once and stay within an eighth.
+        let t_bits = if S::BITS == 32 { 0 } else { Self::compute_int_bits(y_ln_x) };
+        let extra = (y_mag.shr_bits(F) + <S as WideInt>::one()).bit_length() + 1 + t_bits;
         Some(Self::settle(e, extra, sure).map(|raw| Self { raw }))
     }
 
@@ -767,7 +781,14 @@ where
         let c = Self::upscale_to_compute(self.raw);
         let x2 = Self::compute_multiply(c, c);
         let denom = Self::direct_sqrt(Self::compute_subtract(Self::compute_one(), x2));
-        let asin_c = Self::direct_atan(Self::compute_divide_direct(c, denom));
+        // x / sqrt(1 - x^2) grows as 2^(F/2) toward |x| = 1 and leaves the
+        // compute word on formats with few integer bits (Q2.30: beyond 8,
+        // from |x| = 0.992); up to 0.7.8 that was a panic.
+        let ratio = match Self::compute_divide(c, denom) {
+            Ok(r) => r,
+            Err(_) => return Ok(Self { raw: sure().ok_or(OverflowDetected::TierOverflow)? }),
+        };
+        let asin_c = Self::direct_atan(ratio);
         let v = if acos { Self::compute_subtract(Self::compute_pi_half(), asin_c) } else { asin_c };
         let mag = if self.raw.is_negative() { -self.raw } else { self.raw };
         let gap = Self::one_storage() - mag;
@@ -806,17 +827,18 @@ where
     /// Fallible tanh(x) = (exp(2x) - 1) / (exp(2x) + 1). Saturates to exactly
     /// 1 when exp(2x) reaches the compute-tier ceiling (matches `tanh`).
     pub fn try_tanh(self) -> Result<Self, OverflowDetected> {
+        // On t = exp(-2|x|) <= 1: (1 - t) / (1 + t), with the sign of x. The
+        // form on exp(2x) divided two values near 2^(2x / ln 2), where the
+        // engine's relative error is far above the margin once 1 - tanh x
+        // nears a storage unit (Q64.64 at x = 22.18 was 2 units above 1).
         let c = Self::upscale_to_compute(self.raw);
         let sure = || sure::tanh_to_raw::<S>(self.raw, F);
-        let e2x = Self::direct_exp(Self::compute_add(c, c));
+        let neg = c.is_negative();
+        let mag = if neg { Self::compute_negate(c) } else { c };
+        let t = Self::direct_exp(Self::compute_negate(Self::compute_add(mag, mag)));
         let one = Self::compute_one();
-        let den = match Self::compute_checked_add(e2x, one) {
-            Ok(v) => v,
-            Err(_) => return Ok(Self { raw: sure().ok_or(OverflowDetected::TierOverflow)? }),
-        };
-        if Self::exp_sentinel_reached(&e2x) { return Ok(Self { raw: sure().ok_or(OverflowDetected::TierOverflow)? }); }
-        let num = Self::compute_subtract(e2x, one);
-        Ok(Self { raw: Self::settle(Self::compute_divide_direct(num, den), 4, sure)? })
+        let v = Self::compute_divide_direct(Self::compute_subtract(one, t), Self::compute_add(one, t));
+        Ok(Self { raw: Self::settle(if neg { Self::compute_negate(v) } else { v }, 4, sure)? })
     }
     /// Fallible asinh(x) = ln(x + sqrt(x² + 1)).
     pub fn try_asinh(self) -> Result<Self, OverflowDetected> {

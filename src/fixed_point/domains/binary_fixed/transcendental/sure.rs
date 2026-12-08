@@ -291,7 +291,10 @@ pub fn pow_to_raw<S: WideInt>(x_raw: S, y_raw: S, f: u32) -> Option<S> {
     let neg = l.is_negative() != y.is_negative();
     let (ml, my) = (if l.is_negative() { -l } else { l }, if y.is_negative() { -y } else { y });
     let p: I2048 = ml.mul_unsigned_to_i2048(my) >> f as usize;
-    if p.bit_length() > 1012 { return None; }
+    // |y ln x| above 2^12: far beyond the word for a positive exponent of e,
+    // and below half a unit of any format for a negative one (up to 0.7.8
+    // that case was reported as an overflow)
+    if p.bit_length() > 1012 { return if neg { Some(S::ZERO) } else { None }; }
     let t = p.as_i1024();
     exp_to_raw::<S>(if neg { -t } else { t }, f)
 }
@@ -492,7 +495,10 @@ pub fn asinh_to_raw<S: WideInt>(raw: S, f: u32) -> Option<S> {
         let u = ax + sqrt_p(mul(ax, ax) + one());
         ln_of_raw::<I1024>(u, P)
     } else {
-        let mag = if neg { raw.checked_neg_wide()? } else { raw };
+        // the magnitude on the wide word: the minimum of S has none in S (up
+        // to 0.7.8 asinh of the minimum was reported as an overflow)
+        let wide = to_i1024(raw);
+        let mag = if neg { -wide } else { wide };
         // 1/x^2 from the exact 1/x: x itself leaves I1024 at P bits above 2^20
         let inv = inv_of_raw(mag, f);
         let inv2 = mul(inv, inv);

@@ -146,7 +146,13 @@ pub fn exp_q128_128_native(x: I256) -> I256 {
     }
 
     // Split into integer and fractional parts
-    let int_part = (x >> 128).as_i128();
+    // The integer part is compared at full width before it is narrowed:
+    // narrowing first wrapped every |x| >= 2^127 into the table's range
+    // (exp(2^127) came back 0, exp(-2^128) came back 1).
+    let int_wide = x >> 128;
+    if int_wide < I256::from_i128(-88) { return I256::zero(); }
+    if int_wide > I256::from_i128(88) { return I256::from_i128(i128::MAX) << 128; }
+    let int_part = int_wide.as_i128();
     let frac_part = x.as_u128();  // Lower 128 bits
 
     // Integer part: Direct table lookup (tables are (I256, i128) at Q128.128)
@@ -252,7 +258,13 @@ pub fn exp_q256_256_native(x: I512) -> I512 {
     }
 
     // Split into integer and fractional parts
-    let int_part = (x >> 256).as_i128();
+    // The integer part is compared at full width before it is narrowed:
+    // narrowing first wrapped every |x| >= 2^127 into the table's range
+    // (exp(2^127) came back 0, exp(-2^128) came back 1).
+    let int_wide = x >> 256;
+    if int_wide < I512::from_i256(I256::from_i128(-176)) { return I512::zero(); }
+    if int_wide > I512::from_i256(I256::from_i128(176)) { return I512::from_i256(I256::from_i128(i128::MAX)) << 256; }
+    let int_part = int_wide.as_i128();
     let frac_part = x.as_i256();  // Lower 256 bits
 
     // Integer part: Direct table lookup using tier 5 tables
@@ -583,7 +595,13 @@ pub fn exp_q512_512_native(x: crate::fixed_point::I1024) -> crate::fixed_point::
 
     // Split into integer and fractional parts
     // Q512.512: upper 512 bits are integer, lower 512 bits are fraction
-    let int_part = (x >> 512).as_i512().as_i256().as_i128();
+    // The integer part is compared at full width before it is narrowed:
+    // narrowing first wrapped every |x| >= 2^127 into the table's range
+    // (exp(2^127) came back 0, exp(-2^128) came back 1).
+    let int_wide = x >> 512;
+    if int_wide < I1024::from_i512(I512::from_i256(I256::from_i128(-354))) { return I1024::zero(); }
+    if int_wide > I1024::from_i512(I512::from_i256(I256::from_i128(354))) { return I1024::max_value(); }
+    let int_part = int_wide.as_i512().as_i256().as_i128();
     let frac_part = x.as_i512();  // Lower 512 bits
 
     // Range reduction: exp(n) via chained multiplication of exp(40).

@@ -554,6 +554,15 @@ binaries, about 6700 tests) and compares every public operation with the
 published 0.6.7 at six builds. Design: `docs/design/WIDTH_AS_TYPE.md`,
 `docs/design/CORRECT_ROUNDING.md`; migration: `docs/UPGRADING_0.7.md`.
 
+### Unreleased (0.7.9): release baseline, explicit routing mode, gates against an outside oracle
+
+- **Release baseline.** The packaged crate builds its own lib tests (anchored `exclude`), `rust-version = "1.84"` measured, CI jobs `package`, `msrv`, `aarch64`, `wasm32`.
+- **Explicit routing mode.** `evaluate_in`, `gmath_parse_in`, `evaluate_sincos_in`, `evaluate_sinhcosh_in`, `StackEvaluator::with_mode`; the ambient setters are deprecated and go in 0.8.0. `Fixed::try_from_str` no longer writes ambient state.
+- **Bound soundness of `Mpf`** against mpmath at all seven capacities (`verify/check_mpf_bounds.py`, CI `bound-soundness`).
+- **Sampled results and compute-tier margins of `Fixed<S, F>`** against mpmath at eight formats (`verify/check_fixed_samples.py`, CI `fixed-samples`). Six defects found and fixed: wide `exp` family at |x| >= 2^127, `tanh` at saturation, `asin`/`acos` panic on few integer bits, `asinh` of the minimum, `pow` underflow, `pow` with `ln x` beyond the compute word; the `pow` margin on the wide words widened (0.81 of it was in use).
+
+Open after it: `exp` at Q32.32 uses half its margin on the sample (the least room left anywhere); at Q22.10 the compute tier leaves many hard arguments to the 1000-bit path (cost only).
+
 ### v0.7.6: exact Walsh-Hadamard transform
 
 **Release 2026-11-26.** Additive. `imperative::hadamard::walsh_hadamard_in_place`

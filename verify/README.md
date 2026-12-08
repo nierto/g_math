@@ -47,6 +47,58 @@ which it reports: the propagated argument error dropped from `exp` (seen
 through `pow`), the rounding bound of every operation understated four
 times, and the smaller term dropped from a sum of bounds.
 
-What it does not cover: the compute-tier engine margins of
-`fixed_point::exact::fast` (measured, tested against `Mpf` in the crate's
-own tests), and the rounding decision `round_to_raw` itself.
+What it does not cover: the rounding decision `round_to_raw` itself, and
+the compute-tier margins, which the next gate tests.
+
+## Results and compute-tier margins of `Fixed<S, F>`
+
+A transcendental of `Fixed<S, F>` computes one tier above storage (`2F`
+fraction bits on the next wider word) and rounds that value to storage when
+it lies farther from a rounding boundary than a margin; otherwise the
+1000-bit path decides. The margins were calibrated by measurement, not
+derived. This gate tests them, and the results, on a sample:
+
+```sh
+cd verify                                                   # .cargo/config.toml here sets --cfg gmath_verify
+cargo build --release --bin fixed_samples
+target/release/fixed_samples 20261208 4000 > /tmp/fixed.tsv   # seed, cases per function and format
+python3 check_fixed_samples.py /tmp/fixed.tsv 4               # mpmath 1.3.0, 4 processes; exit 1 on a failure
+```
+
+What is drawn, for 17 functions (the 15 of one argument, `atan2`, `pow` on
+a positive base) at Q22.10, Q16.16, Q8.24, Q2.30, Q32.32, Q64.64, Q128.128
+and Q256.256: half the arguments from the whole range of the word (a
+uniform bit length, then uniform bits), half within a few units of the
+ends of the word, zero, one, every power of two, the multiples of pi/2, and
+the arguments where `exp`, `sinh`, `cosh` and `tanh` reach the top of the
+format.
+
+What is checked:
+
+- every `ok` result is the storage value nearest the exact one;
+- `DomainError` exactly when the argument is outside the domain,
+  `TierOverflow` exactly when the correctly rounded value is outside the
+  word, and no panic;
+- for every call the compute tier decided, its value is within its margin
+  of the exact one. `--cfg gmath_verify` compiles a hook into
+  `Fixed::settle` that records the value, the margin and the decision
+  (`src/fixed_point/imperative/verify_hook.rs`); a released build has none
+  of it.
+
+The report gives, per function and format, how often the compute tier
+decided and how much of its margin the worst case used.
+
+A sample cannot show that no argument is wrong: with no failure in `n`
+cases, up to about `3 / n` of the arguments could still be (95 percent
+confidence). The margin check is what makes a sample worth more than that
+for the compute tier: a margin with room on every sampled argument fails
+only if the engines' error has a spike the sample never touched.
+
+The gate was checked against a deliberate defect (every margin 8 to 16
+times smaller): 11 margin violations in 136,000 cases, on a sample where
+every result was still correct.
+
+What it does not cover: `pow` on a base that is not positive, the fused
+pairs (`try_sincos`, `try_sinhcosh`), compute-precision arguments inside
+canonical chains (`exact::fast`, tested against `Mpf` in the crate's own
+tests), and formats other than the eight.

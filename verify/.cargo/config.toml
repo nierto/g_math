@@ -1,0 +1,4 @@
+# The gates here read what the compute tier saw through a hook that only
+# exists under this flag (src/fixed_point/imperative/verify_hook.rs).
+[build]
+rustflags = ["--cfg", "gmath_verify"]

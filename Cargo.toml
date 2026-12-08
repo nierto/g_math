@@ -70,6 +70,7 @@ check-cfg = [
     'cfg(q16_16)', 'cfg(q32_32)', 'cfg(q64_64)', 'cfg(q128_128)', 'cfg(q256_256)', 'cfg(q512_512)',
     'cfg(feature, values("std", "rebuild-tables", "serde", "infinite-precision"))',
     'cfg(gmath_all_splits)', 'cfg(gmath_edge_splits)',
+    'cfg(gmath_verify)',
 ]
 
 [[bin]]

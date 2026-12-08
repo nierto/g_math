@@ -19,6 +19,16 @@ use crate::fixed_point::width::WideInt;
 
 type R<X> = Result<X, MpfErr>;
 
+/// Whether `ln c` fits the compute word, for a positive compute value `c` at
+/// `cf` fraction bits. With `c` in `[2^e, 2^(e+1))`, `|ln c| < (|e| + 1) ln 2`;
+/// the ln engines saturate beyond the word, which on a format with few
+/// integer bits is well inside the arguments (Q2.30: `|ln c| < 8`).
+pub(crate) fn ln_fits<C: WideInt>(c: C, cf: u32) -> bool {
+    let e = c.bit_length() as i64 - 1 - cf as i64;
+    let int_bits = C::BITS - cf - 1;
+    int_bits >= 32 || e.unsigned_abs() + 1 <= 1u64 << int_bits
+}
+
 /// A compute-tier value (`v * 2^-2F`) and a bound on its distance from the
 /// exact value it stands for.
 pub(crate) struct Fast<T: FixedNum> { v: Compute<T>, err: E }
@@ -182,6 +192,7 @@ impl<T: FixedNum> Num<T> for Fast<T> {
     fn ln(self) -> R<Self> {
         if self.is_zero() || !self.sign_certain() || self.v.is_negative() { return Err(MpfErr::Undecided); }
         if let Some(t) = top(self.err) { if t > self.low() - 1 { return Err(MpfErr::Undecided); } }
+        if !ln_fits(self.v, Self::cf() as u32) { return Err(MpfErr::Undecided); }
         let r = Fast::<T>::of(T::direct_ln(self.v), None);
         let prop = scale(self.err, 1 - self.low());
         Ok(Fast::of(r.v, sum(Self::engine(&r, 2), prop)))
@@ -343,6 +354,20 @@ mod tests {
         rep("asinh", check::<T>("asinh", n, cf + ib / 2, |x| x.asinh(), |x| x.asinh()));
         rep("asin", check::<T>("asin", n, cf, |x| x.asin(), |x| x.asin()));
         rep("atan2", check::<T>("atan2", n, cf + ib / 2, |x| x.atan2(Fast::<T>::of(T::compute_pi_half(), None)), |x| x.atan2(Mpf::<C17>::from_raw(T::compute_pi_half(), cf))));
+    }
+
+    /// ln beyond the compute word is left to `Mpf`: Q2.30 holds |ln| < 8,
+    /// and the engine saturates at ln(2^-40) = -27.7.
+    #[test]
+    fn ln_beyond_the_compute_word_is_undecided() {
+        type N = Fixed<i32, 30>;
+        let tiny = Fast::<N>::of(1i64 << 20, None);
+        assert!(matches!(Num::<N>::ln(tiny), Err(MpfErr::Undecided)));
+        let near_one = Fast::<N>::of((1i64 << 60) + 12345, None);
+        assert!(Num::<N>::ln(near_one).is_ok());
+        // Q16.16 holds |ln| < 2^31: every positive argument fits
+        assert!(ln_fits(1i64, 32) && ln_fits(i64::MAX, 32));
+        assert!(!ln_fits(1i64 << 20, 60) && ln_fits(1i64 << 55, 60));
     }
 
     #[test]
