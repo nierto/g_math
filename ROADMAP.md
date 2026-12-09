@@ -563,6 +563,7 @@ published 0.6.7 at six builds. Design: `docs/design/WIDTH_AS_TYPE.md`,
 - **Determinism certificate** (`tests/determinism.rs`, `docs/design/DETERMINISM.md`): 404 digests reproduced on six builds of x86_64, 32-bit x86 and wasm32; CI jobs for riscv64 and big-endian s390x under qemu-user. `schur_decompose` panic at Q2.30 found and fixed.
 - **Guarantee matrix** (`GUARANTEES.md`, `docs/design/GUARANTEES.md`, CI `guarantees`): a class and a gate per public item, 951 rows; 291 computing items have no gate strong enough for more than "deterministic only".
 - **Panic contract** (CONTRACT.md section 8, `verify/panic_sweep`, CI `panic-sweep`): every fallible public function swept on arbitrary values; panics in fallible functions fixed across the matrix functions, determinant, condition numbers, eigen, Schur, refine, the evaluator's sinhcosh, two integer-ratio kernels and the whole geometry layer (54 functions; `geodesic_integrate` also stopped continuing silently after a failed step). No panic on eight seeds, the exemption list is empty.
+- **Conformance corpus** (`conformance/`, version 1): 55,200 vectors with oracle-computed expected values on eight binary formats and four decimal scales, a g_math runner (`tests/conformance.rs`), the decimal oracle cross-checked against decimal-scaled's golden tables.
 
 Open after it: `exp` at Q32.32 uses half its margin on the sample (the least room left anywhere); at Q22.10 the compute tier leaves many hard arguments to the 1000-bit path (cost only). The certificate has not yet run on aarch64, riscv64 or s390x.
 

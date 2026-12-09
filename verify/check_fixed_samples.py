@@ -102,30 +102,20 @@ def log2_ratio(num, den):
     return int(mpmath.ceil(mpmath.log(q, 2)))
 
 
-def check(line):
-    """One case -> (key, verdict, detail, stage) with stage = (decided, log2 share of margin) or None."""
-    name, bits, f, xh, yh, result, stage = line.rstrip("\n").split("\t")
-    bits, f = int(bits), int(f)
-    x = twos(xh)
-    y = twos(yh) if yh != "-" else 0
-    key = (name, bits, f)
-    where = f"{name} W={bits} F={f} x={xh}" + (f" y={yh}" if yh != "-" else "")
+def expected_result(name, bits, f, x, y):
+    """The oracle's answer for one case: `ok:<hex>`, `err:DomainError`,
+    `err:TierOverflow`, or None when the value sits on a rounding boundary at
+    every precision tried. Also returns the precision reached."""
     one = 1 << f
-    if result == "panic":
-        return key, "panic", where, None
     if outside_domain(name, x, y, one):
-        ok = result == "err:DomainError"
-        return key, "ok" if ok else "wrong", f"{where}: outside the domain, got {result}", None
+        return "err:DomainError", bits + f + 200
     top = 1 << (bits - 1)
     prec = bits + f + 200
-    expected = None
-    stage_out = None
     for attempt in range(ATTEMPTS):
         v, e = reference(name, x, y, f, prec)
         # far outside the word: no need to round
         if abs(v) - e > mpmath.ldexp(mpf(1), bits - f + 1):
-            expected = "err:TierOverflow"
-            break
+            return "err:TierOverflow", prec
         t = mpmath.ldexp(v, f) + mpmath.mpf(1) / 2
         et = mpmath.ldexp(e, f)
         n = int(mpmath.floor(t))
@@ -138,9 +128,28 @@ def check(line):
             # on a boundary at every precision tried: a tie, toward +infinity
             raw = int(mpmath.nint(t))
         else:
-            return key, "unverified", f"{where}: on a rounding boundary at {prec} bits", None
-        expected = f"ok:{raw & ((1 << bits) - 1):0{bits // 4}x}" if -top <= raw < top else "err:TierOverflow"
-        break
+            return None, prec
+        return (f"ok:{raw & ((1 << bits) - 1):0{bits // 4}x}" if -top <= raw < top else "err:TierOverflow"), prec
+    return None, prec
+
+
+def check(line):
+    """One case -> (key, verdict, detail, stage) with stage = (decided, log2 share of margin) or None."""
+    name, bits, f, xh, yh, result, stage = line.rstrip("\n").split("\t")
+    bits, f = int(bits), int(f)
+    x = twos(xh)
+    y = twos(yh) if yh != "-" else 0
+    key = (name, bits, f)
+    where = f"{name} W={bits} F={f} x={xh}" + (f" y={yh}" if yh != "-" else "")
+    if result == "panic":
+        return key, "panic", where, None
+    expected, prec = expected_result(name, bits, f, x, y)
+    if expected == "err:DomainError":
+        ok = result == "err:DomainError"
+        return key, "ok" if ok else "wrong", f"{where}: outside the domain, got {result}", None
+    if expected is None:
+        return key, "unverified", f"{where}: on a rounding boundary at {prec} bits", None
+    stage_out = None
     if result != expected:
         return key, "wrong", f"{where}: got {result}, expected {expected}", None
 

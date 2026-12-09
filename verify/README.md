@@ -50,6 +50,25 @@ times, and the smaller term dropped from a sum of bounds.
 What it does not cover: the rounding decision `round_to_raw` itself, and
 the compute-tier margins, which the next gate tests.
 
+## The conformance corpus
+
+`conformance/` holds test vectors any implementation of these formats can
+run; `conformance/README.md` is its specification.
+
+```
+cd verify
+cargo build --release --bin fixed_samples
+target/release/fixed_samples 20261208 200 > dump.tsv
+python3 make_conformance.py dump.tsv 4                          # rewrites ../conformance byte for byte
+python3 -I check_conformance_oracle.py <decimal-scaled checkout> 4   # the decimal oracle against a second source
+cd .. && cargo test --release --test conformance               # g_math against the corpus
+```
+
+`make_conformance.py` takes only the arguments from the dump; every expected
+value is computed there. `check_conformance_oracle.py` recomputes the golden
+tables of the decimal-scaled crate (pinned commit e6c7497) with the same
+oracle and fails on any disagreement.
+
 ## The panic contract
 
 CONTRACT.md section 8: a function that returns `Result` or `Option` does not
