@@ -9,7 +9,10 @@
 //!   error at the compute tier: one unit off for large `|x|` (2 of 300
 //!   sampled calls at Q64.64);
 //! - `derived::determinant` of a singular matrix returned
-//!   `Err(DivisionByZero)` instead of zero.
+//!   `Err(DivisionByZero)` instead of zero;
+//! - `derived::condition_number_1` took the norm of an inverse already
+//!   rounded to the compute tier: about 3 results in 100 were not the nearest
+//!   value.
 //!
 //! Raw words are integers in storage units. No floating point.
 
@@ -44,4 +47,21 @@ fn the_determinant_of_a_singular_matrix_is_zero() {
     // proportional rows
     let m = FixedMatrix::from_slice(2, 2, &[Q::from_int(1), Q::from_int(2), Q::from_int(2), Q::from_int(4)]);
     assert_eq!(derived::determinant(&m), Ok(Q::ZERO));
+}
+
+#[test]
+fn the_condition_number_is_the_nearest_value() {
+    // A = [[1, 0.25], [0.5, 0.75]] at Q30.2: det = 5/8, A^-1 = [[1.2, -0.4], [-0.8, 1.6]],
+    // ||A||_1 = 1.5, ||A^-1||_1 = 2.0, kappa = 3 exactly
+    type Q = Fixed<i32, 2>;
+    let a = FixedMatrix::from_slice(2, 2, &[Q::from_raw(4), Q::from_raw(1), Q::from_raw(2), Q::from_raw(3)]);
+    assert_eq!(derived::condition_number_1(&a).map(|k| k.raw()), Ok(12));
+    // A = [[3, 1], [1, 2]] at Q16.16: A^-1 = [[0.4, -0.2], [-0.2, 0.6]], kappa = 4 * 0.8 = 3.2,
+    // 209715.2 units
+    type R = Fixed<i32, 16>;
+    let a = FixedMatrix::from_slice(2, 2, &[R::from_int(3), R::from_int(1), R::from_int(1), R::from_int(2)]);
+    assert_eq!(derived::condition_number_1(&a).map(|k| k.raw()), Ok(209715));
+    // singular
+    let s = FixedMatrix::from_slice(2, 2, &[R::from_int(1), R::from_int(2), R::from_int(2), R::from_int(4)]);
+    assert!(derived::condition_number_1(&s).is_err());
 }

@@ -283,4 +283,4 @@ FixedMatrix | FixedMatrix | trace | exact | the sum of the diagonal (a panic whe
 Fused* | - | sigmoid_mul entropy | rounded | nearest, ties toward +infinity | verify/src/bin/surface_samples.rs wide_gates_validation.rs
 Linear* | - | frobenius_norm | rounded | nearest, from the exact sum of squares (a root is never a tie) | verify/src/bin/surface_samples.rs
 Linear* | - | norm_1 norm_inf | exact | the largest column / row sum of magnitudes | verify/src/bin/surface_samples.rs
-Linear* | - | condition_number_1 | deterministic | measured against exact rationals: within 1 unit on well-conditioned matrices at 6 or more fraction bits, 8 units at Q30.2; about 3 results in 100 are not the nearest value |
+Linear* | - | condition_number_1 | rounded | nearest, ties toward +infinity, for the matrix as given (evaluated with a carried error bound, at growing precision where needed) | verify/src/bin/surface_samples.rs

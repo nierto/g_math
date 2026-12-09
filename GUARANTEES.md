@@ -28,7 +28,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 4 | 1 | 0 | 16 | 14 | 0 | 4 | 39 |
+| Linear algebra | 4 | 2 | 0 | 16 | 13 | 0 | 4 | 39 |
 | Geometry | 0 | 70 | 0 | 20 | 83 | 79 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
@@ -36,7 +36,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **251** | **22** | **73** | **182** | **210** | **87** | **875** |
+| **All** | **50** | **252** | **22** | **73** | **181** | **210** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -511,7 +511,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `norm_inf` | Exact | the largest column / row sum of magnitudes | `verify/src/bin/surface_samples.rs` |  |
 | `least_squares` | Deterministic only | one case at 0 units | `api_gaps_validation.rs` | error |
 | `inverse_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
-| `condition_number_1` | Deterministic only | measured against exact rationals: within 1 unit on well-conditioned matrices at 6 or more fraction bits, 8 units at Q30.2; about 3 results in 100 are not the nearest value |  | error |
+| `condition_number_1` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (evaluated with a carried error bound, at growing precision where needed) | `verify/src/bin/surface_samples.rs` | error |
 | `solve` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `solve_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `determinant` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |

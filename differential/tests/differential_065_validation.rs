@@ -1088,11 +1088,14 @@ fn decompositions_are_bit_identical_to_0_6_5() {
                 );
             }
         }
-        norms.check(
-            fallible(|| -> Result<_, g_math_065::fixed_point::OverflowDetected> { Ok((raw::old_raw(ov::frobenius_norm(&om)), raw::old_raw(ov::norm_1(&om)), raw::old_raw(ov::norm_inf(&om)), raw::old_raw(ov::condition_number_1(&om)?))) }),
-            fallible(|| -> Result<_, g_math::fixed_point::OverflowDetected> { Ok((raw::new_raw(nv::frobenius_norm(&nm)), raw::new_raw(nv::norm_1(&nm)), raw::new_raw(nv::norm_inf(&nm)), raw::new_raw(nv::condition_number_1(&nm)?))) }),
-            &m,
-        );
+        // the Frobenius norm takes its root once and the 1-norm condition number
+        // is correctly rounded since 0.7.9: within a unit of the exact value
+        // (Mpf at 1088 bits) and no farther than 0.6.7
+        let mf = |r: Raw| Mpf::<C17>::from_raw(r, FRAC);
+        norms.check_nearer(value(|| raw::old_raw(ov::frobenius_norm(&om))), value(|| raw::new_raw(nv::frobenius_norm(&nm))),
+            || m.iter().fold(Mpf::<C17>::from_int(0), |acc, &r| acc.add(mf(r).mul(mf(r)))).sqrt(), &m);
+        norms.check(value(|| (raw::old_raw(ov::norm_1(&om)), raw::old_raw(ov::norm_inf(&om)))), value(|| (raw::new_raw(nv::norm_1(&nm)), raw::new_raw(nv::norm_inf(&nm)))), &m);
+        norms.check_nearer(fallible(|| ov::condition_number_1(&om).map(raw::old_raw)), fallible(|| nv::condition_number_1(&nm).map(raw::new_raw)), || exact_condition_number_1(&m), &m);
     }
     for t in [&lu, &qr, &chol, &eig, &svd, &schur, &norms] {
         t.report();
@@ -1436,6 +1439,46 @@ fn fused_and_compute_tier_are_bit_identical_to_0_6_5() {
 }
 
 use g_math::fixed_point::domains::binary_fixed::transcendental::mpf::{Mpf, MpfErr, C17};
+
+/// `||A||_1 * ||A^-1||_1` of the square matrix of raws `m` (row-major), by
+/// Gauss-Jordan elimination with partial pivoting at 1088 bits.
+fn exact_condition_number_1(m: &[Raw]) -> ExactValue {
+    let n = (1..).find(|k| k * k >= m.len()).unwrap();
+    assert_eq!(n * n, m.len());
+    let (zero, one) = (Mpf::<C17>::from_int(0), Mpf::<C17>::from_int(1));
+    let a: Vec<Mpf<C17>> = m.iter().map(|&r| Mpf::<C17>::from_raw(r, FRAC)).collect();
+    let w = 2 * n;
+    let mut t: Vec<Mpf<C17>> = Vec::new();
+    for i in 0..n {
+        t.extend_from_slice(&a[i * n..(i + 1) * n]);
+        for j in 0..n { t.push(if i == j { one } else { zero }); }
+    }
+    for c in 0..n {
+        let mut p = c;
+        for r in c + 1..n {
+            if t[p * w + c].abs().sub(t[r * w + c].abs()).is_negative() { p = r; }
+        }
+        if t[p * w + c].is_zero() { return Err(MpfErr::Domain); }
+        for k in 0..w { t.swap(c * w + k, p * w + k); }
+        let inv = one.div(t[c * w + c])?;
+        for k in 0..w { t[c * w + k] = t[c * w + k].mul(inv); }
+        for r in 0..n {
+            if r == c { continue; }
+            let f = t[r * w + c];
+            for k in 0..w { t[r * w + k] = t[r * w + k].sub(f.mul(t[c * w + k])); }
+        }
+    }
+    let norm = |get: &dyn Fn(usize, usize) -> Mpf<C17>| {
+        let mut best = zero;
+        for j in 0..n {
+            let mut sum = zero;
+            for i in 0..n { sum = sum.add(get(i, j).abs()); }
+            if best.sub(sum).is_negative() { best = sum; }
+        }
+        best
+    };
+    Ok(norm(&|i, j| a[i * n + j]).mul(norm(&|i, j| t[i * w + n + j])))
+}
 use g_math::fixed_point::I1024;
 type ExactValue = Result<Mpf<C17>, MpfErr>;
 

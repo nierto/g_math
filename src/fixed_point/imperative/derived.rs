@@ -107,36 +107,121 @@ where
 // Condition number estimate (1-norm based, no SVD required)
 // ============================================================================
 
-/// Condition number estimate: κ_1(A) = ||A||_1 * ||A^{-1}||_1.
+/// 1-norm condition number `kappa_1(A) = ||A||_1 * ||A^-1||_1`, correctly
+/// rounded (nearest, ties toward +infinity) for the matrix as given.
 ///
-/// Uses LU-based inverse. This gives the exact 1-norm condition number,
-/// not an estimate. The 2-norm condition number (σ_max / σ_min) requires SVD.
+/// The value is evaluated with a carried error bound (elimination, column
+/// sums, product) at the compute tier first and, where that lands too close
+/// to a rounding boundary, at growing precision up to about 4,000 bits; a
+/// well-conditioned matrix is decided at the first stage, an ill-conditioned
+/// one costs more. (Through 0.7.8 the inverse was rounded to the compute tier
+/// first: about 3 results in 100 were not the nearest value, 8 units off at
+/// Q30.2.)
 ///
-/// The inverse, both column sums and their product stay at the compute tier
-/// (the inverse's entries are never rounded to storage); the result is
-/// rounded once. `Err(TierOverflow)` if it leaves storage.
+/// # Errors
+/// - `DivisionByZero`: the matrix is singular.
+/// - `TierOverflow`: the condition number is outside the format.
+/// - `PrecisionLimit`: the last stage could not decide (not observed).
 pub fn condition_number_1<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
     use super::compute_matrix::{compute_lu_decompose, ComputeMatrix};
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
     assert!(a.is_square(), "condition_number_1: matrix must be square");
-    let ac = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(a);
-    let inv = compute_lu_decompose(&ac)?.inverse()?;
-    // max absolute column sum at the compute tier
-    let norm_1_compute = |m: &ComputeMatrix<Fixed<S, F>>| -> Result<_, OverflowDetected> {
-        let mut max_sum = Fixed::<S, F>::make_compute_int(0);
-        for j in 0..m.cols() {
-            let mut sum = Fixed::<S, F>::make_compute_int(0);
-            for i in 0..m.rows() {
-                sum = Fixed::<S, F>::compute_checked_add(sum, kernels::compute_abs::<Fixed<S, F>>(m.get(i, j)))?;
-            }
-            if sum > max_sum { max_sum = sum; }
+    // singular at the compute tier: the answer of 0.7.8, without the exact stage
+    compute_lu_decompose(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(a))?;
+    let n = a.rows();
+    let raws: Vec<S> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| a.get(i, j).raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Cond1 { a: &raws, n }) {
+        Ok(v) => Ok(Fixed::from_raw(v[0])),
+        Err(MpfErr::Domain) => Err(OverflowDetected::DivisionByZero),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => Err(OverflowDetected::PrecisionLimit),
+    }
+}
+
+/// Formulas for the exact tree evaluation (`fixed_point::exact`).
+mod exact_forms {
+    #[cfg(not(feature = "std"))]
+    use crate::alloc_prelude::*;
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    use crate::fixed_point::exact::{Formula, Num};
+    use crate::fixed_point::fixed_num::FixedNum;
+
+    type R<X> = Result<X, MpfErr>;
+
+    /// `max(a, b) = (a + b + |a - b|) / 2`: sound where the sign of `a - b` is
+    /// not certain (a comparison would not be).
+    fn max<T: FixedNum, B: Num<T>>(a: B, b: B) -> R<B> {
+        Ok(a.add(b)?.add(a.sub(b)?.abs())?.half())
+    }
+
+    /// The largest column sum of magnitudes of an `n x n` matrix, row-major.
+    fn norm_1<T: FixedNum, B: Num<T>>(m: &[B], n: usize) -> R<B> {
+        let mut best = B::int(0)?;
+        for j in 0..n {
+            let mut sum = B::int(0)?;
+            for i in 0..n { sum = sum.add(m[i * n + j].abs())?; }
+            best = max::<T, B>(best, sum)?;
         }
-        Ok(max_sum)
-    };
-    let kappa = kernels::compute_product::<Fixed<S, F>>(norm_1_compute(&ac)?, norm_1_compute(&inv)?)?;
-    Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(kappa)?))
+        Ok(best)
+    }
+
+    /// The inverse by Gauss-Jordan elimination. The pivot of a column is an
+    /// entry whose sign is certain (so it is not zero), the largest of those
+    /// that can be compared; a column with none is `Domain` when every entry
+    /// is exactly zero and `Undecided` otherwise.
+    fn inverse<T: FixedNum, B: Num<T>>(a: &[B], n: usize) -> R<Vec<B>> {
+        let (zero, one) = (B::int(0)?, B::int(1)?);
+        let w = 2 * n;
+        let mut m: Vec<B> = Vec::with_capacity(n * w);
+        for i in 0..n {
+            m.extend_from_slice(&a[i * n..(i + 1) * n]);
+            for j in 0..n { m.push(if i == j { one } else { zero }); }
+        }
+        for c in 0..n {
+            let mut pivot: Option<usize> = None;
+            let mut all_zero = true;
+            for r in c..n {
+                let x = m[r * w + c];
+                if !x.is_exact_zero() { all_zero = false; }
+                if !x.sign_certain() || x.is_exact_zero() { continue; }
+                pivot = Some(match pivot {
+                    None => r,
+                    Some(p) => {
+                        let d = x.abs().sub(m[p * w + c].abs())?;
+                        if d.sign_certain() && !d.is_negative() { r } else { p }
+                    }
+                });
+            }
+            let Some(p) = pivot else { return Err(if all_zero { MpfErr::Domain } else { MpfErr::Undecided }) };
+            if p != c {
+                for k in 0..w { m.swap(c * w + k, p * w + k); }
+            }
+            let inv = one.div(m[c * w + c])?;
+            for k in 0..w { m[c * w + k] = m[c * w + k].mul(inv)?; }
+            for r in 0..n {
+                if r == c { continue; }
+                let f = m[r * w + c];
+                if f.is_exact_zero() { continue; }
+                for k in 0..w { m[r * w + k] = m[r * w + k].sub(f.mul(m[c * w + k])?)?; }
+            }
+        }
+        let mut out = Vec::with_capacity(n * n);
+        for i in 0..n { out.extend_from_slice(&m[i * w + n..(i + 1) * w]); }
+        Ok(out)
+    }
+
+    /// `||A||_1 * ||A^-1||_1`.
+    pub(super) struct Cond1<'a, S> { pub a: &'a [S], pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Cond1<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            let a: Vec<B> = self.a.iter().map(|&x| B::from_word(x, T::FRAC_BITS)).collect::<R<_>>()?;
+            let inv = inverse::<T, B>(&a, self.n)?;
+            Ok(vec![norm_1::<T, B>(&a, self.n)?.mul(norm_1::<T, B>(&inv, self.n)?)?])
+        }
+    }
 }
 
 // ============================================================================

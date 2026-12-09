@@ -521,7 +521,8 @@ impl HyperbolicSpace {
         // Timelike (negative) shouldn't happen for tangent vectors: handled
         // gracefully as before, with the magnitude's root
         let dot = if Fixed::<S, F>::compute_is_negative(&dot) { Fixed::<S, F>::compute_checked_negate(dot)? } else { dot };
-        Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::sqrt_at_compute_tier(dot))?))
+        // the product is exact, so the root is corrected against it: one rounding
+        Ok(Fixed::from_raw(kernels::sqrt_to_storage::<Fixed<S, F>>(dot)?))
     }
 
     /// The geodesic from p to q at the compute tier: the distance
