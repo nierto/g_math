@@ -90,7 +90,7 @@ where
 fn c_sub<S: Storage, const F: u32>(a: C<S, F>, b: C<S, F>) -> Result<C<S, F>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
-{ Fixed::<S, F>::compute_checked_add(a, Fixed::<S, F>::compute_negate(b)) }
+{ Fixed::<S, F>::compute_checked_add(a, Fixed::<S, F>::compute_checked_negate(b)?) }
 
 /// `sum a_i b_i` of compute values: exact, then one rounding at the compute tier.
 fn dot_c<S: Storage, const F: u32>(a: &[C<S, F>], b: &[C<S, F>]) -> Result<C<S, F>, OverflowDetected>
@@ -151,11 +151,11 @@ where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
     let ep = Fixed::<S, F>::exp_at_compute_tier(x);
-    let en = Fixed::<S, F>::exp_at_compute_tier(Fixed::<S, F>::compute_negate(x));
+    let en = Fixed::<S, F>::exp_at_compute_tier(Fixed::<S, F>::compute_checked_negate(x)?);
     if Fixed::<S, F>::exp_sentinel_reached(&ep) || Fixed::<S, F>::exp_sentinel_reached(&en) {
         return Err(OverflowDetected::TierOverflow);
     }
-    Ok((Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_subtract(ep, en)), Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_checked_add(ep, en)?)))
+    Ok((Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_checked_subtract(ep, en)?), Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_checked_add(ep, en)?)))
 }
 
 /// Squared Frobenius norm of a compute matrix: exact, one rounding.
@@ -520,7 +520,7 @@ impl HyperbolicSpace {
         let dot = Self::minkowski_dot_compute(v, v);
         // Timelike (negative) shouldn't happen for tangent vectors: handled
         // gracefully as before, with the magnitude's root
-        let dot = if Fixed::<S, F>::compute_is_negative(&dot) { Fixed::<S, F>::compute_negate(dot) } else { dot };
+        let dot = if Fixed::<S, F>::compute_is_negative(&dot) { Fixed::<S, F>::compute_checked_negate(dot)? } else { dot };
         Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::sqrt_at_compute_tier(dot))?))
     }
 
@@ -633,7 +633,7 @@ impl HyperbolicSpace {
         let theta_sq = Self::try_minkowski_dot_compute(tangent, tangent)?;
         // Timelike (negative) shouldn't happen for tangent vectors: handled
         // gracefully as before, with the magnitude's root
-        let theta = sqrt_c(if Fixed::<S, F>::compute_is_negative(&theta_sq) { Fixed::<S, F>::compute_negate(theta_sq) } else { theta_sq });
+        let theta = sqrt_c(if Fixed::<S, F>::compute_is_negative(&theta_sq) { Fixed::<S, F>::compute_checked_negate(theta_sq)? } else { theta_sq });
         if Fixed::<S, F>::compute_is_zero(&theta) {
             return Ok(base.clone());
         }
@@ -842,8 +842,8 @@ where
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         let (sqrt_p, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(base, self.n))?;
         let v = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(tangent, self.n));
-        let inner = inv_sqrt_p.mat_mul(&v).mat_mul(&inv_sqrt_p);
-        let result = sqrt_p.mat_mul(&matrix_exp_compute(&inner)?).mat_mul(&sqrt_p);
+        let inner = inv_sqrt_p.try_mat_mul(&v)?.try_mat_mul(&inv_sqrt_p)?;
+        let result = sqrt_p.try_mat_mul(&matrix_exp_compute(&inner)?)?.try_mat_mul(&sqrt_p)?;
         Ok(sym_to_vec(&down_matrix(&result)?))
     }
 
@@ -856,8 +856,8 @@ where
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         let (sqrt_p, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(base, self.n))?;
         let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(target, self.n));
-        let inner = inv_sqrt_p.mat_mul(&q).mat_mul(&inv_sqrt_p);
-        let result = sqrt_p.mat_mul(&matrix_log_compute(&inner)?).mat_mul(&sqrt_p);
+        let inner = inv_sqrt_p.try_mat_mul(&q)?.try_mat_mul(&inv_sqrt_p)?;
+        let result = sqrt_p.try_mat_mul(&matrix_log_compute(&inner)?)?.try_mat_mul(&sqrt_p)?;
         Ok(sym_to_vec(&down_matrix(&result)?))
     }
 
@@ -872,7 +872,7 @@ where
     ) -> Result<Fixed<S, F>, OverflowDetected> {
         let (_, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(p, self.n))?;
         let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(q, self.n));
-        let log_inner = matrix_log_compute(&inv_sqrt_p.mat_mul(&q).mat_mul(&inv_sqrt_p))?;
+        let log_inner = matrix_log_compute(&inv_sqrt_p.try_mat_mul(&q)?.try_mat_mul(&inv_sqrt_p)?)?;
         down(sqrt_c(frobenius_sq_c(&log_inner)?))
     }
 
@@ -888,8 +888,8 @@ where
         cholesky_decompose(&p)?;
         let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(target, self.n));
         let v = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(tangent, self.n));
-        let e = matrix_sqrt_compute(&q.mat_mul(&Self::inverse_compute(&p)?))?;
-        let result = e.mat_mul(&v).mat_mul(&e.transpose());
+        let e = matrix_sqrt_compute(&q.try_mat_mul(&Self::inverse_compute(&p)?)?)?;
+        let result = e.try_mat_mul(&v)?.try_mat_mul(&e.transpose())?;
         Ok(sym_to_vec(&down_matrix(&result)?))
     }
 }
@@ -959,14 +959,14 @@ impl Grassmannian {
     /// Project matrix onto the tangent space at Q: Δ - Q(QᵀΔ).
     /// Compute-tier chain: single downscale at end.
     #[allow(dead_code)]
-    fn project_tangent<S: Storage, const F: u32>(q: &FixedMatrix<Fixed<S, F>>, delta: &FixedMatrix<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>>
+    fn project_tangent<S: Storage, const F: u32>(q: &FixedMatrix<Fixed<S, F>>, delta: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
         let q_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(q);
         let delta_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(delta);
-        let qt_delta_c = q_c.transpose().mat_mul(&delta_c);
-        delta_c.sub(&q_c.mat_mul(&qt_delta_c)).to_fixed_matrix()
+        let qt_delta_c = q_c.transpose().try_mat_mul(&delta_c)?;
+        delta_c.try_sub(&q_c.try_mat_mul(&qt_delta_c)?)?.try_to_fixed_matrix()
     }
 }
 
@@ -1010,13 +1010,13 @@ impl Grassmannian {
         {
         let q1_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(q1);
         let q2_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(q2);
-        let cross = q1_c.transpose().mat_mul(&q2_c); // k×k at compute tier
+        let cross = q1_c.transpose().try_mat_mul(&q2_c)?; // k×k at compute tier
         let svd = svd_decompose(&down_matrix(&cross)?)?; // storage input to the SVD
-        let b = Self::jacobi_refine(&cross.transpose().mat_mul(&cross),
+        let b = Self::jacobi_refine(&cross.transpose().try_mat_mul(&cross)?,
             ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&svd.vt.transpose()))?;
-        let y = q2_c.mat_mul(&b);
-        let c = q1_c.transpose().mat_mul(&y);
-        let perp = y.sub(&q1_c.mat_mul(&c));
+        let y = q2_c.try_mat_mul(&b)?;
+        let c = q1_c.transpose().try_mat_mul(&y)?;
+        let perp = y.sub(&q1_c.try_mat_mul(&c)?);
         let (sin_norms, cos_norms) = (Self::column_norms(&perp)?, Self::column_norms(&c)?);
         let k = c.cols();
         let one = Fixed::<S, F>::make_compute_int(1);
@@ -1059,19 +1059,19 @@ impl Grassmannian {
                 for j in (i + 1)..k {
                     let bi = b.col_vec(i);
                     let bj = b.col_vec(j);
-                    let (ni, nj) = (nm.mul_vector_compute(&bi), nm.mul_vector_compute(&bj));
+                    let (ni, nj) = (nm.try_mul_vector_compute(&bi)?, nm.try_mul_vector_compute(&bj)?);
                     let gij = dot_c(&bi, &nj)?;
                     if Fixed::<S, F>::compute_is_zero(&gij) { continue; }
                     rotated = true;
-                    let d = Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_subtract(dot_c(&bj, &nj)?, dot_c(&bi, &ni)?));
-                    let root = sqrt_det_c(d, d, Fixed::<S, F>::compute_negate(gij), gij)?;
-                    let den = if Fixed::<S, F>::compute_is_negative(&d) { Fixed::<S, F>::compute_subtract(d, root) } else { c_add(d, root)? };
+                    let d = Fixed::<S, F>::compute_halve(Fixed::<S, F>::compute_checked_subtract(dot_c(&bj, &nj)?, dot_c(&bi, &ni)?)?);
+                    let root = sqrt_det_c(d, d, Fixed::<S, F>::compute_checked_negate(gij)?, gij)?;
+                    let den = if Fixed::<S, F>::compute_is_negative(&d) { Fixed::<S, F>::compute_checked_subtract(d, root)? } else { c_add(d, root)? };
                     let t = mul_div_c(gij, one, den)?;
                     let c = mul_div_c(one, one, sqrt_c(c_add(one, kernels::compute_product::<Fixed<S, F>>(t, t)?)?))?;
                     let s = kernels::compute_product::<Fixed<S, F>>(t, c)?;
                     for r in 0..b.rows() {
                         let (x, y) = (bi[r], bj[r]);
-                        b.set(r, i, Fixed::<S, F>::compute_subtract(kernels::compute_product::<Fixed<S, F>>(c, x)?, kernels::compute_product::<Fixed<S, F>>(s, y)?));
+                        b.set(r, i, Fixed::<S, F>::compute_checked_subtract(kernels::compute_product::<Fixed<S, F>>(c, x)?, kernels::compute_product::<Fixed<S, F>>(s, y)?)?);
                         b.set(r, j, c_add(kernels::compute_product::<Fixed<S, F>>(s, x)?, kernels::compute_product::<Fixed<S, F>>(c, y)?)?);
                     }
                 }
@@ -1132,9 +1132,9 @@ where
         let delta = Self::vec_to_mat(tangent, self.n, self.k);
         let svd = svd_decompose(&delta)?;
         let delta_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&delta);
-        let v = Self::jacobi_refine(&delta_c.transpose().mat_mul(&delta_c),
+        let v = Self::jacobi_refine(&delta_c.transpose().try_mat_mul(&delta_c)?,
             ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&svd.vt.transpose()))?;
-        let dv = delta_c.mat_mul(&v); // U Σ
+        let dv = delta_c.try_mat_mul(&v)?; // U Σ
         let sigma = Self::column_norms(&dv)?;
         let one = Fixed::<S, F>::make_compute_int(1);
         let (mut cos_d, mut sinc_d) = (Vec::with_capacity(self.k), Vec::with_capacity(self.k));
@@ -1145,9 +1145,9 @@ where
         }
         let vt = v.transpose();
         let q_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&q);
-        let term1 = q_c.mat_mul(&v).mat_mul(&Self::diag(&cos_d)).mat_mul(&vt);
-        let term2 = dv.mat_mul(&Self::diag(&sinc_d)).mat_mul(&vt);
-        Ok(Self::mat_to_vec(&down_matrix(&term1.add(&term2))?))
+        let term1 = q_c.try_mat_mul(&v)?.try_mat_mul(&Self::diag(&cos_d))?.try_mat_mul(&vt)?;
+        let term2 = dv.try_mat_mul(&Self::diag(&sinc_d))?.try_mat_mul(&vt)?;
+        Ok(Self::mat_to_vec(&down_matrix(&term1.try_add(&term2)?)?))
     }
 
     /// `U diag(theta) Aᵀ` from the shared principal-angle step, one rounding per entry.
@@ -1159,7 +1159,7 @@ where
         let q1 = Self::vec_to_mat(base, self.n, self.k);
         let q2 = Self::vec_to_mat(target, self.n, self.k);
         let log = self.log_parts(&q1, &q2)?;
-        let result = log.u.mat_mul(&Self::diag(&log.theta)).mat_mul(&log.a.transpose());
+        let result = log.u.try_mat_mul(&Self::diag(&log.theta))?.try_mat_mul(&log.a.transpose())?;
         Ok(Self::mat_to_vec(&down_matrix(&result)?))
     }
 
@@ -1195,14 +1195,14 @@ where
         for t in &log.theta {
             let (s, c) = Fixed::<S, F>::sincos_at_compute_tier(*t);
             sin_d.push(s);
-            cos_m1.push(Fixed::<S, F>::compute_subtract(c, one));
+            cos_m1.push(Fixed::<S, F>::compute_checked_subtract(c, one)?);
         }
         let q1_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&q1);
         let delta_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&Self::vec_to_mat(tangent, self.n, self.k));
-        let ut_delta = log.u.transpose().mat_mul(&delta_c);
-        let along = q1_c.mat_mul(&log.a).mat_mul(&Self::diag(&sin_d)).mat_mul(&ut_delta);
-        let within = log.u.mat_mul(&Self::diag(&cos_m1)).mat_mul(&ut_delta);
-        let result = delta_c.sub(&along).add(&within);
+        let ut_delta = log.u.transpose().try_mat_mul(&delta_c)?;
+        let along = q1_c.try_mat_mul(&log.a)?.try_mat_mul(&Self::diag(&sin_d))?.try_mat_mul(&ut_delta)?;
+        let within = log.u.try_mat_mul(&Self::diag(&cos_m1))?.try_mat_mul(&ut_delta)?;
+        let result = delta_c.try_sub(&along)?.try_add(&within)?;
         Ok(Self::mat_to_vec(&down_matrix(&result)?))
     }
 }
@@ -1271,34 +1271,34 @@ impl StiefelManifold {
     /// Projection: Δ_tangent = Δ - Q · sym(QᵀΔ) where sym(A) = (A+Aᵀ)/2.
     ///
     /// Compute-tier chain: single downscale at end.
-    fn project_tangent<S: Storage, const F: u32>(q: &FixedMatrix<Fixed<S, F>>, delta: &FixedMatrix<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>>
+    fn project_tangent<S: Storage, const F: u32>(q: &FixedMatrix<Fixed<S, F>>, delta: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        Self::project_tangent_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(q), &ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(delta))
-            .to_fixed_matrix()
+        Self::project_tangent_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(q), &ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(delta))?
+            .try_to_fixed_matrix()
     }
 
     /// [`StiefelManifold::project_tangent`] on compute matrices, not narrowed.
-    fn project_tangent_compute<S: Storage, const F: u32>(q_c: &ComputeMatrix<Fixed<S, F>>, delta_c: &ComputeMatrix<Fixed<S, F>>) -> ComputeMatrix<Fixed<S, F>>
+    fn project_tangent_compute<S: Storage, const F: u32>(q_c: &ComputeMatrix<Fixed<S, F>>, delta_c: &ComputeMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        let qt_delta_c = q_c.transpose().mat_mul(delta_c); // k×k at compute tier
+        let qt_delta_c = q_c.transpose().try_mat_mul(delta_c)?; // k×k at compute tier
         // sym(QᵀΔ) = (QᵀΔ + ΔᵀQ) / 2 at compute tier
-        let sym_c = qt_delta_c.add(&qt_delta_c.transpose()).halve();
+        let sym_c = qt_delta_c.try_add(&qt_delta_c.transpose())?.halve();
         // Δ - Q · sym at compute tier
-        delta_c.sub(&q_c.mat_mul(&sym_c))
+        delta_c.try_sub(&q_c.try_mat_mul(&sym_c)?)
     }
 
     /// First-order log `Δ - Q sym(QᵀΔ)`, `Δ = Q' - Q`, at the compute tier.
-    fn log_compute<S: Storage, const F: u32>(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> ComputeMatrix<Fixed<S, F>>
+    fn log_compute<S: Storage, const F: u32>(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
         let q_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&stiefel_vec_to_mat(base, self.n, self.k));
         let target_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&stiefel_vec_to_mat(target, self.n, self.k));
-        Self::project_tangent_compute(&q_c, &target_c.sub(&q_c))
+        Self::project_tangent_compute(&q_c, &target_c.try_sub(&q_c)?)
     }
 }
 
@@ -1340,20 +1340,30 @@ where
 
         // QR retraction: Q_new = qr(Q + Δ).Q
         // This is a first-order retraction that preserves QᵀQ = I exactly.
-        let q_plus_delta = &q + &delta;
+        // entry by entry: a sum beyond the format is an error here (the `+`
+        // of two matrices panics on it)
+        let mut sum = Vec::with_capacity(self.n * self.k);
+        for r in 0..self.n {
+            for c in 0..self.k {
+                sum.push(q.get(r, c).try_add(delta.get(r, c))?);
+            }
+        }
+        let q_plus_delta = FixedMatrix::<Fixed<S, F>>::from_slice(self.n, self.k, &sum);
         let qr = qr_decompose(&q_plus_delta)?;
 
         // Extract the first k columns of Q from QR
         // qr.q is n×n; we need the first k columns (thin Q)
-        let q_new = FixedMatrix::<Fixed<S, F>>::from_fn(self.n, self.k, |r, c| {
-            // Ensure positive diagonal in R (sign convention for unique QR)
-            let sign = if qr.r.get(c, c).is_negative() {
-                Fixed::from_int(-1)
-            } else {
-                Fixed::one()
-            };
-            qr.q.get(r, c) * sign
-        });
+        // Ensure positive diagonal in R (sign convention for unique QR): a
+        // column whose R diagonal is negative is negated (exactly; the
+        // negative of the word's minimum is an error, not a panic)
+        let mut thin = Vec::with_capacity(self.n * self.k);
+        for r in 0..self.n {
+            for c in 0..self.k {
+                let q_rc = qr.q.get(r, c);
+                thin.push(if qr.r.get(c, c).is_negative() { q_rc.try_neg()? } else { q_rc });
+            }
+        }
+        let q_new = FixedMatrix::<Fixed<S, F>>::from_slice(self.n, self.k, &thin);
 
         Ok(stiefel_mat_to_vec(&q_new))
     }
@@ -1365,7 +1375,7 @@ where
         base: &FixedVector<Fixed<S, F>>,
         target: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(stiefel_mat_to_vec(&down_matrix(&self.log_compute(base, target))?))
+        Ok(stiefel_mat_to_vec(&down_matrix(&self.log_compute(base, target)?)?))
     }
 
     /// `||log_Q(Q')||_F`: the log at the compute tier, its sum of squares
@@ -1376,7 +1386,7 @@ where
         p: &FixedVector<Fixed<S, F>>,
         q: &FixedVector<Fixed<S, F>>,
     ) -> Result<Fixed<S, F>, OverflowDetected> {
-        down(sqrt_c(frobenius_sq_c(&self.log_compute(p, q))?))
+        down(sqrt_c(frobenius_sq_c(&self.log_compute(p, q)?)?))
     }
 
     fn parallel_transport(
@@ -1388,7 +1398,7 @@ where
         // Transport via projection: project tangent onto tangent space at target
         let q_target = stiefel_vec_to_mat(target, self.n, self.k);
         let delta = stiefel_vec_to_mat(tangent, self.n, self.k);
-        let transported = Self::project_tangent(&q_target, &delta);
+        let transported = Self::project_tangent(&q_target, &delta)?;
         Ok(stiefel_mat_to_vec(&transported))
     }
 }

@@ -23,6 +23,10 @@
 //! listed with a reason in `verify/panic_sweep.exempt`, and when a fallible
 //! public function is neither swept nor listed there.
 //!
+//! `PANIC_SWEEP_ORDINARY=1` restricts every value to magnitude about one or
+//! less, to tell a panic on an ordinary input from one on an overflow.
+//! `PANIC_SWEEP_ONLY=<text>` calls only the functions whose id contains the
+//! text, on the inputs of the full run, to reproduce one report quickly.
 //! `PANIC_SWEEP_TRACE=1` adds the library frames between the entry point and
 //! the panic to each report.
 
@@ -54,6 +58,14 @@ pub struct Sweep {
 impl Sweep {
     /// Run one call. `input` is only evaluated when the call panics.
     pub fn run(&mut self, id: &str, format: &str, input: &dyn Fn() -> String, f: impl FnOnce()) {
+        // PANIC_SWEEP_ONLY=<text>: call only the functions whose id contains
+        // the text (the inputs stay the ones of the full run), to reproduce
+        // one report quickly
+        if let Some(only) = only() {
+            if !id.contains(only) {
+                return;
+            }
+        }
         let row = self.rows.entry(id.to_string()).or_default();
         row.0 += 1;
         if catch_unwind(AssertUnwindSafe(f)).is_err() {
@@ -78,6 +90,19 @@ impl Rng {
     }
     fn below(&mut self, n: u64) -> u64 { self.next() % n }
     fn flip(&mut self) -> bool { self.next() & 1 == 1 }
+}
+
+/// `PANIC_SWEEP_ORDINARY=1`: only values of magnitude up to about one (no
+/// whole-word draws, no ends of the word). A panic in such a run is a panic
+/// on an ordinary input, not on an overflow.
+pub fn ordinary() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("PANIC_SWEEP_ORDINARY").is_some())
+}
+
+fn only() -> Option<&'static str> {
+    static ONLY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    ONLY.get_or_init(|| std::env::var("PANIC_SWEEP_ONLY").ok()).as_deref()
 }
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
@@ -240,6 +265,9 @@ macro_rules! binary_suite {
 
             /// A value: the whole word, near an anchor, or small.
             pub fn val(r: &mut Rng, a: &[S]) -> X {
+                if ordinary() {
+                    return X::from_raw(bounded::<S>(r, F));
+                }
                 X::from_raw(match r.below(4) {
                     0 | 1 => near(r, a),
                     2 => bounded::<S>(r, <S as WideInt>::BITS - 1),
@@ -250,6 +278,7 @@ macro_rules! binary_suite {
             /// Entries by regime: 0 small (below 1/16), 1 up to about one,
             /// 2 the whole word, 3 only the ends of the word, zero and one.
             pub fn entry(r: &mut Rng, a: &[S], regime: u64) -> X {
+                let regime = if ordinary() { regime.min(1) } else { regime };
                 X::from_raw(match regime {
                     0 => bounded::<S>(r, F - 4),
                     1 => bounded::<S>(r, F),
@@ -396,6 +425,8 @@ macro_rules! binary_suite {
                         let _ = fv.try_convert::<i32, 10>();
                         let _ = fv.try_convert::<I512, 256>();
                     });
+                    sw.run("FixedVector::try_length", LABEL, &|| hs(&v), || { let _ = fv.try_length(); });
+                    sw.run("FixedMatrix::try_mul_vector", LABEL, &|| format!("{} {}", hm(&m), hs(&v)), || { let _ = m.try_mul_vector(&fv); });
                     sw.run("FixedMatrix::try_convert", LABEL, &|| hm(&m), || {
                         let _ = m.try_convert::<i32, 10>();
                         let _ = m.try_convert::<I512, 256>();
@@ -633,6 +664,7 @@ macro_rules! binary_suite {
                         let metric: &dyn MetricProvider<X> = metric.as_ref();
                         sw.run(&format!("{mname}::metric_inverse"), LABEL, &d, || { let _ = metric.metric_inverse(&p); });
                         if *mname != "EuclideanMetric" {
+                            sw.run(&format!("{mname}::try_metric"), LABEL, &d, || { let _ = metric.try_metric(&p); });
                             sw.run(&format!("{mname}::christoffel_closed_form"), LABEL, &d, || { let _ = metric.christoffel_closed_form(&p); });
                             sw.run(&format!("{mname}::scalar_curvature_closed_form"), LABEL, &d, || { let _ = metric.scalar_curvature_closed_form(&p); });
                         }

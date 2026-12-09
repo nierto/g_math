@@ -23,7 +23,7 @@ use super::FixedVector;
 use super::FixedMatrix;
 use super::tensor::Tensor;
 use super::compute_matrix::{compute_lu_decompose, ComputeMatrix};
-use super::ode::{OdeSystem, rk4_step_compute, state_to_compute};
+use super::ode::{OdeSystem, try_rk4_step_compute, state_to_compute};
 use super::kernels;
 use super::Scalar;
 use crate::fixed_point::fixed_num::{Compute, Fixed, FixedNum};
@@ -68,10 +68,20 @@ pub trait MetricProvider<T: Scalar> {
     fn dimension(&self) -> usize;
     /// Evaluate the metric tensor g_ij at point p.
     fn metric(&self, p: &FixedVector<T>) -> FixedMatrix<T>;
+
+    /// [`metric`](Self::metric) for a metric that can fail at a point (an
+    /// entry that leaves the format, a point outside the chart). Every
+    /// fallible function of this module (`christoffel`, the curvatures, the
+    /// integrators) calls this one and returns its error. The default is
+    /// `Ok(self.metric(p))`: a provider whose `metric` can panic should
+    /// implement `try_metric` and let `metric` call it.
+    fn try_metric(&self, p: &FixedVector<T>) -> Result<FixedMatrix<T>, OverflowDetected> {
+        Ok(self.metric(p))
+    }
     /// Evaluate the inverse metric g^ij at point p.
     /// Default: compute via LU inverse of metric().
     fn metric_inverse(&self, p: &FixedVector<T>) -> Result<FixedMatrix<T>, OverflowDetected> {
-        T::invert_matrix(&self.metric(p))
+        T::invert_matrix(&self.try_metric(p)?)
     }
     /// Closed-form Christoffel symbols, if known analytically.
     ///
@@ -176,7 +186,8 @@ where
     let given_c: Vec<Compute<Fixed<S, F>>> = (0..n * n)
         .map(|e| Fixed::<S, F>::upscale_to_compute(given.get(e / n, e % n).raw()))
         .collect();
-    let wide = compute_lu_decompose(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&provider.metric(p)))
+    let wide = provider.try_metric(p)
+        .and_then(|g| compute_lu_decompose(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&g)))
         .and_then(|lu| lu.inverse());
     let Ok(wide) = wide else { return Ok(given_c) };
     let unit = compute_one_unit::<S, F>();
@@ -184,7 +195,7 @@ where
     for e in 0..n * n {
         let c = wide.get(e / n, e % n);
         let diff = checked_sub(c, given_c[e])?;
-        let diff = if diff < compute_zero::<S, F>() { Fixed::<S, F>::compute_negate(diff) } else { diff };
+        let diff = if diff < compute_zero::<S, F>() { Fixed::<S, F>::compute_checked_negate(diff)? } else { diff };
         if diff > unit { return Ok(given_c); }
         out.push(c);
     }
@@ -224,11 +235,11 @@ where
     // p + h*e_m and p - h*e_m
     let mut p_plus = p.clone();
     let mut p_minus = p.clone();
-    p_plus[m] = p_plus[m] + h;
-    p_minus[m] = p_minus[m] - h;
+    p_plus[m] = p_plus[m].try_add(h)?;
+    p_minus[m] = p_minus[m].try_sub(h)?;
 
-    let g_plus = provider.metric(&p_plus);
-    let g_minus = provider.metric(&p_minus);
+    let g_plus = provider.try_metric(&p_plus)?;
+    let g_minus = provider.try_metric(&p_minus)?;
 
     let mut result = Vec::with_capacity(n * n);
     for i in 0..n {
@@ -363,8 +374,8 @@ where
     for j in 0..n {
         let mut p_plus = p.clone();
         let mut p_minus = p.clone();
-        p_plus[j] = p_plus[j] + h;
-        p_minus[j] = p_minus[j] - h;
+        p_plus[j] = p_plus[j].try_add(h)?;
+        p_minus[j] = p_minus[j].try_sub(h)?;
 
         let gamma_plus = christoffel_compute(provider, &p_plus)?;
         let gamma_minus = christoffel_compute(provider, &p_minus)?;
@@ -540,7 +551,7 @@ where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
     let n = provider.dimension();
-    let g = provider.metric(p);
+    let g = provider.try_metric(p)?;
     let riemann = riemann_compute(provider, p)?;
     let at4 = |a: usize, b: usize, c: usize, d: usize| ((a * n + b) * n + c) * n + d;
     let uc: Vec<Compute<Fixed<S, F>>> = (0..n).map(|i| Fixed::<S, F>::upscale_to_compute(u[i].raw())).collect();
@@ -633,9 +644,9 @@ where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
     /// r² at the compute tier (exact).
-    fn radius_sq_compute(&self) -> Compute<Fixed<S, F>> {
+    fn radius_sq_compute(&self) -> Result<Compute<Fixed<S, F>>, OverflowDetected> {
         let r = Fixed::<S, F>::upscale_to_compute(self.radius.raw());
-        Fixed::<S, F>::compute_multiply(r, r)
+        Fixed::<S, F>::compute_checked_multiply(r, r)
     }
 }
 
@@ -647,16 +658,21 @@ where
 
     /// g = r² [[1, 0], [0, sin²θ]], each entry formed at the compute tier and
     /// rounded once (r² sin²θ was three storage roundings before 0.6.4).
+    /// Panics where `r^2` leaves the format; [`try_metric`](Self::try_metric)
+    /// returns the error.
     fn metric(&self, p: &FixedVector<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>> {
-        // p = [θ, φ]
+        self.try_metric(p).expect("sphere metric: r^2 exceeds the format")
+    }
+
+    fn try_metric(&self, p: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> {
         let (sin_t, _) = Fixed::<S, F>::sincos_at_compute_tier(Fixed::<S, F>::upscale_to_compute(p[0].raw()));
-        let r_sq = self.radius_sq_compute();
-        let g11 = Fixed::<S, F>::compute_multiply(r_sq, Fixed::<S, F>::compute_multiply(sin_t, sin_t));
+        let r_sq = self.radius_sq_compute()?;
+        let g11 = Fixed::<S, F>::compute_checked_multiply(r_sq, Fixed::<S, F>::compute_checked_multiply(sin_t, sin_t)?)?;
         let z = Fixed::ZERO;
-        FixedMatrix::<Fixed<S, F>>::from_slice(2, 2, &[
-            Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(r_sq)), z,
-            z, Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(g11)),
-        ])
+        Ok(FixedMatrix::<Fixed<S, F>>::from_slice(2, 2, &[
+            Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(r_sq)?), z,
+            z, Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(g11)?),
+        ]))
     }
 
     /// Exact Christoffel symbols for S² in (θ, φ) coordinates.
@@ -670,7 +686,9 @@ where
     /// involved; each symbol is rounded to storage once.
     fn christoffel_closed_form(&self, p: &FixedVector<Fixed<S, F>>) -> Option<Tensor<Fixed<S, F>>> {
         let gamma = self.christoffel_closed_form_compute(p)?;
-        Some(round_tensor(&[2, 2, 2], &gamma.data).expect("sphere: Christoffel symbol exceeds storage"))
+        // `None` where a symbol leaves storage (cot near a pole): no closed
+        // form is available there, as for a provider without one
+        round_tensor(&[2, 2, 2], &gamma.data).ok()
     }
 
     #[doc(hidden)]
@@ -678,10 +696,11 @@ where
         let (sin_t, cos_t) = Fixed::<S, F>::sincos_at_compute_tier(Fixed::<S, F>::upscale_to_compute(p[0].raw()));
         let mut data = vec![compute_zero::<S, F>(); 8];
         // Γ^0_{11} = -sin(θ)cos(θ) (radius cancels in Christoffel)
-        data[3] = Fixed::<S, F>::compute_negate(Fixed::<S, F>::compute_multiply(sin_t, cos_t));
         // Γ^1_{01} = Γ^1_{10} = cos(θ)/sin(θ) = cot(θ)
+        data[3] = Fixed::<S, F>::compute_checked_negate(Fixed::<S, F>::compute_checked_multiply(sin_t, cos_t).ok()?).ok()?;
         if sin_t != compute_zero::<S, F>() {
-            let cot_t = Fixed::<S, F>::compute_divide(cos_t, sin_t).expect("sphere: cot(theta) exceeds the compute tier");
+            // `None` where cot(theta) leaves the compute tier (next to a pole)
+            let cot_t = Fixed::<S, F>::compute_divide(cos_t, sin_t).ok()?;
             data[5] = cot_t;
             data[6] = cot_t;
         }
@@ -690,10 +709,12 @@ where
 
     /// Exact scalar curvature for S²: R = 2/r², one rounding.
     fn scalar_curvature_closed_form(&self, _p: &FixedVector<Fixed<S, F>>) -> Option<Fixed<S, F>> {
-        let two = Fixed::<S, F>::compute_add(compute_one::<S, F>(), compute_one::<S, F>());
-        let r = Fixed::<S, F>::compute_divide(two, self.radius_sq_compute())
-            .expect("sphere: 2 / r^2 exceeds the compute tier");
-        Some(Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(r)))
+        // 2 / r^2 as (1 / r^2) doubled: the value 2 itself is beyond the
+        // compute word of a format with few integer bits. `None` where the
+        // curvature leaves the format (r = 0, a tiny radius).
+        let inv = Fixed::<S, F>::compute_divide(compute_one::<S, F>(), self.radius_sq_compute().ok()?).ok()?;
+        let r = Fixed::<S, F>::compute_checked_add(inv, inv).ok()?;
+        Some(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(r).ok()?))
     }
 }
 
@@ -712,17 +733,22 @@ where
     fn dimension(&self) -> usize { 2 }
 
     /// g = (1/y²) I, 1/y² formed at the compute tier and rounded once.
+    /// Panics where `1/y^2` leaves the format (`y = 0`, a tiny `y`);
+    /// [`try_metric`](Self::try_metric) returns the error.
     fn metric(&self, p: &FixedVector<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>> {
+        self.try_metric(p).expect("hyperbolic metric: 1/y^2 exceeds the format")
+    }
+
+    fn try_metric(&self, p: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> {
         // p = [x, y], y > 0
         let y = Fixed::<S, F>::upscale_to_compute(p[1].raw());
-        let scale = Fixed::<S, F>::compute_divide(compute_one::<S, F>(), Fixed::<S, F>::compute_multiply(y, y))
-            .expect("hyperbolic metric: 1/y^2 exceeds the compute tier");
-        let scale = Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(scale));
+        let scale = Fixed::<S, F>::compute_divide(compute_one::<S, F>(), Fixed::<S, F>::compute_checked_multiply(y, y)?)?;
+        let scale = Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(scale)?);
         let z = Fixed::ZERO;
-        FixedMatrix::<Fixed<S, F>>::from_slice(2, 2, &[
+        Ok(FixedMatrix::<Fixed<S, F>>::from_slice(2, 2, &[
             scale, z,
             z, scale,
-        ])
+        ]))
     }
 
     /// Exact Christoffel symbols for H² upper half-plane.
@@ -735,29 +761,30 @@ where
     /// Derived analytically from g = (1/y²)·I.
     fn christoffel_closed_form(&self, p: &FixedVector<Fixed<S, F>>) -> Option<Tensor<Fixed<S, F>>> {
         let gamma = self.christoffel_closed_form_compute(p)?;
-        Some(round_tensor(&[2, 2, 2], &gamma.data).expect("hyperbolic: Christoffel symbol exceeds storage"))
+        // `None` where 1/y leaves storage: no closed form is available there
+        round_tensor(&[2, 2, 2], &gamma.data).ok()
     }
 
     #[doc(hidden)]
     fn christoffel_closed_form_compute(&self, p: &FixedVector<Fixed<S, F>>) -> Option<ComputeChristoffel<Fixed<S, F>>> {
         let y = p[1];
         if y.is_zero() { return None; }
-        let inv_y = Fixed::<S, F>::compute_divide(compute_one::<S, F>(), Fixed::<S, F>::upscale_to_compute(y.raw()))
-            .expect("hyperbolic: 1/y exceeds the compute tier");
+        let inv_y = Fixed::<S, F>::compute_divide(compute_one::<S, F>(), Fixed::<S, F>::upscale_to_compute(y.raw())).ok()?;
+        let neg_inv_y = Fixed::<S, F>::compute_checked_negate(inv_y).ok()?;
         let mut data = vec![compute_zero::<S, F>(); 8];
         // Γ^0_{01} = Γ^0_{10} = -1/y
-        data[1] = Fixed::<S, F>::compute_negate(inv_y);
-        data[2] = Fixed::<S, F>::compute_negate(inv_y);
+        data[1] = neg_inv_y;
+        data[2] = neg_inv_y;
         // Γ^1_{00} = 1/y
         data[4] = inv_y;
         // Γ^1_{11} = -1/y
-        data[7] = Fixed::<S, F>::compute_negate(inv_y);
+        data[7] = neg_inv_y;
         Some(ComputeChristoffel::<Fixed<S, F>> { data })
     }
 
     /// Exact scalar curvature for H²: R = -2.
     fn scalar_curvature_closed_form(&self, _p: &FixedVector<Fixed<S, F>>) -> Option<Fixed<S, F>> {
-        Some(Fixed::from_int(-2))
+        Fixed::try_from_int(-2).ok()
     }
 }
 
@@ -789,17 +816,22 @@ impl<'a, S: Storage, const F: u32> OdeSystem<Fixed<S, F>> for GeodesicOde<'a, Fi
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    fn eval(&self, _t: Fixed<S, F>, state: &FixedVector<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> {
+    /// Panics where the Christoffel symbols or the acceleration leave the
+    /// format (before 0.7.9 a failed Christoffel evaluation gave a zero
+    /// derivative, and the integration went on along a wrong path);
+    /// [`try_eval`](OdeSystem::try_eval) returns the error.
+    fn eval(&self, t: Fixed<S, F>, state: &FixedVector<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> {
+        self.try_eval(t, state).expect("geodesic equation: a term leaves the format")
+    }
+
+    fn try_eval(&self, _t: Fixed<S, F>, state: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         let n = self.provider.dimension();
         let mut x = FixedVector::<Fixed<S, F>>::new(n);
         let mut v = FixedVector::<Fixed<S, F>>::new(n);
         for i in 0..n { x[i] = state[i]; v[i] = state[n + i]; }
 
         // Christoffel symbols at the current position, at the compute tier
-        let gamma = match christoffel_compute(self.provider, &x) {
-            Ok(g) => g,
-            Err(_) => return FixedVector::<Fixed<S, F>>::new(2 * n), // zero on error
-        };
+        let gamma = christoffel_compute(self.provider, &x)?;
 
         let mut dstate = FixedVector::<Fixed<S, F>>::new(2 * n);
         // dx^k/dt = v^k
@@ -813,14 +845,14 @@ where
             let mut acc = Fixed::<S, F>::upscale_to_compute(Fixed::ZERO.raw());
             for i in 0..n {
                 for j in 0..n {
-                    let vv = Fixed::<S, F>::compute_multiply(v_c[i], v_c[j]);
-                    acc = Fixed::<S, F>::compute_add(acc, Fixed::<S, F>::compute_multiply(gamma[(k * n + i) * n + j], vv));
+                    let vv = Fixed::<S, F>::compute_checked_multiply(v_c[i], v_c[j])?;
+                    acc = Fixed::<S, F>::compute_checked_add(acc, Fixed::<S, F>::compute_checked_multiply(gamma[(k * n + i) * n + j], vv)?)?;
                 }
             }
-            dstate[n + k] = Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(Fixed::<S, F>::compute_negate(acc)));
+            dstate[n + k] = Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::compute_checked_negate(acc)?)?);
         }
 
-        dstate
+        Ok(dstate)
     }
 }
 
@@ -848,9 +880,10 @@ where
     let n = provider.dimension();
     // Step k runs from k T / N to (k + 1) T / N, both at the compute tier, so
     // the steps add up to T exactly and each is T / N to 2F bits.
-    let time_at = |k: usize| -> Compute<Fixed<S, F>> {
-        Fixed::<S, F>::compute_mul_div_int(Fixed::<S, F>::upscale_to_compute(total_time.raw()), k as i64, num_steps as i64)
-            .expect("geodesic: num_steps > 0 and the time fits")
+    // `num_steps = 0` is a division by zero, a count beyond i64 an overflow
+    let steps = i64::try_from(num_steps).map_err(|_| OverflowDetected::TierOverflow)?;
+    let time_at = |k: usize| -> Result<Compute<Fixed<S, F>>, OverflowDetected> {
+        Fixed::<S, F>::compute_mul_div_int(Fixed::<S, F>::upscale_to_compute(total_time.raw()), k as i64, steps)
     };
 
     // Build initial state [x, v] at the compute tier
@@ -860,7 +893,7 @@ where
 
     let sys = GeodesicOde::<Fixed<S, F>> { provider };
     let mut points = Vec::with_capacity(num_steps + 1);
-    let mut t = time_at(0);
+    let mut t = time_at(0)?;
 
     // Position from the compute-tier state, rounded once
     let extract_pos = |s: &[Compute<Fixed<S, F>>]| -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
@@ -872,8 +905,8 @@ where
     points.push(initial_point.clone());
 
     for k in 0..num_steps {
-        let t_next = time_at(k + 1);
-        state = rk4_step_compute(&sys, t, &state, Fixed::<S, F>::compute_subtract(t_next, t));
+        let t_next = time_at(k + 1)?;
+        state = try_rk4_step_compute(&sys, t, &state, checked_sub(t_next, t)?)?;
         t = t_next;
         points.push(extract_pos(&state)?);
     }
@@ -922,7 +955,8 @@ where
         let p_next = &curve[step + 1];
 
         // Curve tangent: dx = p_next - p
-        let dx: Vec<Fixed<S, F>> = (0..n).map(|i| p_next[i] - p[i]).collect();
+        let dx: Result<Vec<Fixed<S, F>>, OverflowDetected> = (0..n).map(|i| p_next[i].try_sub(p[i])).collect();
+        let dx = dx?;
 
         // Christoffel at current point, at the compute tier
         let gamma = christoffel_compute(provider, p)?;

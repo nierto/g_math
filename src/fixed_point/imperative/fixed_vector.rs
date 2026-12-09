@@ -96,6 +96,13 @@ where
         Fixed::from_raw(kernels::sqrt_dot::<Fixed<S, F>>(raw, raw).expect("FixedVector::length exceeds storage"))
     }
 
+    /// [`length`](Self::length) returning `Err(TierOverflow)` where the sum
+    /// of squares leaves the compute tier or the length leaves storage.
+    pub fn try_length(&self) -> Result<Fixed<S, F>, OverflowDetected> {
+        let raw = Fixed::raw_slice(&self.data);
+        Ok(Fixed::from_raw(kernels::sqrt_dot::<Fixed<S, F>>(raw, raw)?))
+    }
+
     /// Normalize in place (divide each component by length).
     ///
     /// The sum of squares is exact and its root is taken at the compute tier;

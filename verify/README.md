@@ -70,10 +70,12 @@ and four decimal scales, and prints one `swept` line per function and one
 the list of fallible public functions from the source and fails when one
 panicked and is not listed as `may-panic` in `panic_sweep.exempt`, or is
 neither swept nor listed there as `not-swept`. A `may-panic` line is a known
-breach waiting for its fix; the checker names the ones that stayed quiet in a
-run.
+breach waiting for its fix; the list is empty.
 
-2,000 cases: about 1.7 million calls, 40 seconds.
+2,000 cases: about 1.7 million calls, 50 seconds. `PANIC_SWEEP_ORDINARY=1`
+keeps every value at magnitude about one or less (a panic then is a panic on
+an ordinary input); `PANIC_SWEEP_ONLY=<text>` calls only the functions whose
+id contains the text, on the inputs of the full run.
 
 ## Results and compute-tier margins of `Fixed<S, F>`
 

@@ -24,13 +24,6 @@ use crate::fixed_point::fixed_num::{Compute, Fixed, FixedNum};
 use crate::fixed_point::width::Storage;
 use crate::fixed_point::{I256, I512};
 
-/// The largest value of a storage word.
-fn largest<S: Storage>() -> S {
-    let mut bytes = vec![0xffu8; S::BYTES];
-    bytes[0] = 0x7f;
-    S::from_be_slice(&bytes)
-}
-
 /// The matrix arithmetic the matrix functions run on.
 trait FnMatrix<S: Storage, const F: u32>: Sized
 where
@@ -79,7 +72,7 @@ where
     // reads as the largest value: the functions that scale by it then fail
     // on their own checked arithmetic instead of panicking here.
     fn is_zero(&self) -> bool { self.try_frobenius_norm_compute().map_or(false, |v| v.is_zero()) }
-    fn norm_1(&self) -> Fixed<S, F> { self.try_norm_1_compute().unwrap_or(Fixed::from_raw(largest::<S>())) }
+    fn norm_1(&self) -> Fixed<S, F> { self.try_norm_1_compute().unwrap_or(Fixed::from_raw(super::kernels::largest_storage::<S>())) }
     fn frobenius_below(&self, t: Fixed<S, F>) -> bool { self.try_frobenius_norm_compute().map_or(false, |v| v < t) }
     fn step_below(&self, reference: &Self, bits: u32) -> bool {
         let norm = |m: &Self| -> Option<Self::S> {
@@ -297,7 +290,7 @@ macro_rules! compute_tier_matrix_functions {
             }
             fn pow(a: &FixedMatrix<Self>, p: Self) -> Result<FixedMatrix<Self>, OverflowDetected> {
                 let log_a = log_wide::<$s, $f, _>(&ComputeMatrix::from_fixed_matrix(a))?;
-                to_storage(&exp_wide::<$s, $f, _>(&log_a.scalar_mul(Self::upscale_to_compute(p.raw())))?)
+                to_storage(&exp_wide::<$s, $f, _>(&log_a.try_scalar_mul(Self::upscale_to_compute(p.raw()))?)?)
             }
         }
         impl MatrixFunctionsCompute for Fixed<$s, $f> {

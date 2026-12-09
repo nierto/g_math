@@ -426,6 +426,25 @@ impl<S: Storage, const F: u32> FixedMatrix<Fixed<S, F>>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
+    /// [`mul_vector`](Self::mul_vector) returning `Err(TierOverflow)` where
+    /// an entry of the product leaves the format (the same values otherwise).
+    ///
+    /// Panics if `self.cols() != v.len()`.
+    pub fn try_mul_vector(&self, v: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        assert_eq!(self.cols, v.len(),
+            "FixedMatrix::try_mul_vector: cols ({}) != vector len ({})", self.cols, v.len());
+        let v_raw: Vec<S> = v.as_slice().iter().map(|fp| fp.raw()).collect();
+        let mut result = FixedVector::<Fixed<S, F>>::new(self.rows);
+        for r in 0..self.rows {
+            let row_start = r * self.cols;
+            let row_raw: Vec<S> = self.data[row_start..row_start + self.cols]
+                .iter().map(|fp| fp.raw()).collect();
+            let acc = kernels::try_dot_acc::<Fixed<S, F>>(&row_raw, &v_raw)?;
+            result[r] = Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(acc)?);
+        }
+        Ok(result)
+    }
+
     /// Extract a submatrix starting at (row, col) with given dimensions.
     ///
     /// Panics if the submatrix extends beyond the matrix bounds.

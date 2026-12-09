@@ -22,21 +22,21 @@ The last column says what the item does when it cannot return a value: `error` (
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Canonical (g_math::canonical) | 0 | 2 | 0 | 0 | 5 | 6 | 12 | 25 |
 | Fixed | 3 | 50 | 0 | 3 | 42 | 10 | 28 | 136 |
-| FixedVector | 0 | 6 | 0 | 2 | 6 | 10 | 0 | 24 |
-| FixedMatrix | 0 | 0 | 0 | 0 | 4 | 16 | 0 | 20 |
+| FixedVector | 0 | 6 | 0 | 3 | 6 | 10 | 0 | 25 |
+| FixedMatrix | 0 | 0 | 0 | 0 | 5 | 16 | 0 | 21 |
 | DecimalFixed | 8 | 59 | 0 | 0 | 39 | 31 | 8 | 145 |
 | Fused operations | 0 | 28 | 0 | 0 | 20 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 2 | 1 | 0 | 17 | 52 | 0 | 4 | 76 |
-| Geometry | 0 | 68 | 0 | 20 | 91 | 79 | 5 | 263 |
+| Geometry | 0 | 70 | 0 | 20 | 92 | 79 | 5 | 266 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **47** | **231** | **22** | **64** | **291** | **210** | **87** | **952** |
+| **All** | **47** | **233** | **22** | **65** | **293** | **210** | **87** | **957** |
 
 ## Canonical (g_math::canonical)
 
@@ -221,7 +221,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedVector::is_empty` | Structural |  |  |  |
 | `FixedVector::dot` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `one_rounding_validation.rs` | panics (documented), no fallible form |
 | `FixedVector::length_squared` | Deterministic only | exact integer cases only | `linalg_validation.rs` |  |
-| `FixedVector::length` | Bounded | within 1 unit | `one_rounding_validation.rs` |  |
+| `FixedVector::length` | Bounded | within 1 unit | `one_rounding_validation.rs` | panics; `try_length` returns the error |
+| `FixedVector::try_length` | Bounded | as `length`, which is this plus a panic | `panic_contract_validation.rs` | error |
 | `FixedVector::normalize` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
 | `FixedVector::normalized` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` |  |
 | `FixedVector::try_convert` | Deterministic only | round trip only; the scalar conversion is gated | `cross_format_conversion_validation.rs` | error |
@@ -257,7 +258,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedMatrix::is_square` | Structural |  |  |  |
 | `FixedMatrix::row` | Structural |  |  |  |
 | `FixedMatrix::col` | Structural |  |  |  |
-| `FixedMatrix::mul_vector` | Deterministic only | exact integer cases only | `linalg_validation.rs`, `width_types_validation.rs` | panics (documented), no fallible form |
+| `FixedMatrix::mul_vector` | Deterministic only | exact integer cases only | `linalg_validation.rs`, `width_types_validation.rs` | panics; `try_mul_vector` returns the error |
+| `FixedMatrix::try_mul_vector` | Deterministic only | as `mul_vector` (equality with it is gated; exact integer cases only) | `panic_contract_validation.rs` | error |
 | `FixedMatrix::submatrix` | Structural |  |  | panics (documented), no fallible form |
 | `FixedMatrix::set_submatrix` | Structural |  |  | panics (documented), no fallible form |
 | `FixedMatrix::kronecker` | Deterministic only | exact integer cases only | `linalg_validation.rs`, `width_types_validation.rs` |  |
@@ -616,30 +618,30 @@ The last column says what the item does when it cannot return a value: `error` (
 | `LieGroup` | Type |  |  |  |
 | `differentiation_step` | Structural | returns the step `2^-k` |  |  |
 | `MetricProvider` | Type |  |  |  |
-| `christoffel` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error; **may still panic** |
-| `riemann_curvature` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error; **may still panic** |
-| `ricci_tensor` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error; **may still panic** |
+| `christoffel` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
+| `riemann_curvature` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
+| `ricci_tensor` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
 | `ricci_from_riemann` | Deterministic only | checked to a decimal tolerance only | `l3b_curvature_validation.rs` |  |
-| `scalar_curvature` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error; **may still panic** |
+| `scalar_curvature` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
 | `scalar_from_ricci` | Deterministic only | checked to a decimal tolerance only | `l3b_curvature_validation.rs` |  |
-| `sectional_curvature` | Bounded | within 2 units of the central-difference scheme the function defines (0 for orthogonal directions, 2 for near-parallel ones) | `curvature_compute_tier_validation.rs` | error; **may still panic** |
-| `geodesic_integrate` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error; **may still panic** |
-| `parallel_transport_ode` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error; **may still panic** |
+| `sectional_curvature` | Bounded | within 2 units of the central-difference scheme the function defines (0 for orthogonal directions, 2 for near-parallel ones) | `curvature_compute_tier_validation.rs` | error |
+| `geodesic_integrate` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error |
+| `parallel_transport_ode` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error |
 | `to_homogeneous` | Structural |  |  |  |
-| `from_homogeneous` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` | error; **may still panic** |
+| `from_homogeneous` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` | error |
 | `is_at_infinity` | Structural |  |  |  |
 | `projective_transform` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
 | `projective_transform_homogeneous` | Deterministic only | one case at 0 units | `api_gaps_validation.rs` |  |
 | `compose_projective` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
 | `cross_ratio_1d` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs` | error |
 | `cross_ratio` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
-| `stereo_project` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs` | error; **may still panic** |
+| `stereo_project` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs` | error |
 | `stereo_unproject` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs` | panics (documented), no fallible form |
 | `FiberBundle` | Type |  |  |  |
 | `BundleConnection` | Type |  |  |  |
 | `apply_representation` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
 | `change_chart` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
-| `vector_bundle_curvature` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `vector_bundle_curvature` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `lie_fiber_compute_tier_validation.rs` | error |
 | `EuclideanSpace::dimension` | Structural |  |  |  |
 | `EuclideanSpace::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `EuclideanSpace::norm` | Correctly rounded | nearest, ties toward +infinity | `manifold_compute_tier_validation.rs` |  |
@@ -664,24 +666,24 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SPDManifold::dimension` | Structural |  |  |  |
 | `SPDManifold::inner_product` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | panics (documented), no fallible form |
 | `SPDManifold::norm` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` |  |
-| `SPDManifold::exp_map` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `SPDManifold::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `SPDManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `SPDManifold::parallel_transport` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error; **may still panic** |
+| `SPDManifold::exp_map` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
+| `SPDManifold::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
+| `SPDManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
+| `SPDManifold::parallel_transport` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
 | `Grassmannian::dimension` | Structural |  |  |  |
 | `Grassmannian::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `Grassmannian::norm` | Correctly rounded | nearest, ties toward +infinity (gated inputs) | `manifold_compute_tier_validation.rs` |  |
-| `Grassmannian::exp_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `Grassmannian::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `Grassmannian::distance` | Correctly rounded | nearest, ties toward +infinity (gated inputs) | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `Grassmannian::parallel_transport` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error; **may still panic** |
+| `Grassmannian::exp_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
+| `Grassmannian::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
+| `Grassmannian::distance` | Correctly rounded | nearest, ties toward +infinity (gated inputs) | `manifold_compute_tier_validation.rs` | error |
+| `Grassmannian::parallel_transport` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
 | `StiefelManifold::dimension` | Structural |  |  |  |
 | `StiefelManifold::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `StiefelManifold::norm` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` |  |
-| `StiefelManifold::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
-| `StiefelManifold::log_map` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `StiefelManifold::distance` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error; **may still panic** |
-| `StiefelManifold::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
+| `StiefelManifold::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `StiefelManifold::log_map` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
+| `StiefelManifold::distance` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
+| `StiefelManifold::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `ProductManifold::new` | Structural |  |  |  |
 | `ProductManifold::dimension` | Structural |  |  |  |
 | `ProductManifold::inner_product` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` |  |
@@ -701,7 +703,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SO3::hat_so3` | Structural | places or reads entries |  |  |
 | `SO3::vee_so3` | Structural | places or reads entries |  |  |
 | `SO3::rodrigues_exp` | Bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | `lie_fiber_compute_tier_validation.rs` | error |
-| `SO3::rodrigues_log` | Deterministic only | checked to a decimal tolerance; `lie_log` is the gated entry point | `l4a_lie_group_validation.rs` | error; **may still panic** |
+| `SO3::rodrigues_log` | Deterministic only | checked to a decimal tolerance; `lie_log` is the gated entry point | `l4a_lie_group_validation.rs` | error |
 | `SO3::dimension` | Structural |  |  |  |
 | `SO3::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SO3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
@@ -717,7 +719,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SO3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
 | `SO3::hat` | Structural | places or reads entries |  |  |
 | `SO3::vee` | Structural | places or reads entries |  |  |
-| `SO3::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
+| `SO3::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `SO3::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SO3::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SE3::hat_se3` | Structural | places or reads entries |  |  |
@@ -726,12 +728,12 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SE3::extract_translation` | Structural | places or reads entries |  |  |
 | `SE3::from_rt` | Structural | places or reads entries |  |  |
 | `SE3::se3_exp` | Bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | `lie_fiber_compute_tier_validation.rs` | error |
-| `SE3::se3_log` | Deterministic only | checked by round trip to a decimal tolerance; `lie_log` is the gated entry point | `l4a_lie_group_validation.rs` | error; **may still panic** |
+| `SE3::se3_log` | Deterministic only | checked by round trip to a decimal tolerance; `lie_log` is the gated entry point | `l4a_lie_group_validation.rs` | error |
 | `SE3::dimension` | Structural |  |  |  |
 | `SE3::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SE3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
 | `SE3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SE3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error; **may still panic** |
+| `SE3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
 | `SE3::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `SE3::algebra_dim` | Structural |  |  |  |
 | `SE3::matrix_dim` | Structural |  |  |  |
@@ -739,7 +741,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SE3::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SE3::group_inverse` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SE3::lie_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SE3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error; **may still panic** |
+| `SE3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
 | `SE3::hat` | Structural | places or reads entries |  |  |
 | `SE3::vee` | Structural | places or reads entries |  |  |
 | `SE3::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
@@ -749,29 +751,29 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SOn::vee_son` | Structural | places or reads entries |  |  |
 | `SOn::dimension` | Structural |  |  |  |
 | `SOn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SOn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
-| `SOn::log_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
-| `SOn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `SOn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
+| `SOn::log_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
+| `SOn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `SOn::algebra_dim` | Structural |  |  |  |
 | `SOn::matrix_dim` | Structural |  |  |  |
 | `SOn::identity_element` | Structural | places or reads entries |  |  |
 | `SOn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SOn::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `SOn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
-| `SOn::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `SOn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SOn::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::hat` | Structural | places or reads entries |  |  |
 | `SOn::vee` | Structural | places or reads entries |  |  |
-| `SOn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `SOn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SOn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `GLn::hat_gln` | Structural | places or reads entries |  |  |
 | `GLn::vee_gln` | Structural | places or reads entries |  |  |
 | `GLn::dimension` | Structural |  |  |  |
 | `GLn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `GLn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
-| `GLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
-| `GLn::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `GLn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
+| `GLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `GLn::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `GLn::algebra_dim` | Structural |  |  |  |
 | `GLn::matrix_dim` | Structural |  |  |  |
@@ -782,25 +784,25 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GLn::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `GLn::hat` | Structural | places or reads entries |  |  |
 | `GLn::vee` | Structural | places or reads entries |  |  |
-| `GLn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `GLn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `GLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `On::dimension` | Structural |  |  |  |
 | `On::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `On::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
-| `On::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
-| `On::distance` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
+| `On::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `On::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `On::distance` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::algebra_dim` | Structural |  |  |  |
 | `On::matrix_dim` | Structural |  |  |  |
 | `On::identity_element` | Structural | places or reads entries |  |  |
 | `On::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `On::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
+| `On::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::hat` | Structural | places or reads entries |  |  |
 | `On::vee` | Structural | places or reads entries |  |  |
-| `On::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
+| `On::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::bracket` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `On::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SLn::hat_sln` | Structural | places or reads entries |  |  |
@@ -808,20 +810,20 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SLn::project_traceless` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SLn::dimension` | Structural |  |  |  |
 | `SLn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SLn::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
-| `SLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
-| `SLn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `SLn::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `SLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `SLn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `SLn::algebra_dim` | Structural |  |  |  |
 | `SLn::matrix_dim` | Structural |  |  |  |
 | `SLn::identity_element` | Structural | places or reads entries |  |  |
 | `SLn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SLn::group_inverse` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `SLn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
-| `SLn::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error; **may still panic** |
+| `SLn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SLn::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `SLn::hat` | Structural | places or reads entries |  |  |
 | `SLn::vee` | Structural | places or reads entries |  |  |
-| `SLn::adjoint` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error; **may still panic** |
+| `SLn::adjoint` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `Form::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
@@ -829,14 +831,17 @@ The last column says what the item does when it cannot return a value: `error` (
 | `EuclideanMetric::metric` | Structural | the identity |  |  |
 | `EuclideanMetric::metric_inverse` | Structural | the identity |  | error |
 | `SphereMetric::dimension` | Structural |  |  |  |
-| `SphereMetric::metric` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` |  |
-| `SphereMetric::christoffel_closed_form` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | error; **may still panic** |
-| `SphereMetric::scalar_curvature_closed_form` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | error; **may still panic** |
+| `SphereMetric::metric` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | panics; `try_metric` returns the error |
+| `SphereMetric::try_metric` | Correctly rounded | as `metric`, which is this plus a panic | `curvature_compute_tier_validation.rs`, `panic_contract_validation.rs` | error |
+| `SphereMetric::christoffel_closed_form` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | error |
+| `SphereMetric::scalar_curvature_closed_form` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | error |
 | `HyperbolicMetric::dimension` | Structural |  |  |  |
-| `HyperbolicMetric::metric` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` |  |
-| `HyperbolicMetric::christoffel_closed_form` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | error; **may still panic** |
+| `HyperbolicMetric::metric` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | panics; `try_metric` returns the error |
+| `HyperbolicMetric::try_metric` | Correctly rounded | as `metric`, which is this plus a panic | `curvature_compute_tier_validation.rs`, `panic_contract_validation.rs` | error |
+| `HyperbolicMetric::christoffel_closed_form` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | error |
 | `HyperbolicMetric::scalar_curvature_closed_form` | Deterministic only | no gate names it on this type |  | error |
-| `GeodesicOde::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
+| `GeodesicOde::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  | panics; `try_eval` returns the error |
+| `GeodesicOde::try_eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  | error |
 | `Moebius::new` | Structural |  |  |  |
 | `Moebius::identity` | Structural |  |  |  |
 | `Moebius::apply` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
@@ -885,7 +890,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `OdePoint` | Type |  |  |  |
 | `rk4_step` | Deterministic only | checked against closed forms to a tolerance of a few units or a decimal one | `l2a_ode_validation.rs` |  |
 | `rk4_integrate` | Bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | `ode_compute_state_validation.rs` |  |
-| `rk45_integrate` | Bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | `ode_compute_state_validation.rs` | error; **may still panic** |
+| `rk45_integrate` | Bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | `ode_compute_state_validation.rs` | error |
 | `HamiltonianSystem` | Type |  |  |  |
 | `HamiltonianPoint` | Type |  |  |  |
 | `verlet_step` | Deterministic only | checked against closed forms to a tolerance of a few units or a decimal one | `l2a_ode_validation.rs` |  |

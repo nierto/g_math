@@ -215,6 +215,7 @@ A dynamically-sized vector of fixed-point values.
 | `dot` | Dot product of two vectors at compute tier (tier N+1). |
 | `length_squared` | Squared length (self . self). |
 | `length` | Length (Euclidean norm): the sum of squares and the root at the compute tier, one rounding (was `length_squared().sqrt()`: two roundings, and an overflow once the squared length left storage). |
+| `try_length` | [`length`](Self::length) returning `Err(TierOverflow)` where the sum of squares leaves the compute tier or the length leaves storage. |
 | `normalize` | Normalize in place (divide each component by length). |
 | `normalized` | Return a normalized copy. |
 | `try_convert` | Convert every component to another fixed-point format `Fixed<S2, F2>`. |
@@ -257,6 +258,7 @@ A row-major matrix of fixed-point values of one format.
 | `row` | Extract a row as a FixedVector<Fixed<S, F>>. |
 | `col` | Extract a column as a FixedVector<Fixed<S, F>>. |
 | `mul_vector` | Matrix-vector multiply: y = A * x. |
+| `try_mul_vector` | [`mul_vector`](Self::mul_vector) returning `Err(TierOverflow)` where an entry of the product leaves the format (the same values otherwise). |
 | `submatrix` | Extract a submatrix starting at (row, col) with given dimensions. |
 | `set_submatrix` | Insert a submatrix at position (row, col). |
 | `kronecker` | Kronecker product: A ⊗ B. |
@@ -1073,6 +1075,7 @@ Sphere S^n metric in spherical coordinates.
 | --- | --- |
 | `dimension` |  |
 | `metric` | g = r² [[1, 0], [0, sin²θ]], each entry formed at the compute tier and rounded once (r² sin²θ was three storage roundings before 0.6.4). |
+| `try_metric` |  |
 | `christoffel_closed_form` | Exact Christoffel symbols for S² in (θ, φ) coordinates. |
 | `scalar_curvature_closed_form` | Exact scalar curvature for S²: R = 2/r², one rounding. |
 
@@ -1084,6 +1087,7 @@ Hyperbolic space H^2 metric in the upper half-plane model.
 | --- | --- |
 | `dimension` |  |
 | `metric` | g = (1/y²) I, 1/y² formed at the compute tier and rounded once. |
+| `try_metric` |  |
 | `christoffel_closed_form` | Exact Christoffel symbols for H² upper half-plane. |
 | `scalar_curvature_closed_form` | Exact scalar curvature for H²: R = -2. |
 
@@ -1093,7 +1097,8 @@ ODE system for the geodesic equation on a Riemannian manifold.
 
 | Method | Summary |
 | --- | --- |
-| `eval` |  |
+| `eval` | Panics where the Christoffel symbols or the acceleration leave the format (before 0.7.9 a failed Christoffel evaluation gave a zero derivative, and the integration went on along a wrong path); [`try_eval`](OdeSystem::try_eval) returns the error. |
+| `try_eval` |  |
 
 ### Moebius
 

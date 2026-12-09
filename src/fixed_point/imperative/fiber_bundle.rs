@@ -379,9 +379,10 @@ where
         // once at the end (before 0.6.4 it was rounded after every step).
         let mut fiber: Vec<Compute<Fixed<S, F>>> = (0..k).map(|a| up(initial_fiber[a])).collect();
         for step in 0..base_path.len() - 1 {
-            let dx: Vec<Compute<Fixed<S, F>>> = (0..n)
-                .map(|i| Fixed::<S, F>::compute_subtract(up(base_path[step + 1][i]), up(base_path[step][i])))
+            let dx: Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected> = (0..n)
+                .map(|i| Fixed::<S, F>::compute_checked_subtract(up(base_path[step + 1][i]), up(base_path[step][i])))
                 .collect();
+            let dx = dx?;
             let mut new_fiber = Vec::with_capacity(k);
             for a in 0..k {
                 let mut coeff_dx = Vec::with_capacity(k);
@@ -389,7 +390,7 @@ where
                     let mut acc = Fixed::<S, F>::make_compute_int(0);
                     for i in 0..n {
                         // both factors have zero low FRAC_BITS: the product is exact
-                        acc = Fixed::<S, F>::compute_checked_add(acc, Fixed::<S, F>::compute_multiply(up(self.get_coeff(a, b, i)), dx[i]))?;
+                        acc = Fixed::<S, F>::compute_checked_add(acc, Fixed::<S, F>::compute_checked_multiply(up(self.get_coeff(a, b, i)), dx[i])?)?;
                     }
                     coeff_dx.push(acc);
                 }
@@ -627,7 +628,7 @@ where
                     let c_bj: Vec<S> = (0..k).map(|c| bundle.get_coeff(c, b, j).raw()).collect();
                     let a_cj: Vec<S> = (0..k).map(|c| bundle.get_coeff(a, c, j).raw()).collect();
                     let c_bi: Vec<S> = (0..k).map(|c| bundle.get_coeff(c, b, i).raw()).collect();
-                    let quad = Fixed::<S, F>::compute_subtract(kernels::exact_dot::<Fixed<S, F>>(&a_ci, &c_bj)?, kernels::exact_dot::<Fixed<S, F>>(&a_cj, &c_bi)?);
+                    let quad = Fixed::<S, F>::compute_checked_subtract(kernels::exact_dot::<Fixed<S, F>>(&a_ci, &c_bj)?, kernels::exact_dot::<Fixed<S, F>>(&a_cj, &c_bi)?)?;
                     let quad = Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(quad)?);
 
                     curv.set(&[a, b, i, j], d_i_a_bj - d_j_a_bi + quad);

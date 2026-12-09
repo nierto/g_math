@@ -408,11 +408,13 @@ macro_rules! budgeted_widening_product {
         let b_neg = b.is_negative();
         let abs_a = if a_neg { -a } else { a };
         let abs_b = if b_neg { -b } else { b };
-        assert!(
-            words_bit_length(&abs_a.words) + words_bit_length(&abs_b.words) <= <$acc as WideInt>::BITS - 1,
-            "exact predicate: accumulator width budget violated"
-        );
+        // The magnitudes are at most 2^(BITS/2 - 1) each (the minimum of the
+        // half-width word negates to its own bit pattern, which the unsigned
+        // multiply reads as exactly that power of two), so the product is at
+        // most 2^(BITS - 2) and always fits. The earlier test on the sum of
+        // the bit lengths rejected minimum times minimum, which fits.
         let p = abs_a.$mul(abs_b);
+        assert!(!p.is_negative(), "exact predicate: accumulator width budget violated");
         if a_neg != b_neg { -p } else { p }
     }};
 }

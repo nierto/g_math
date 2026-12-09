@@ -175,3 +175,86 @@ fn integer_ratio_kernels_return_instead_of_panicking() {
     let _ = fused::rms_norm(&x, &x, i128::MAX);
     let _ = fused::rms_norm(&x, &x, i128::MIN);
 }
+
+// ---------------------------------------------------------------------------
+// The geometry layer (converted 2026-12-09): 54 fallible functions panicked
+// where a value left the format, 20 of them on ordinary inputs.
+// ---------------------------------------------------------------------------
+
+mod geometry {
+    use super::*;
+    use g_math::fixed_point::imperative::curvature::{self, HyperbolicMetric, MetricProvider, SphereMetric};
+    use g_math::fixed_point::imperative::lie_group::{LieGroup, SOn, SO3};
+    use g_math::fixed_point::imperative::ode::{self, Rk45Config};
+    use g_math::fixed_point::imperative::projective;
+
+    fn v(raws: &[i32]) -> FixedVector<Q22_10> {
+        FixedVector::from_slice(&raws.iter().map(|r| Q22_10::from_raw(*r)).collect::<Vec<_>>())
+    }
+    const ONE: i32 = 1 << 10;
+
+    #[test]
+    fn metrics_return_their_error_at_a_bad_point() {
+        // the upper half-plane at y = 0: 1 / y^2 does not exist
+        let on_the_boundary = v(&[ONE / 2, 0]);
+        assert_eq!(HyperbolicMetric.try_metric(&on_the_boundary).err(), Some(OverflowDetected::DivisionByZero));
+        assert!(MetricProvider::<Q22_10>::metric_inverse(&HyperbolicMetric, &on_the_boundary).is_err());
+        assert!(curvature::christoffel(&HyperbolicMetric, &on_the_boundary).is_err());
+        // a sphere whose r^2 is beyond the format
+        let huge = SphereMetric { radius: Q22_10::from_raw(i32::MAX) };
+        assert_eq!(huge.try_metric(&v(&[ONE, ONE])).err(), Some(OverflowDetected::TierOverflow));
+        // in range the fallible metric is the metric
+        let unit = SphereMetric { radius: Q22_10::one() };
+        let p = v(&[ONE, ONE / 2]);
+        assert_eq!(unit.try_metric(&p).unwrap().get(1, 1).raw(), unit.metric(&p).get(1, 1).raw());
+    }
+
+    #[test]
+    fn geodesic_integration_reports_a_failed_right_hand_side() {
+        // Before 0.7.9 a failed Christoffel evaluation gave a zero derivative
+        // and the integration went on; with zero steps it panicked.
+        let start = v(&[ONE / 2, 0]);
+        let velocity = v(&[ONE, ONE]);
+        assert!(curvature::geodesic_integrate(&HyperbolicMetric, &start, &velocity, Q22_10::one(), 4).is_err());
+        let inside = v(&[ONE / 2, ONE]);
+        assert_eq!(curvature::geodesic_integrate(&HyperbolicMetric, &inside, &velocity, Q22_10::one(), 0).err(), Some(OverflowDetected::DivisionByZero));
+        assert_eq!(curvature::geodesic_integrate(&HyperbolicMetric, &inside, &velocity, Q22_10::from_raw(ONE / 8), 2).map(|path| path.len()), Ok(3));
+    }
+
+    #[test]
+    fn lie_group_maps_return_their_overflow() {
+        let so3 = SOn { n: 3 };
+        // the skew matrix needs the negative of the minimum
+        assert_eq!(LieGroup::<Q22_10>::lie_exp(&so3, &v(&[i32::MIN, 0, 0])).err(), Some(OverflowDetected::TierOverflow));
+        let big = FixedMatrix::from_slice(3, 3, &[Q22_10::from_raw(i32::MAX); 9]);
+        assert_eq!(LieGroup::<Q22_10>::adjoint(&SO3, &big, &v(&[i32::MAX, i32::MAX, i32::MAX])).err(), Some(OverflowDetected::TierOverflow));
+        // in range the adjoint of SO(3) is the matrix-vector product
+        let id = FixedMatrix::from_slice(3, 3, &[
+            Q22_10::one(), Q22_10::ZERO, Q22_10::ZERO, Q22_10::ZERO, Q22_10::one(), Q22_10::ZERO, Q22_10::ZERO, Q22_10::ZERO, Q22_10::one(),
+        ]);
+        let w = v(&[3 * ONE, -ONE, ONE / 4]);
+        assert_eq!(LieGroup::<Q22_10>::adjoint(&SO3, &id, &w).unwrap().as_slice()[1].raw(), -ONE);
+        assert_eq!(id.try_mul_vector(&w).unwrap().as_slice(), id.mul_vector(&w).as_slice());
+        assert!(big.try_mul_vector(&v(&[i32::MAX, i32::MAX, i32::MAX])).is_err());
+        assert_eq!(w.try_length().unwrap().raw(), w.length().raw());
+        assert!(v(&[i32::MAX, i32::MAX]).try_length().is_err());
+    }
+
+    #[test]
+    fn projective_and_ode_entry_points_return_their_overflow() {
+        // the largest value over the smallest: beyond the format
+        assert_eq!(projective::from_homogeneous(&v(&[i32::MAX, 1])).err(), Some(OverflowDetected::TierOverflow));
+        assert_eq!(projective::from_homogeneous(&v(&[6 * ONE, 2 * ONE])).unwrap().as_slice()[0].raw(), 3 * ONE);
+        assert!(projective::stereo_project(&v(&[i32::MAX, i32::MIN])).is_err());
+
+        // a step cap that would leave the format is the largest step
+        let config = Rk45Config::new(Q22_10::from_raw(4), Q22_10::from_raw(i32::MAX));
+        assert_eq!(config.h_max.raw(), i32::MAX);
+        assert_eq!(Rk45Config::new(Q22_10::from_raw(4), Q22_10::one()).h_max.raw(), 16 * ONE);
+        // x' = x from the top of the format: the first stage leaves it
+        let system = ode::ode_fn(|_t: Q22_10, x: &FixedVector<Q22_10>| x.clone());
+        let config = Rk45Config::new(Q22_10::from_raw(4), Q22_10::one());
+        assert!(ode::rk45_integrate(&system, &v(&[i32::MAX]), Q22_10::ZERO, Q22_10::one(), &config).is_err());
+        assert!(ode::rk45_integrate(&system, &v(&[ONE]), Q22_10::ZERO, Q22_10::from_raw(ONE / 4), &config).is_ok());
+    }
+}

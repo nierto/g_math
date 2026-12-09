@@ -64,12 +64,14 @@ FixedVector | FixedVector | from_f32_slice | rounded | truncation toward zero, p
 FixedVector | FixedVector | dot rotate_pairs | rounded | nearest, ties toward +infinity, from the exact sum of products | one_rounding_validation.rs
 FixedVector | FixedVector | dot_precise length_squared | deterministic | exact integer cases only | linalg_validation.rs#dot_precise
 FixedVector | FixedVector | length metric_distance_safe | bounded | within 1 unit | one_rounding_validation.rs
+FixedVector | FixedVector | try_length | bounded | as `length`, which is this plus a panic | panic_contract_validation.rs
 FixedVector | FixedVector | normalize normalized cross | rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | projective_tensor_compute_tier_validation.rs
 FixedVector | FixedVector | length_fused distance_to | deterministic | checked against `length` to a decimal tolerance | fused_ops_validation.rs
 FixedVector | FixedVector | outer_product | deterministic | exact integer cases only | linalg_validation.rs
 FixedVector | FixedVector | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedVector
 FixedMatrix | FixedMatrix | new rows cols get set from_slice from_fn identity diagonal transpose is_square row col submatrix set_submatrix swap_rows | structural | |
 FixedMatrix | FixedMatrix | trace mul_vector kronecker | deterministic | exact integer cases only | linalg_validation.rs#mul_vector width_types_validation.rs
+FixedMatrix | FixedMatrix | try_mul_vector | deterministic | as `mul_vector` (equality with it is gated; exact integer cases only) | panic_contract_validation.rs
 FixedMatrix | FixedMatrix | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedMatrix
 
 # ---------------------------------------------------------------------------
@@ -153,7 +155,7 @@ Linear* | Fixed | * | deterministic | `MatrixFunctions` trait plumbing; gated on
 Geometry | * | dimension algebra_dim matrix_dim base_dim fiber_dim | structural | |
 Geometry | * | hat vee identity_element | structural | places or reads entries |
 Geometry | * | exp_map log_map distance parallel_transport inner_product norm compose group_inverse lie_exp lie_log adjoint bracket act | deterministic | no reference gate in storage units (round trips or decimal tolerances only) |
-Geometry | * | eval | deterministic | evaluation node of the exact evaluator; gated through the map it implements |
+Geometry | * | eval try_eval | deterministic | evaluation node of the exact evaluator; gated through the map it implements |
 Geometry | - | differentiation_step | structural | returns the step `2^-k` |
 Geometry | - | christoffel riemann_curvature ricci_tensor scalar_curvature | rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | curvature_compute_tier_validation.rs
 Geometry | - | sectional_curvature | bounded | within 2 units of the central-difference scheme the function defines (0 for orthogonal directions, 2 for near-parallel ones) | curvature_compute_tier_validation.rs
@@ -199,6 +201,8 @@ Geometry | SLn | distance group_inverse adjoint | bounded | within 1 unit | lie_
 Geometry | EuclideanMetric | metric metric_inverse | structural | the identity |
 Geometry | SphereMetric | metric christoffel_closed_form scalar_curvature_closed_form | rounded | nearest, ties toward +infinity | curvature_compute_tier_validation.rs
 Geometry | HyperbolicMetric | metric christoffel_closed_form | rounded | nearest, ties toward +infinity | curvature_compute_tier_validation.rs
+Geometry | SphereMetric | try_metric | rounded | as `metric`, which is this plus a panic | curvature_compute_tier_validation.rs#metric( panic_contract_validation.rs
+Geometry | HyperbolicMetric | try_metric | rounded | as `metric`, which is this plus a panic | curvature_compute_tier_validation.rs#metric( panic_contract_validation.rs
 Geometry | HyperbolicMetric | scalar_curvature_closed_form | deterministic | no gate names it on this type |
 Geometry | Moebius | new identity to_matrix | structural | |
 Geometry | Moebius | apply compose determinant | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs

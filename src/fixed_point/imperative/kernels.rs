@@ -281,8 +281,18 @@ pub(crate) fn compute_product<T: FixedNum>(a: Compute<T>, b: Compute<T>) -> Resu
 // ============================================================================
 
 #[inline]
+/// `|v|` as a magnitude for comparisons and thresholds. The compute word's
+/// minimum has no positive twin (negating it panicked); its magnitude reads
+/// as the word's maximum, one compute unit below the true value, which
+/// orders it above every other magnitude and cannot reach storage either way.
 pub(crate) fn compute_abs<T: FixedNum>(v: Compute<T>) -> Compute<T> {
-    if v.is_negative() { T::compute_negate(v) } else { v }
+    if !v.is_negative() {
+        return v;
+    }
+    match T::compute_checked_negate(v) {
+        Ok(n) => n,
+        Err(_) => T::compute_checked_negate(v.checked_add_wide(Compute::<T>::one()).unwrap_or(v)).unwrap_or(v),
+    }
 }
 
 #[inline]
@@ -598,11 +608,30 @@ where
 /// `sqrt(sum a_i b_i)` with the sum and the root at the compute tier and one
 /// rounding to storage. `Err(DomainError)` for a negative sum.
 pub(crate) fn sqrt_dot<T: FixedNum>(a: &[T::Storage], b: &[T::Storage]) -> Result<T::Storage, OverflowDetected> {
-    let acc = dot_acc::<T>(a, b);
+    let acc = try_dot_acc::<T>(a, b)?;
     if acc.is_negative() {
         return Err(OverflowDetected::DomainError);
     }
     T::downscale_to_storage(T::sqrt_at_compute_tier(acc))
+}
+
+/// [`dot_acc`] returning `Err(TierOverflow)` where the sum leaves the compute
+/// tier: the same exact integer, through the same fast path when its bound
+/// holds.
+#[inline]
+pub(crate) fn try_dot_acc<T: FixedNum>(a: &[T::Storage], b: &[T::Storage]) -> Result<Compute<T>, OverflowDetected> {
+    assert_eq!(a.len(), b.len(), "compute_tier_dot_raw: length mismatch");
+    match T::Storage::dot_acc_fast(a, b) {
+        Some(acc) => Ok(acc),
+        None => exact_dot::<T>(a, b),
+    }
+}
+
+/// The largest value of a storage word.
+pub(crate) fn largest_storage<S: Storage>() -> S {
+    let mut bytes = vec![0xffu8; S::BYTES];
+    bytes[0] = 0x7f;
+    S::from_be_slice(&bytes)
 }
 
 /// [`dot`] on raw slices.

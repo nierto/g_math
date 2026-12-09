@@ -36,6 +36,15 @@ use crate::fixed_point::core_types::errors::OverflowDetected;
 pub trait OdeSystem<T: Scalar> {
     /// Evaluate f(t, x) → dx/dt.
     fn eval(&self, t: T, x: &FixedVector<T>) -> FixedVector<T>;
+
+    /// [`eval`](Self::eval) for a right-hand side that can fail (a value that
+    /// leaves the format, a point outside its domain). The fallible
+    /// integrators (`rk45_integrate`, `geodesic_integrate`) call this one and
+    /// return its error. The default is `Ok(self.eval(t, x))`: a system whose
+    /// `eval` can panic should implement `try_eval` and let `eval` call it.
+    fn try_eval(&self, t: T, x: &FixedVector<T>) -> Result<FixedVector<T>, OverflowDetected> {
+        Ok(self.eval(t, x))
+    }
 }
 
 /// A boxed closure implementing OdeSystem for convenience.
@@ -92,9 +101,8 @@ where
     state_to_storage(&rk4_step_compute(sys, Fixed::<S, F>::upscale_to_compute(t.raw()), &x_c, Fixed::<S, F>::upscale_to_compute(h.raw())))
 }
 
-/// One RK4 step on a state held at the compute tier: `t`, `x` and `h` are
-/// compute raws, the right-hand side sees them rounded to storage, and the
-/// new state `x + (h/6)(k1 + 2k2 + 2k3 + k4)` stays at the compute tier.
+/// One RK4 step at the compute tier; panics where a stage leaves the format
+/// (the infallible integrators' core).
 pub(crate) fn rk4_step_compute<S: Storage, const F: u32, Sys: OdeSystem<Fixed<S, F>>>(
     sys: &Sys,
     t: Compute<Fixed<S, F>>,
@@ -104,40 +112,57 @@ pub(crate) fn rk4_step_compute<S: Storage, const F: u32, Sys: OdeSystem<Fixed<S,
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let t_s = time_to_storage(t);
-    let t_half = time_to_storage(Fixed::<S, F>::compute_add(t, scale(h, 1, 2)));
-    let t_full = time_to_storage(Fixed::<S, F>::compute_add(t, h));
+    try_rk4_step_compute(sys, t, x, h).expect("rk4: a stage leaves the format")
+}
 
-    let k1 = sys.eval(t_s, &state_to_storage(x));
-    let k2 = sys.eval(t_half, &state_to_storage(&stage(x, h, &[(1, 2, &k1)])));
-    let k3 = sys.eval(t_half, &state_to_storage(&stage(x, h, &[(1, 2, &k2)])));
-    let k4 = sys.eval(t_full, &state_to_storage(&stage(x, h, &[(1, 1, &k3)])));
+/// One RK4 step on a state held at the compute tier: `t`, `x` and `h` are
+/// compute raws, the right-hand side sees them rounded to storage, and the
+/// new state `x + (h/6)(k1 + 2k2 + 2k3 + k4)` stays at the compute tier.
+/// One RK4 step at the compute tier, every operation checked: the error of
+/// the right-hand side or `TierOverflow` where a stage leaves the format.
+pub(crate) fn try_rk4_step_compute<S: Storage, const F: u32, Sys: OdeSystem<Fixed<S, F>>>(
+    sys: &Sys,
+    t: Compute<Fixed<S, F>>,
+    x: &[Compute<Fixed<S, F>>],
+    h: Compute<Fixed<S, F>>,
+) -> Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let t_s = try_time_to_storage(t)?;
+    let t_half = try_time_to_storage(Fixed::<S, F>::compute_checked_add(t, scale(h, 1, 2)?)?)?;
+    let t_full = try_time_to_storage(Fixed::<S, F>::compute_checked_add(t, h)?)?;
+
+    let k1 = sys.try_eval(t_s, &try_state_to_storage(x)?)?;
+    let k2 = sys.try_eval(t_half, &try_state_to_storage(&stage(x, h, &[(1, 2, &k1)])?)?)?;
+    let k3 = sys.try_eval(t_half, &try_state_to_storage(&stage(x, h, &[(1, 2, &k2)])?)?)?;
+    let k4 = sys.try_eval(t_full, &try_state_to_storage(&stage(x, h, &[(1, 1, &k3)])?)?)?;
 
     stage(x, h, &[(1, 6, &k1), (2, 6, &k2), (2, 6, &k3), (1, 6, &k4)])
 }
 
 /// `c * num / den` at the compute tier.
-fn scale<S: Storage, const F: u32>(c: Compute<Fixed<S, F>>, num: i64, den: i64) -> Compute<Fixed<S, F>>
+fn scale<S: Storage, const F: u32>(c: Compute<Fixed<S, F>>, num: i64, den: i64) -> Result<Compute<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    Fixed::<S, F>::compute_mul_div_int(c, num, den).expect("ode: stage term exceeds the compute tier")
+    Fixed::<S, F>::compute_mul_div_int(c, num, den)
 }
 
 /// `x + h * sum_j k_j * num_j / den_j` per component, every product, quotient
 /// and sum at the compute tier: nothing is rounded to storage, so a stage or
 /// a step update is one compute-tier value (Runge-Kutta coefficients, the
 /// step and the state are never rounded to storage on their own).
-fn stage<S: Storage, const F: u32>(x: &[Compute<Fixed<S, F>>], h: Compute<Fixed<S, F>>, terms: &[(i64, i64, &FixedVector<Fixed<S, F>>)]) -> Vec<Compute<Fixed<S, F>>>
+fn stage<S: Storage, const F: u32>(x: &[Compute<Fixed<S, F>>], h: Compute<Fixed<S, F>>, terms: &[(i64, i64, &FixedVector<Fixed<S, F>>)]) -> Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
     (0..x.len()).map(|i| {
         let mut acc = Fixed::<S, F>::upscale_to_compute(Fixed::ZERO.raw());
         for &(num, den, k) in terms {
-            acc = Fixed::<S, F>::compute_add(acc, scale(Fixed::<S, F>::upscale_to_compute(k[i].raw()), num, den));
+            acc = Fixed::<S, F>::compute_checked_add(acc, scale(Fixed::<S, F>::upscale_to_compute(k[i].raw()), num, den)?)?;
         }
-        Fixed::<S, F>::compute_add(x[i], Fixed::<S, F>::compute_multiply(acc, h))
+        Fixed::<S, F>::compute_checked_add(x[i], Fixed::<S, F>::compute_checked_multiply(acc, h)?)
     }).collect()
 }
 
@@ -160,11 +185,21 @@ where
 }
 
 /// A compute-tier time rounded to storage for the right-hand side.
-fn time_to_storage<S: Storage, const F: u32>(t: Compute<Fixed<S, F>>) -> Fixed<S, F>
+fn try_time_to_storage<S: Storage, const F: u32>(t: Compute<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(t))
+    Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(t)?))
+}
+
+/// [`state_to_storage`] returning `Err(TierOverflow)` where a component
+/// leaves storage.
+pub(crate) fn try_state_to_storage<S: Storage, const F: u32>(x: &[Compute<Fixed<S, F>>]) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let values: Result<Vec<Fixed<S, F>>, OverflowDetected> = x.iter().map(|&v| Fixed::<S, F>::downscale_to_storage(v).map(Fixed::from_raw)).collect();
+    Ok(FixedVector::<Fixed<S, F>>::from_slice(&values?))
 }
 
 /// Integrate an ODE from t0 to t_end using fixed-step RK4.
@@ -235,7 +270,11 @@ where
             tol,
             h_init,
             h_min,
-            h_max: h_init.mul_count(16),
+            // 16 h, or the largest step the format holds where 16 h leaves it
+            // (the constructor panicked there)
+            h_max: Fixed::<S, F>::compute_mul_div_int(Fixed::<S, F>::upscale_to_compute(h_init.raw()), 16, 1)
+                .and_then(Fixed::<S, F>::downscale_to_storage)
+                .map_or_else(|_| Fixed::from_raw(kernels::largest_storage::<S>()), Fixed::from_raw),
             max_steps: 100_000,
         }
     }
@@ -280,16 +319,16 @@ where
     for _ in 0..config.max_steps {
         if t >= t_end { break; }
 
-        let remaining = t_end - t;
+        let remaining = t_end.try_sub(t)?;
         let step = if remaining < h { remaining } else { h };
         if step.is_zero() { break; }
 
         // Compute RK45 stages (Dormand-Prince Butcher tableau)
-        let (x4, x5) = dp45_pair(sys, t, &x, step);
+        let (x4, x5) = dp45_pair(sys, t, &x, step)?;
 
         // Error estimate: ||x5 - x4|| (infinity norm for cheapness), at the
         // compute tier
-        let err = inf_norm_diff(&x5, &x4);
+        let err = inf_norm_diff(&x5, &x4)?;
 
         if err > tol {
             // Reject step, halve h
@@ -301,15 +340,17 @@ where
 
         // Accept step (use the 5th-order solution)
         x = x5;
-        t = t + step;
-        trajectory.push(OdePoint::<Fixed<S, F>> { t, x: state_to_storage(&x) });
+        t = t.try_add(step)?;
+        trajectory.push(OdePoint::<Fixed<S, F>> { t, x: try_state_to_storage(&x)? });
 
         // Adjust step size
         // err < tol / 32, without dividing: tol / 32 rounds to zero for a
         // tolerance of a few units (the step could then never grow)
         let err32 = Fixed::<S, F>::compute_mul_div_int(err, 32, 1);
         if matches!(err32, Ok(e) if e < tol) {
-            h = h + h; // double
+            // double, up to the cap; a step whose double leaves the format
+            // is already at its largest
+            h = h.try_add(h).unwrap_or(config.h_max);
             if h > config.h_max { h = config.h_max; }
         }
         // else keep h
@@ -327,7 +368,7 @@ fn dp45_pair<S: Storage, const F: u32, Sys: OdeSystem<Fixed<S, F>>>(
     t: Fixed<S, F>,
     x: &[Compute<Fixed<S, F>>],
     h: Fixed<S, F>,
-) -> (Vec<Compute<Fixed<S, F>>>, Vec<Compute<Fixed<S, F>>>)
+) -> Result<(Vec<Compute<Fixed<S, F>>>, Vec<Compute<Fixed<S, F>>>), OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
@@ -337,35 +378,36 @@ where
     // fraction bits).
     let t_c = Fixed::<S, F>::upscale_to_compute(t.raw());
     let h_c = Fixed::<S, F>::upscale_to_compute(h.raw());
-    let at = |num: i64, den: i64| time_to_storage(Fixed::<S, F>::compute_add(t_c, scale(h_c, num, den)));
-    let st = |terms: &[(i64, i64, &FixedVector<Fixed<S, F>>)]| state_to_storage(&stage(x, h_c, terms));
+    let at = |num: i64, den: i64| try_time_to_storage(Fixed::<S, F>::compute_checked_add(t_c, scale(h_c, num, den)?)?);
+    let st = |terms: &[(i64, i64, &FixedVector<Fixed<S, F>>)]| try_state_to_storage(&stage(x, h_c, terms)?);
+    let t_end = t.try_add(h)?;
 
-    let k1 = sys.eval(t, &state_to_storage(x));
-    let k2 = sys.eval(at(1, 5), &st(&[(1, 5, &k1)]));
-    let k3 = sys.eval(at(3, 10), &st(&[(3, 40, &k1), (9, 40, &k2)]));
-    let k4 = sys.eval(at(4, 5), &st(&[(44, 45, &k1), (-56, 15, &k2), (32, 9, &k3)]));
-    let k5 = sys.eval(at(8, 9), &st(&[
+    let k1 = sys.try_eval(t, &try_state_to_storage(x)?)?;
+    let k2 = sys.try_eval(at(1, 5)?, &st(&[(1, 5, &k1)])?)?;
+    let k3 = sys.try_eval(at(3, 10)?, &st(&[(3, 40, &k1), (9, 40, &k2)])?)?;
+    let k4 = sys.try_eval(at(4, 5)?, &st(&[(44, 45, &k1), (-56, 15, &k2), (32, 9, &k3)])?)?;
+    let k5 = sys.try_eval(at(8, 9)?, &st(&[
         (19372, 6561, &k1), (-25360, 2187, &k2), (64448, 6561, &k3), (-212, 729, &k4),
-    ]));
-    let k6 = sys.eval(t + h, &st(&[
+    ])?)?;
+    let k6 = sys.try_eval(t_end, &st(&[
         (9017, 3168, &k1), (-355, 33, &k2), (46732, 5247, &k3), (49, 176, &k4), (-5103, 18656, &k5),
-    ]));
+    ])?)?;
 
     // 5th-order solution (b weights)
     let x5 = stage(x, h_c, &[
         (35, 384, &k1), (500, 1113, &k3), (125, 192, &k4), (-2187, 6784, &k5), (11, 84, &k6),
-    ]);
+    ])?;
     // 4th-order solution (b* weights) including b*7 k7, k7 = f(t + h, x5)
     // (first-same-as-last). Before 0.6.4 the 1/40 k7 term was left out, so
     // the b* weights summed to 39/40 and |x5 - x4| carried a constant h k / 40
     // instead of the local error the step controller needs.
-    let k7 = sys.eval(t + h, &state_to_storage(&x5));
+    let k7 = sys.try_eval(t_end, &try_state_to_storage(&x5)?)?;
     let x4 = stage(x, h_c, &[
         (5179, 57600, &k1), (7571, 16695, &k3), (393, 640, &k4), (-92097, 339200, &k5),
         (187, 2100, &k6), (1, 40, &k7),
-    ]);
+    ])?;
 
-    (x4, x5)
+    Ok((x4, x5))
 }
 
 // ============================================================================
@@ -433,16 +475,16 @@ where
     // Half-step momentum (h/2 at the compute tier: a raw shift floored h/2
     // for an odd raw h)
     let f0 = sys.force(&q_s, &state_to_storage(p));
-    let p_half = stage(p, h, &[(1, 2, &f0)]);
+    let p_half = stage(p, h, &[(1, 2, &f0)]).expect("verlet: a stage leaves the format");
     let p_half_s = state_to_storage(&p_half);
 
     // Full-step position
     let v_half = sys.velocity(&q_s, &p_half_s);
-    let q_new = stage(q, h, &[(1, 1, &v_half)]);
+    let q_new = stage(q, h, &[(1, 1, &v_half)]).expect("verlet: a stage leaves the format");
 
     // Half-step momentum (at new position)
     let f1 = sys.force(&state_to_storage(&q_new), &p_half_s);
-    let p_new = stage(&p_half, h, &[(1, 2, &f1)]);
+    let p_new = stage(&p_half, h, &[(1, 2, &f1)]).expect("verlet: a stage leaves the format");
 
     (q_new, p_new)
 }
@@ -545,7 +587,7 @@ where
 
 /// Infinity norm of the difference of two compute-tier vectors:
 /// max_i |a[i] - b[i]|, at the compute tier.
-fn inf_norm_diff<S: Storage, const F: u32>(a: &[Compute<Fixed<S, F>>], b: &[Compute<Fixed<S, F>>]) -> Compute<Fixed<S, F>>
+fn inf_norm_diff<S: Storage, const F: u32>(a: &[Compute<Fixed<S, F>>], b: &[Compute<Fixed<S, F>>]) -> Result<Compute<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
@@ -553,10 +595,10 @@ where
     let zero = Fixed::<S, F>::upscale_to_compute(Fixed::ZERO.raw());
     let mut max_val = zero;
     for i in 0..a.len() {
-        let d = Fixed::<S, F>::compute_subtract(a[i], b[i]);
-        let d = if d < zero { Fixed::<S, F>::compute_negate(d) } else { d };
+        let d = Fixed::<S, F>::compute_checked_subtract(a[i], b[i])?;
+        let d = if d < zero { Fixed::<S, F>::compute_checked_negate(d)? } else { d };
         if d > max_val { max_val = d; }
     }
-    max_val
+    Ok(max_val)
 }
 

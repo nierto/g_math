@@ -106,10 +106,8 @@ jobs:
           target/release/panic_sweep 20261208 2000 > /tmp/sweep-pinned.out
           python3 check_panic_sweep.py /tmp/sweep-pinned.out
 
-      # A fresh seed can reach a panic the pinned one does not. In the geometry
-      # layer that is expected until its functions are converted (they are
-      # listed function by function in panic_sweep.exempt): add the line.
-      # Anywhere else it is a new defect.
+      # A fresh seed can reach a panic the pinned one does not: a new defect,
+      # to fix at its root (PANIC_SWEEP_ONLY and PANIC_SWEEP_TRACE reproduce it).
       - name: Fresh seed
         working-directory: verify
         run: |

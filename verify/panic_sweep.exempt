@@ -8,68 +8,9 @@
 #
 # A line here is a debt, not a permission: remove it when the function is
 # fixed (the checker reports may-panic lines that did not panic in a run).
-# Found 2026-12-08 by the first sweeps (seeds 7, 20261208, 31337, 99).
-
-# Geometry, curvature, ODE, projective maps and bundles: arithmetic on
-# storage and compute values with the panicking operators and helpers
-# (`+ - * /`, `compute_add`, `compute_multiply`, `round_to_storage`,
-# `ComputeMatrix::mat_mul`, the metric providers' `expect`) inside functions
-# that return Result. They panic where a value leaves the format instead of
-# returning TierOverflow.
-may-panic curvature::christoffel unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic curvature::geodesic_integrate unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic curvature::parallel_transport_ode unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic curvature::ricci_tensor unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic curvature::riemann_curvature unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic curvature::scalar_curvature unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic curvature::sectional_curvature unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic fiber_bundle::vector_bundle_curvature unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic GLn::adjoint unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic GLn::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic GLn::exp_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic GLn::log_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic Grassmannian::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic Grassmannian::exp_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic Grassmannian::log_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic Grassmannian::parallel_transport unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic HyperbolicMetric::christoffel_closed_form unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic HyperbolicMetric::metric_inverse unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic ode::rk45_integrate unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic On::adjoint unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic On::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic On::exp_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic On::lie_exp unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic On::log_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic projective::from_homogeneous unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic projective::stereo_project unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SE3::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SE3::lie_log unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SE3::se3_log unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SLn::adjoint unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SLn::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SLn::exp_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SLn::lie_exp unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SLn::lie_log unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SLn::log_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SO3::adjoint unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SO3::rodrigues_log unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SOn::adjoint unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SOn::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SOn::exp_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SOn::lie_exp unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SOn::lie_log unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SOn::log_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SPDManifold::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SPDManifold::exp_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SPDManifold::log_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SPDManifold::parallel_transport unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SphereMetric::christoffel_closed_form unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SphereMetric::metric_inverse unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic SphereMetric::scalar_curvature_closed_form unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic StiefelManifold::distance unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic StiefelManifold::exp_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic StiefelManifold::log_map unchecked arithmetic inside a fallible function: panics where a value leaves the format
-may-panic StiefelManifold::parallel_transport unchecked arithmetic inside a fallible function: panics where a value leaves the format
+# The first sweeps (2026-12-08) listed 54 functions of the geometry layer as
+# may-panic; all were converted to checked arithmetic on 2026-12-09 and the
+# list is empty.
 
 # The trait behind matrix_exp / matrix_sqrt / matrix_log / matrix_pow, which
 # are swept: the same code, entered one level lower.
@@ -80,3 +21,4 @@ not-swept Fixed.MatrixFunctions::pow MatrixFunctions plumbing behind matrix_pow,
 not-swept Fixed::exp_compute MatrixFunctionsCompute plumbing behind matrix_exp, which is swept
 not-swept Fixed::sqrt_compute MatrixFunctionsCompute plumbing behind matrix_sqrt, which is swept
 not-swept Fixed::log_compute MatrixFunctionsCompute plumbing behind matrix_log, which is swept
+not-swept GeodesicOde::try_eval no public constructor; reached through curvature::geodesic_integrate, which is swept

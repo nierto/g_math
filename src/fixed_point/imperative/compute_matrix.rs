@@ -81,6 +81,16 @@ where
         })
     }
 
+    /// [`to_fixed_matrix`](Self::to_fixed_matrix) returning
+    /// `Err(TierOverflow)` where an entry leaves storage.
+    pub fn try_to_fixed_matrix(&self) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> {
+        let mut values = Vec::with_capacity(self.data.len());
+        for v in &self.data {
+            values.push(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(*v)?));
+        }
+        Ok(FixedMatrix::<Fixed<S, F>>::from_slice(self.rows, self.cols, &values))
+    }
+
     #[inline]
     pub fn rows(&self) -> usize { self.rows }
     #[inline]
@@ -210,6 +220,20 @@ where
             let row: Vec<Compute<Fixed<S, F>>> = (0..self.cols).map(|c| self.get(r, c)).collect();
             kernels::exact_sub_dot_compute::<Fixed<S, F>>(compute_zero::<S, F>(), &row, &neg)
                 .expect("ComputeMatrix::mul_vector_compute: entry exceeds the compute tier")
+        }).collect()
+    }
+
+    /// [`mul_vector_compute`](Self::mul_vector_compute) returning
+    /// `Err(TierOverflow)` where an entry leaves the compute tier.
+    pub fn try_mul_vector_compute(&self, v: &[Compute<Fixed<S, F>>]) -> Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected> {
+        assert_eq!(self.cols, v.len());
+        let mut neg = Vec::with_capacity(v.len());
+        for x in v {
+            neg.push(Fixed::<S, F>::compute_checked_negate(*x)?);
+        }
+        (0..self.rows).map(|r| {
+            let row: Vec<Compute<Fixed<S, F>>> = (0..self.cols).map(|c| self.get(r, c)).collect();
+            kernels::exact_sub_dot_compute::<Fixed<S, F>>(compute_zero::<S, F>(), &row, &neg)
         }).collect()
     }
 

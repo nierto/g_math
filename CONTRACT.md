@@ -267,15 +267,16 @@ to every entry at the ends of the word; valid, damaged and random bytes and
 strings) and `verify/check_panic_sweep.py` fails on any panic and on any
 fallible function that is not swept.
 
-**Known breaches (0.7.9).** The sweep found that 54 fallible functions of the
-geometry layer (most Lie-group maps, the SPD, Grassmann, Stiefel and product
-manifolds, curvature, the geodesic and transport integrators, `rk45_integrate`,
-the vector bundle, two projective maps) still panic where a value leaves the
-format, because they use the panicking operators inside a fallible function.
-They are listed in `verify/panic_sweep.exempt` and marked "may still panic" in
-GUARANTEES.md. `Sphere`, `HyperbolicSpace`, `EuclideanSpace`, the scalar and
-decimal types, the fused kernels, intervals, linear algebra, the canonical
-evaluator, parsers and deserializers hold the contract on the sweep.
+No function is exempt: on 2026-12-09 the sweep reports no panic in any of
+the 304 fallible public functions it calls, on six seeds of 1.7 million calls
+and two of 16.8 million. That is a sample, not a proof; a new seed can still
+find a case, and CI draws a fresh one on every run.
+
+A public trait whose method returns a plain value can still panic inside a
+fallible function if an implementation outside this crate panics there:
+`MetricProvider::metric` and `OdeSystem::eval`. Each has a fallible twin
+(`try_metric`, `try_eval`, defaulting to the infallible one) which the
+fallible functions call; an implementation that can fail should provide it.
 
 ## Disclaimer
 

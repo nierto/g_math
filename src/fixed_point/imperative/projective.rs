@@ -42,7 +42,7 @@ where
         let (a, b): (Vec<S>, Vec<S>) = t.iter().copied().unzip();
         kernels::exact_dot::<Fixed<S, F>>(&a, &b)
     };
-    Fixed::<S, F>::compute_checked_add(dot(plus)?, Fixed::<S, F>::compute_negate(dot(minus)?))
+    Fixed::<S, F>::compute_checked_add(dot(plus)?, Fixed::<S, F>::compute_checked_negate(dot(minus)?)?)
 }
 
 /// A compute raw (`2F` fractional bits) as an exact `3F` value, the numerator
@@ -173,7 +173,7 @@ where
     }
     let mut v = FixedVector::<Fixed<S, F>>::new(n - 1);
     for i in 0..n - 1 {
-        v[i] = h[i] / w;
+        v[i] = h[i].try_div(w)?;
     }
     Ok(v)
 }
@@ -274,8 +274,8 @@ where
 {
     // storage values sign-extended to the compute width: exact differences
     let (a, b, c, d) = (S::widen(a.raw()), S::widen(b.raw()), S::widen(c.raw()), S::widen(d.raw()));
-    let numer = S::widen_product(Fixed::<S, F>::compute_subtract(a, c), Fixed::<S, F>::compute_subtract(b, d));
-    let denom = S::widen_product(Fixed::<S, F>::compute_subtract(a, d), Fixed::<S, F>::compute_subtract(b, c));
+    let numer = S::widen_product(Fixed::<S, F>::compute_checked_subtract(a, c)?, Fixed::<S, F>::compute_checked_subtract(b, d)?);
+    let denom = S::widen_product(Fixed::<S, F>::compute_checked_subtract(a, d)?, Fixed::<S, F>::compute_checked_subtract(b, c)?);
     if denom == <Orient<Fixed<S, F>> as WideInt>::zero() {
         return Err(OverflowDetected::DomainError);
     }
@@ -306,11 +306,11 @@ where
     let n = a.len();
     assert!(b.len() == n && c.len() == n && d.len() == n, "cross_ratio: dimension mismatch");
     // exact differences at the compute width, exact projections at 2F
-    let diff = |x: &FixedVector<Fixed<S, F>>| -> Vec<Compute<Fixed<S, F>>> {
-        (0..n).map(|i| Fixed::<S, F>::compute_subtract(S::widen(x[i].raw()), S::widen(a[i].raw()))).collect()
+    let diff = |x: &FixedVector<Fixed<S, F>>| -> Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected> {
+        (0..n).map(|i| Fixed::<S, F>::compute_checked_subtract(S::widen(x[i].raw()), S::widen(a[i].raw()))).collect()
     };
-    let dir = diff(b);
-    let project = |x: &FixedVector<Fixed<S, F>>| kernels::exact_dot_compute::<Fixed<S, F>>(&diff(x), &dir);
+    let dir = diff(b)?;
+    let project = |x: &FixedVector<Fixed<S, F>>| kernels::exact_dot_compute::<Fixed<S, F>>(&diff(x)?, &dir);
     let tb = project(b)?;
     if tb == <Orient<Fixed<S, F>> as WideInt>::zero() {
         return Err(OverflowDetected::DomainError);
@@ -347,14 +347,14 @@ where
     if n < 2 { return Err(OverflowDetected::DomainError); }
 
     let pn = p[n - 1];
-    let denom = Fixed::one() - pn;
+    let denom = Fixed::one().try_sub(pn)?;
     if denom.is_zero() {
         return Err(OverflowDetected::DomainError); // north pole
     }
 
     let mut x = FixedVector::<Fixed<S, F>>::new(n - 1);
     for i in 0..n - 1 {
-        x[i] = p[i] / denom;
+        x[i] = p[i].try_div(denom)?;
     }
     Ok(x)
 }

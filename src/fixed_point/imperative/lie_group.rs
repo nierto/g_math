@@ -73,7 +73,7 @@ where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
     let mut sum = Fixed::<S, F>::make_compute_int(0);
-    for c in v { sum = Fixed::<S, F>::compute_add(sum, Fixed::<S, F>::compute_multiply(*c, *c)); }
+    for c in v { sum = Fixed::<S, F>::compute_checked_add(sum, Fixed::<S, F>::compute_checked_multiply(*c, *c)?)?; }
     down(Fixed::<S, F>::sqrt_at_compute_tier(sum))
 }
 
@@ -93,8 +93,8 @@ where
     let mut power = Fixed::<S, F>::make_compute_int(1);
     let mut sum = Fixed::<S, F>::make_compute_int(0);
     for (k, (num, den)) in coeffs.iter().enumerate() {
-        if k > 0 { power = Fixed::<S, F>::compute_multiply(power, t); }
-        sum = Fixed::<S, F>::compute_add(sum, Fixed::<S, F>::compute_mul_div_int(power, *num, *den)?);
+        if k > 0 { power = Fixed::<S, F>::compute_checked_multiply(power, t)?; }
+        sum = Fixed::<S, F>::compute_checked_add(sum, Fixed::<S, F>::compute_mul_div_int(power, *num, *den)?)?;
     }
     Ok(sum)
 }
@@ -113,32 +113,37 @@ where
 
 /// a x b of storage 3-vectors at the compute tier: each component the
 /// difference of two exact products (exact).
-fn cross_exact<S: Storage, const F: u32>(a: &FixedVector<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> [Compute<Fixed<S, F>>; 3]
+fn cross_exact<S: Storage, const F: u32>(a: &FixedVector<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> Result<[Compute<Fixed<S, F>>; 3], OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
     let p = |i: usize, j: usize| S::mul_wide(a[i].raw(), b[j].raw());
-    [
-        Fixed::<S, F>::compute_subtract(p(1, 2), p(2, 1)),
-        Fixed::<S, F>::compute_subtract(p(2, 0), p(0, 2)),
-        Fixed::<S, F>::compute_subtract(p(0, 1), p(1, 0)),
-    ]
+    Ok([
+        Fixed::<S, F>::compute_checked_subtract(p(1, 2), p(2, 1))?,
+        Fixed::<S, F>::compute_checked_subtract(p(2, 0), p(0, 2))?,
+        Fixed::<S, F>::compute_checked_subtract(p(0, 1), p(1, 0))?,
+    ])
 }
 
 /// [A, B] = AB - BA of storage matrices, each entry exact at the compute tier.
-fn commutator_exact<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>, b: &FixedMatrix<Fixed<S, F>>) -> ComputeMatrix<Fixed<S, F>>
+fn commutator_exact<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>, b: &FixedMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
     let n = a.rows();
-    ComputeMatrix::<Fixed<S, F>>::from_fn(n, n, |i, j| {
-        let (mut ab, mut ba) = (Fixed::<S, F>::make_compute_int(0), Fixed::<S, F>::make_compute_int(0));
-        for k in 0..n {
-            ab = Fixed::<S, F>::compute_add(ab, S::mul_wide(a.get(i, k).raw(), b.get(k, j).raw()));
-            ba = Fixed::<S, F>::compute_add(ba, S::mul_wide(b.get(i, k).raw(), a.get(k, j).raw()));
+    let zero = Fixed::<S, F>::make_compute_int(0);
+    let mut out = ComputeMatrix::<Fixed<S, F>>::from_fn(n, n, |_, _| zero);
+    for i in 0..n {
+        for j in 0..n {
+            let (mut ab, mut ba) = (zero, zero);
+            for k in 0..n {
+                ab = Fixed::<S, F>::compute_checked_add(ab, S::mul_wide(a.get(i, k).raw(), b.get(k, j).raw()))?;
+                ba = Fixed::<S, F>::compute_checked_add(ba, S::mul_wide(b.get(i, k).raw(), a.get(k, j).raw()))?;
+            }
+            out.set(i, j, Fixed::<S, F>::compute_checked_subtract(ab, ba)?);
         }
-        Fixed::<S, F>::compute_subtract(ab, ba)
-    })
+    }
+    Ok(out)
 }
 
 /// g x h^T of storage matrices with every entry one rounding of its exact
@@ -179,15 +184,15 @@ where
 {
     let g_c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(g);
     let g_inv = inverse_compute(&g_c)?;
-    Ok(g_c.mat_mul(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(xi_hat)).mat_mul(&g_inv))
+    Ok(g_c.try_mat_mul(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(xi_hat))?.try_mat_mul(&g_inv)?)
 }
 
 /// The skew part (A - A^T) / 2 at the compute tier.
-fn skew_half<S: Storage, const F: u32>(a: &ComputeMatrix<Fixed<S, F>>) -> ComputeMatrix<Fixed<S, F>>
+fn skew_half<S: Storage, const F: u32>(a: &ComputeMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
-    a.sub(&a.transpose()).halve()
+    Ok(a.try_sub(&a.transpose())?.halve())
 }
 
 // ============================================================================
@@ -277,23 +282,23 @@ where
 /// squares and the sum are exact, so theta^2 is never 0 for a nonzero omega
 /// (before 0.6.4 it was rounded to storage: 0 raw for theta below about
 /// 2^-(F/2), a DivisionByZero from exp on the i32 formats).
-fn angle_compute<S: Storage, const F: u32>(omega: &[Compute<Fixed<S, F>>]) -> (Compute<Fixed<S, F>>, Compute<Fixed<S, F>>)
+fn angle_compute<S: Storage, const F: u32>(omega: &[Compute<Fixed<S, F>>]) -> Result<(Compute<Fixed<S, F>>, Compute<Fixed<S, F>>), OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
     let mut theta_sq = Fixed::<S, F>::make_compute_int(0);
-    for c in omega { theta_sq = Fixed::<S, F>::compute_add(theta_sq, Fixed::<S, F>::compute_multiply(*c, *c)); }
-    (theta_sq, Fixed::<S, F>::sqrt_at_compute_tier(theta_sq))
+    for c in omega { theta_sq = Fixed::<S, F>::compute_checked_add(theta_sq, Fixed::<S, F>::compute_checked_multiply(*c, *c)?)?; }
+    Ok((theta_sq, Fixed::<S, F>::sqrt_at_compute_tier(theta_sq)))
 }
 
 /// [omega]x at the compute tier.
-fn hat_compute<S: Storage, const F: u32>(w: &[Compute<Fixed<S, F>>]) -> ComputeMatrix<Fixed<S, F>>
+fn hat_compute<S: Storage, const F: u32>(w: &[Compute<Fixed<S, F>>]) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
     let z = Fixed::<S, F>::make_compute_int(0);
-    let m = [z, Fixed::<S, F>::compute_negate(w[2]), w[1], w[2], z, Fixed::<S, F>::compute_negate(w[0]), Fixed::<S, F>::compute_negate(w[1]), w[0], z];
-    ComputeMatrix::<Fixed<S, F>>::from_fn(3, 3, |r, c| m[3 * r + c])
+    let m = [z, Fixed::<S, F>::compute_checked_negate(w[2])?, w[1], w[2], z, Fixed::<S, F>::compute_checked_negate(w[0])?, Fixed::<S, F>::compute_checked_negate(w[1])?, w[0], z];
+    Ok(ComputeMatrix::<Fixed<S, F>>::from_fn(3, 3, |r, c| m[3 * r + c]))
 }
 
 /// Rodrigues exp at the compute tier: R = I + sinc [w]x + half_cosc [w]x^2.
@@ -301,7 +306,7 @@ fn rodrigues_exp_compute<S: Storage, const F: u32>(omega: &[Compute<Fixed<S, F>>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
-    let (theta_sq, theta) = angle_compute(omega);
+    let (theta_sq, theta) = angle_compute(omega)?;
     let (sinc, half_cosc) = if theta < Fixed::<S, F>::upscale_to_compute(rodrigues_threshold::<S, F>().raw()) {
         (
             series(theta_sq, &[(1, 1), (-1, 6), (1, 120), (-1, 5040)])?,
@@ -311,12 +316,12 @@ where
         let (sin_c, cos_c) = Fixed::<S, F>::sincos_at_compute_tier(theta);
         (
             Fixed::<S, F>::compute_divide(sin_c, theta)?,
-            Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_subtract(Fixed::<S, F>::make_compute_int(1), cos_c), theta_sq)?,
+            Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_checked_subtract(Fixed::<S, F>::make_compute_int(1), cos_c)?, theta_sq)?,
         )
     };
-    let k = hat_compute(omega);
-    let k2 = k.mat_mul(&k);
-    Ok(ComputeMatrix::<Fixed<S, F>>::identity(3).add(&k.scalar_mul(sinc)).add(&k2.scalar_mul(half_cosc)))
+    let k = hat_compute(omega)?;
+    let k2 = k.try_mat_mul(&k)?;
+    ComputeMatrix::<Fixed<S, F>>::identity(3).try_add(&k.try_scalar_mul(sinc)?)?.try_add(&k2.try_scalar_mul(half_cosc)?)
 }
 
 /// Rodrigues log at the compute tier: (omega, theta) with
@@ -335,12 +340,12 @@ where
     let one = Fixed::<S, F>::make_compute_int(1);
     let zero = Fixed::<S, F>::make_compute_int(0);
     let d = [
-        Fixed::<S, F>::compute_subtract(r.get(2, 1), r.get(1, 2)),
-        Fixed::<S, F>::compute_subtract(r.get(0, 2), r.get(2, 0)),
-        Fixed::<S, F>::compute_subtract(r.get(1, 0), r.get(0, 1)),
+        Fixed::<S, F>::compute_checked_subtract(r.get(2, 1), r.get(1, 2))?,
+        Fixed::<S, F>::compute_checked_subtract(r.get(0, 2), r.get(2, 0))?,
+        Fixed::<S, F>::compute_checked_subtract(r.get(1, 0), r.get(0, 1))?,
     ];
-    let tr_minus_one = Fixed::<S, F>::compute_subtract(Fixed::<S, F>::compute_add(Fixed::<S, F>::compute_add(r.get(0, 0), r.get(1, 1)), r.get(2, 2)), one);
-    let (_, d_norm) = angle_compute(&d);
+    let tr_minus_one = Fixed::<S, F>::compute_checked_subtract(Fixed::<S, F>::compute_checked_add(Fixed::<S, F>::compute_checked_add(r.get(0, 0), r.get(1, 1))?, r.get(2, 2))?, one)?;
+    let (_, d_norm) = angle_compute(&d)?;
     let d_zero = Fixed::<S, F>::compute_is_zero(&d_norm);
 
     if !Fixed::<S, F>::compute_is_negative(&tr_minus_one) {
@@ -357,30 +362,30 @@ where
 
     let theta = if d_zero { atan2_compute(zero, tr_minus_one) } else { atan2_compute(d_norm, tr_minus_one) };
     let cos_theta = Fixed::<S, F>::compute_halve(tr_minus_one);
-    let one_minus_cos = Fixed::<S, F>::compute_subtract(one, cos_theta);
+    let one_minus_cos = Fixed::<S, F>::compute_checked_subtract(one, cos_theta)?;
     // largest diagonal entry: the largest axis component (|u_i| >= 1/sqrt(3))
     let mut i = 0;
     for k in 1..3 {
         if r.get(k, k) > r.get(i, i) { i = k; }
     }
-    let ui_sq = Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_subtract(r.get(i, i), cos_theta), one_minus_cos)?;
+    let ui_sq = Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_checked_subtract(r.get(i, i), cos_theta)?, one_minus_cos)?;
     if Fixed::<S, F>::compute_is_negative(&ui_sq) || Fixed::<S, F>::compute_is_zero(&ui_sq) {
         return Err(OverflowDetected::DomainError);
     }
     let ui = Fixed::<S, F>::sqrt_at_compute_tier(ui_sq);
-    let den = Fixed::<S, F>::compute_multiply(Fixed::<S, F>::compute_add(one_minus_cos, one_minus_cos), ui);
+    let den = Fixed::<S, F>::compute_checked_multiply(Fixed::<S, F>::compute_checked_add(one_minus_cos, one_minus_cos)?, ui)?;
     let mut u = [zero; 3];
     for k in 0..3 {
-        u[k] = if k == i { ui } else { Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_add(r.get(i, k), r.get(k, i)), den)? };
+        u[k] = if k == i { ui } else { Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_checked_add(r.get(i, k), r.get(k, i))?, den)? };
     }
     // sin(theta) u = vee(R - R^T) / 2: u points along the skew part
     let mut dot = zero;
-    for k in 0..3 { dot = Fixed::<S, F>::compute_add(dot, Fixed::<S, F>::compute_multiply(u[k], d[k])); }
+    for k in 0..3 { dot = Fixed::<S, F>::compute_checked_add(dot, Fixed::<S, F>::compute_checked_multiply(u[k], d[k])?)?; }
     let sign_flip = Fixed::<S, F>::compute_is_negative(&dot);
     let mut omega = [zero; 3];
     for k in 0..3 {
-        let w = Fixed::<S, F>::compute_multiply(theta, u[k]);
-        omega[k] = if sign_flip { Fixed::<S, F>::compute_negate(w) } else { w };
+        let w = Fixed::<S, F>::compute_checked_multiply(theta, u[k])?;
+        omega[k] = if sign_flip { Fixed::<S, F>::compute_checked_negate(w)? } else { w };
     }
     Ok((omega, theta))
 }
@@ -392,7 +397,7 @@ where
 {
     let omega = &xi[0..3];
     let r = rodrigues_exp_compute(omega)?;
-    let (theta_sq, theta) = angle_compute(omega);
+    let (theta_sq, theta) = angle_compute(omega)?;
     let (c1, c2) = if theta < se3_series_threshold::<S, F>() {
         (
             series(theta_sq, &[(1, 2), (-1, 24), (1, 720), (-1, 40320)])?,
@@ -403,14 +408,14 @@ where
         // (theta - sin) / theta^2 / theta: theta^3 itself can round to 0
         // at the compute tier on narrow splits
         (
-            Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_subtract(Fixed::<S, F>::make_compute_int(1), cos_c), theta_sq)?,
-            Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_subtract(theta, sin_c), theta_sq)?, theta)?,
+            Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_checked_subtract(Fixed::<S, F>::make_compute_int(1), cos_c)?, theta_sq)?,
+            Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_checked_subtract(theta, sin_c)?, theta_sq)?, theta)?,
         )
     };
-    let k = hat_compute(omega);
-    let k2 = k.mat_mul(&k);
-    let v_mat = ComputeMatrix::<Fixed<S, F>>::identity(3).add(&k.scalar_mul(c1)).add(&k2.scalar_mul(c2));
-    let t = v_mat.mul_vector_compute(&xi[3..6]);
+    let k = hat_compute(omega)?;
+    let k2 = k.try_mat_mul(&k)?;
+    let v_mat = ComputeMatrix::<Fixed<S, F>>::identity(3).try_add(&k.try_scalar_mul(c1)?)?.try_add(&k2.try_scalar_mul(c2)?)?;
+    let t = v_mat.try_mul_vector_compute(&xi[3..6])?;
     Ok(ComputeMatrix::<Fixed<S, F>>::from_fn(4, 4, |i, j| {
         if i < 3 && j < 3 { r.get(i, j) }
         else if i < 3 { t[i] }
@@ -427,26 +432,26 @@ where
     let r = ComputeMatrix::<Fixed<S, F>>::from_fn(3, 3, |i, j| g.get(i, j));
     let t = [g.get(0, 3), g.get(1, 3), g.get(2, 3)];
     let (omega, theta) = rodrigues_log_compute(&r)?;
-    let theta_sq = Fixed::<S, F>::compute_multiply(theta, theta);
+    let theta_sq = Fixed::<S, F>::compute_checked_multiply(theta, theta)?;
     let c2 = if theta < se3_series_threshold::<S, F>() {
         series(theta_sq, &[(1, 12), (1, 720), (1, 30240), (1, 1209600)])?
     } else {
         let one = Fixed::<S, F>::make_compute_int(1);
         let (sin_c, cos_c) = Fixed::<S, F>::sincos_at_compute_tier(theta);
         // alpha = theta sin(theta) / (2 (1 - cos(theta)))
-        let one_minus_cos = Fixed::<S, F>::compute_subtract(one, cos_c);
-        let alpha = Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_multiply(theta, sin_c), Fixed::<S, F>::compute_add(one_minus_cos, one_minus_cos))?;
-        Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_subtract(one, alpha), theta_sq)?
+        let one_minus_cos = Fixed::<S, F>::compute_checked_subtract(one, cos_c)?;
+        let alpha = Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_checked_multiply(theta, sin_c)?, Fixed::<S, F>::compute_checked_add(one_minus_cos, one_minus_cos)?)?;
+        Fixed::<S, F>::compute_divide(Fixed::<S, F>::compute_checked_subtract(one, alpha)?, theta_sq)?
     };
-    let k = hat_compute(&omega);
-    let k2 = k.mat_mul(&k);
-    let v_inv = ComputeMatrix::<Fixed<S, F>>::identity(3).sub(&k.halve()).add(&k2.scalar_mul(c2));
-    let v = v_inv.mul_vector_compute(&t);
+    let k = hat_compute(&omega)?;
+    let k2 = k.try_mat_mul(&k)?;
+    let v_inv = ComputeMatrix::<Fixed<S, F>>::identity(3).try_sub(&k.halve())?.try_add(&k2.try_scalar_mul(c2)?)?;
+    let v = v_inv.try_mul_vector_compute(&t)?;
     Ok([omega[0], omega[1], omega[2], v[0], v[1], v[2]])
 }
 
 /// g^-1 = [[R^T, -R^T t], [0, 1]] at the compute tier.
-fn se3_inverse_compute<S: Storage, const F: u32>(g: &ComputeMatrix<Fixed<S, F>>) -> ComputeMatrix<Fixed<S, F>>
+fn se3_inverse_compute<S: Storage, const F: u32>(g: &ComputeMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
@@ -455,11 +460,11 @@ where
         let mut acc = Fixed::<S, F>::make_compute_int(0);
         for k in 0..3 {
             out.set(i, k, g.get(k, i));
-            acc = Fixed::<S, F>::compute_add(acc, Fixed::<S, F>::compute_multiply(g.get(k, i), g.get(k, 3)));
+            acc = Fixed::<S, F>::compute_checked_add(acc, Fixed::<S, F>::compute_checked_multiply(g.get(k, i), g.get(k, 3))?)?;
         }
-        out.set(i, 3, Fixed::<S, F>::compute_negate(acc));
+        out.set(i, 3, Fixed::<S, F>::compute_checked_negate(acc)?);
     }
-    out
+    Ok(out)
 }
 
 fn up_all<S: Storage, const F: u32>(v: &FixedVector<Fixed<S, F>>) -> Vec<Compute<Fixed<S, F>>>
@@ -474,7 +479,7 @@ where
 {
     let g_base = rodrigues_exp_compute(&up_all(base))?;
     let g_target = rodrigues_exp_compute(&up_all(target))?;
-    Ok(rodrigues_log_compute(&g_base.transpose().mat_mul(&g_target))?.0)
+    Ok(rodrigues_log_compute(&g_base.transpose().try_mat_mul(&g_target)?)?.0)
 }
 
 /// SE(3) log_map at the compute tier: log(exp(base)^-1 exp(target)).
@@ -484,7 +489,7 @@ where
 {
     let g_base = se3_exp_compute(&up_all(base))?;
     let g_target = se3_exp_compute(&up_all(target))?;
-    se3_log_compute(&se3_inverse_compute(&g_base).mat_mul(&g_target))
+    se3_log_compute(&se3_inverse_compute(&g_base)?.try_mat_mul(&g_target)?)
 }
 
 /// The raws of a vector and of a matrix (row-major).
@@ -577,7 +582,7 @@ where
         if let Some(v) = exact_forms::settled::<Fixed<S, F>>(exact_forms::Op::So3ExpMap, &vraws(base), &vraws(tangent), &[])? { return Ok(as_vector(v)); }
         let g_base = rodrigues_exp_compute(&up_all(base))?;
         let g_tangent = rodrigues_exp_compute(&up_all(tangent))?;
-        down_vector(&rodrigues_log_compute(&g_base.mat_mul(&g_tangent))?.0)
+        down_vector(&rodrigues_log_compute(&g_base.try_mat_mul(&g_tangent)?)?.0)
     }
 
     /// log(exp(base)ᵀ exp(target)) entirely at the compute tier, rounded once.
@@ -599,7 +604,7 @@ where
         let diff = so3_log_map_compute(base, target)?;
         let half = [Fixed::<S, F>::compute_halve(diff[0]), Fixed::<S, F>::compute_halve(diff[1]), Fixed::<S, F>::compute_halve(diff[2])];
         let r_half = rodrigues_exp_compute(&half)?;
-        down_vector(&r_half.mul_vector_compute(&up_all(tangent)))
+        down_vector(&r_half.try_mul_vector_compute(&up_all(tangent))?)
     }
 }
 
@@ -619,12 +624,12 @@ where
     fn vee(&self, xi_hat: &FixedMatrix<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> { SO3::vee_so3(xi_hat) }
 
     fn adjoint(&self, g: &FixedMatrix<Fixed<S, F>>, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(g.mul_vector(xi)) // Ad_R(ω) = Rω for SO(3)
+        g.try_mul_vector(xi) // Ad_R(ω) = Rω for SO(3)
     }
 
     /// [ω₁, ω₂] = ω₁ × ω₂, each component one rounding of its exact value.
     fn bracket(&self, xi: &FixedVector<Fixed<S, F>>, eta: &FixedVector<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> {
-        let c = cross_exact(xi, eta);
+        let c = cross_exact(xi, eta).expect("bracket: an entry leaves the compute tier");
         down_vector(&c).expect("SO3::bracket: result exceeds storage")
     }
 
@@ -747,7 +752,7 @@ where
         if let Some(v) = exact_forms::settled::<Fixed<S, F>>(exact_forms::Op::Se3ExpMap, &vraws(base), &vraws(tangent), &[])? { return Ok(as_vector(v)); }
         let g_base = se3_exp_compute(&up_all(base))?;
         let g_tangent = se3_exp_compute(&up_all(tangent))?;
-        down_vector(&se3_log_compute(&g_base.mat_mul(&g_tangent))?)
+        down_vector(&se3_log_compute(&g_base.try_mat_mul(&g_tangent)?)?)
     }
 
     /// log(exp(base)⁻¹ exp(target)) entirely at the compute tier (the inverse
@@ -789,7 +794,7 @@ where
         let mut neg_rt_t = FixedVector::<Fixed<S, F>>::new(3);
         for i in 0..3 {
             let col: Vec<S> = (0..3).map(|k| r.get(k, i).raw()).collect();
-            neg_rt_t[i] = down(Fixed::<S, F>::compute_negate(kernels::exact_dot::<Fixed<S, F>>(&col, &t_raw)?))?;
+            neg_rt_t[i] = down(Fixed::<S, F>::compute_checked_negate(kernels::exact_dot::<Fixed<S, F>>(&col, &t_raw)?)?)?;
         }
         Ok(SE3::from_rt(&rt, &neg_rt_t))
     }
@@ -822,7 +827,7 @@ where
             out[3 + i] = triple_to_storage(&[
                 (r_v[i], one),
                 (r_omega[k], t[j].raw()),
-                (Fixed::<S, F>::compute_negate(r_omega[j]), t[k].raw()),
+                (Fixed::<S, F>::compute_checked_negate(r_omega[j])?, t[k].raw()),
             ], false)?;
         }
         Ok(out)
@@ -835,8 +840,8 @@ where
         let v1 = FixedVector::<Fixed<S, F>>::from_slice(&[xi[3], xi[4], xi[5]]);
         let w2 = FixedVector::<Fixed<S, F>>::from_slice(&[eta[0], eta[1], eta[2]]);
         let v2 = FixedVector::<Fixed<S, F>>::from_slice(&[eta[3], eta[4], eta[5]]);
-        let w = cross_exact(&w1, &w2);
-        let (a, b) = (cross_exact(&w1, &v2), cross_exact(&w2, &v1));
+        let w = cross_exact(&w1, &w2).expect("bracket: an entry leaves the compute tier");
+        let (a, b) = (cross_exact(&w1, &v2).expect("bracket: an entry leaves the compute tier"), cross_exact(&w2, &v1).expect("bracket: an entry leaves the compute tier"));
         let out = [w[0], w[1], w[2],
             Fixed::<S, F>::compute_subtract(a[0], b[0]), Fixed::<S, F>::compute_subtract(a[1], b[1]), Fixed::<S, F>::compute_subtract(a[2], b[2])];
         down_vector(&out).expect("SE3::bracket: result exceeds storage")
@@ -868,17 +873,26 @@ impl SOn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
+        self.try_hat_son(xi).expect("SOn::hat_son: the negative of an entry leaves the format")
+    }
+
+    /// [`hat_son`](Self::hat_son) for the fallible maps: `Err(TierOverflow)`
+    /// for an entry equal to the word's minimum, whose negative does not exist.
+    fn try_hat_son<S: Storage, const F: u32>(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
+    where
+        Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+        {
         let n = self.n;
         let mut m = FixedMatrix::<Fixed<S, F>>::new(n, n);
         let mut k = 0;
         for i in 0..n {
             for j in (i + 1)..n {
                 m.set(i, j, xi[k]);
-                m.set(j, i, -xi[k]);
+                m.set(j, i, xi[k].try_neg()?);
                 k += 1;
             }
         }
-        m
+        Ok(m)
     }
 
     /// vee: skew-symmetric n×n matrix → vector.
@@ -917,7 +931,7 @@ impl SOn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        let skew = skew_half(&matrix_log_compute(g)?);
+        let skew = skew_half(&matrix_log_compute(g)?)?;
         let n = self.n;
         let mut v = Vec::with_capacity(n * (n - 1) / 2);
         for i in 0..n {
@@ -930,14 +944,14 @@ impl SOn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        matrix_exp_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&self.hat_son(xi)))
+        matrix_exp_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&self.try_hat_son(xi)?))
     }
 
     fn log_map_compute<S: Storage, const F: u32>(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected>
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        let g = self.exp_compute(base)?.transpose().mat_mul(&self.exp_compute(target)?);
+        let g = self.exp_compute(base)?.transpose().try_mat_mul(&self.exp_compute(target)?)?;
         self.log_compute(&g)
     }
 }
@@ -952,7 +966,7 @@ where
     /// log(exp(base) exp(tangent)): both matrix exps, the product, the matrix
     /// log and its skew part at the compute tier, rounded once.
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        let g = self.exp_compute(base)?.mat_mul(&self.exp_compute(tangent)?);
+        let g = self.exp_compute(base)?.try_mat_mul(&self.exp_compute(tangent)?)?;
         down_vector(&self.log_compute(&g)?)
     }
 
@@ -982,7 +996,7 @@ where
     fn group_inverse(&self, g: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> { Ok(g.transpose()) }
 
     fn lie_exp(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> {
-        matrix_exp(&self.hat_son(xi))
+        matrix_exp(&self.try_hat_son(xi)?)
     }
 
     /// vee((log g - (log g)ᵀ) / 2) with the matrix log and the skew part at
@@ -996,12 +1010,12 @@ where
 
     /// vee(g ξ^ gᵀ), each component one rounding of its exact value.
     fn adjoint(&self, g: &FixedMatrix<Fixed<S, F>>, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(self.vee_son(&conjugate_exact(g, &self.hat_son(xi), g)?))
+        Ok(self.vee_son(&conjugate_exact(g, &self.try_hat_son(xi)?, g)?))
     }
 
     /// vee(AB - BA), each component one rounding of its exact value.
     fn bracket(&self, xi: &FixedVector<Fixed<S, F>>, eta: &FixedVector<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> {
-        self.vee_son_compute(&commutator_exact(&self.hat_son(xi), &self.hat_son(eta)))
+        self.vee_son_compute(&commutator_exact(&self.hat_son(xi), &self.hat_son(eta)).expect("bracket: an entry leaves the compute tier"))
             .expect("SOn::bracket: result exceeds storage")
     }
 
@@ -1070,7 +1084,7 @@ impl GLn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        let g = inverse_compute(&self.exp_compute(base)?)?.mat_mul(&self.exp_compute(target)?);
+        let g = inverse_compute(&self.exp_compute(base)?)?.try_mat_mul(&self.exp_compute(target)?)?;
         Ok(self.vee_gln_compute(&matrix_log_compute(&g)?))
     }
 }
@@ -1088,7 +1102,7 @@ where
     /// log(exp(base) exp(tangent)) with the exps, the product and the log at
     /// the compute tier, rounded once.
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        let g = self.exp_compute(base)?.mat_mul(&self.exp_compute(tangent)?);
+        let g = self.exp_compute(base)?.try_mat_mul(&self.exp_compute(tangent)?)?;
         down_vector(&self.vee_gln_compute(&matrix_log_compute(&g)?))
     }
 
@@ -1134,7 +1148,7 @@ where
 
     /// vee(AB - BA), each component one rounding of its exact value.
     fn bracket(&self, xi: &FixedVector<Fixed<S, F>>, eta: &FixedVector<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> {
-        let c = commutator_exact(&self.hat_gln(xi), &self.hat_gln(eta));
+        let c = commutator_exact(&self.hat_gln(xi), &self.hat_gln(eta)).expect("bracket: an entry leaves the compute tier");
         down_vector(&self.vee_gln_compute(&c)).expect("GLn::bracket: result exceeds storage")
     }
 
@@ -1164,7 +1178,7 @@ where
     fn inner_product(&self, _base: &FixedVector<Fixed<S, F>>, u: &FixedVector<Fixed<S, F>>, v: &FixedVector<Fixed<S, F>>) -> Fixed<S, F> { u.dot_precise(v) }
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.exp_map(base, tangent) }
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.log_map(base, target) }
-    fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> { Ok(self.log_map(p, q)?.length()) }
+    fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> { self.log_map(p, q)?.try_length() }
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { Ok(tangent.clone()) }
 }
 
@@ -1213,21 +1227,31 @@ impl SLn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
+        self.try_hat_sln(xi).expect("SLn::hat_sln: the trace term leaves the format")
+    }
+
+    /// [`hat_sln`](Self::hat_sln) for the fallible maps: `Err(TierOverflow)`
+    /// where the sum of the diagonal coordinates, or its negative, leaves
+    /// the format.
+    fn try_hat_sln<S: Storage, const F: u32>(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
+    where
+        Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+        {
         let n = self.n;
         let mut m = FixedMatrix::<Fixed<S, F>>::new(n, n);
         let mut trace_sum = Fixed::ZERO;
         for i in 0..n - 1 {
             m.set(i, i, xi[i]);
-            trace_sum = trace_sum + xi[i];
+            trace_sum = trace_sum.try_add(xi[i])?;
         }
-        m.set(n - 1, n - 1, -trace_sum);
+        m.set(n - 1, n - 1, trace_sum.try_neg()?);
         let mut k = n - 1;
         for i in 0..n {
             for j in 0..n {
                 if i != j { m.set(i, j, xi[k]); k += 1; }
             }
         }
-        m
+        Ok(m)
     }
 
     /// vee: traceless n×n matrix → (n²-1)-vector.
@@ -1257,7 +1281,7 @@ impl SLn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        down_matrix(&project_traceless_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(m)))
+        down_matrix(&project_traceless_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(m)).expect("SLn::project_traceless: an entry leaves the compute tier"))
             .expect("SLn::project_traceless: result exceeds storage")
     }
 
@@ -1279,7 +1303,7 @@ impl SLn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        matrix_exp_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&self.hat_sln(xi)))
+        matrix_exp_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&self.try_hat_sln(xi)?))
     }
 
     /// vee(project_traceless(log g)) at the compute tier.
@@ -1287,30 +1311,30 @@ impl SLn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        Ok(self.vee_sln_compute(&project_traceless_compute(&matrix_log_compute(g)?)))
+        Ok(self.vee_sln_compute(&project_traceless_compute(&matrix_log_compute(g)?)?))
     }
 
     fn log_map_compute<S: Storage, const F: u32>(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected>
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        let g = inverse_compute(&self.exp_compute(base)?)?.mat_mul(&self.exp_compute(target)?);
+        let g = inverse_compute(&self.exp_compute(base)?)?.try_mat_mul(&self.exp_compute(target)?)?;
         self.log_compute(&g)
     }
 }
 
 /// A - (tr(A)/n) I at the compute tier.
-fn project_traceless_compute<S: Storage, const F: u32>(m: &ComputeMatrix<Fixed<S, F>>) -> ComputeMatrix<Fixed<S, F>>
+fn project_traceless_compute<S: Storage, const F: u32>(m: &ComputeMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
 {
     let n = m.rows();
     let mut trace = Fixed::<S, F>::make_compute_int(0);
-    for i in 0..n { trace = Fixed::<S, F>::compute_add(trace, m.get(i, i)); }
-    let trace_per_n = Fixed::<S, F>::compute_mul_div_int(trace, 1, n as i64).expect("project_traceless: n > 0");
+    for i in 0..n { trace = Fixed::<S, F>::compute_checked_add(trace, m.get(i, i))?; }
+    let trace_per_n = Fixed::<S, F>::compute_mul_div_int(trace, 1, n as i64)?;
     let mut result = m.copy();
-    for i in 0..n { result.set(i, i, Fixed::<S, F>::compute_subtract(m.get(i, i), trace_per_n)); }
-    result
+    for i in 0..n { result.set(i, i, Fixed::<S, F>::compute_checked_subtract(m.get(i, i), trace_per_n)?); }
+    Ok(result)
 }
 
 impl<S: Storage, const F: u32> Manifold<Fixed<S, F>> for SLn
@@ -1323,7 +1347,7 @@ where
     /// log(exp(base) exp(tangent)), projected traceless, at the compute tier;
     /// rounded once.
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        let g = self.exp_compute(base)?.mat_mul(&self.exp_compute(tangent)?);
+        let g = self.exp_compute(base)?.try_mat_mul(&self.exp_compute(tangent)?)?;
         down_vector(&self.log_compute(&g)?)
     }
 
@@ -1352,7 +1376,7 @@ where
     fn group_inverse(&self, g: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> {
         down_matrix(&inverse_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(g))?)
     }
-    fn lie_exp(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> { matrix_exp(&self.hat_sln(xi)) }
+    fn lie_exp(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> { matrix_exp(&self.try_hat_sln(xi)?) }
 
     /// vee(project_traceless(log g)) with the matrix log and the projection at
     /// the compute tier, each component rounded once.
@@ -1366,13 +1390,13 @@ where
     /// vee(project_traceless(g ξ^ g⁻¹)) with the inverse, both products and
     /// the projection at the compute tier, each component rounded once.
     fn adjoint(&self, g: &FixedMatrix<Fixed<S, F>>, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        let conj = conjugate_by_inverse(g, &self.hat_sln(xi))?;
-        down_vector(&self.vee_sln_compute(&project_traceless_compute(&conj)))
+        let conj = conjugate_by_inverse(g, &self.try_hat_sln(xi)?)?;
+        down_vector(&self.vee_sln_compute(&project_traceless_compute(&conj)?))
     }
 
     /// vee(AB - BA), each component one rounding of its exact value.
     fn bracket(&self, xi: &FixedVector<Fixed<S, F>>, eta: &FixedVector<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> {
-        let c = commutator_exact(&self.hat_sln(xi), &self.hat_sln(eta));
+        let c = commutator_exact(&self.hat_sln(xi), &self.hat_sln(eta)).expect("bracket: an entry leaves the compute tier");
         down_vector(&self.vee_sln_compute(&c)).expect("SLn::bracket: result exceeds storage")
     }
 

@@ -135,7 +135,7 @@ comments) and from `verify/panic_sweep.exempt`:
   it then does not panic for any value of its arguments, and the panic sweep
   checks that.
 - `error; may still panic`: it returns `Result` and the sweep has seen it
-  panic. A known breach with a line in the exemption file.
+  panic. A known breach with a line in the exemption file. None at present.
 - `panics; try_x returns the error`: the infallible form of a fallible twin.
 - `panics (documented), no fallible form`: its documentation says it panics
   and there is no `try_` twin. The list to read before calling the crate on
