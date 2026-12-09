@@ -18,6 +18,10 @@
 //!
 //! Each case was printed on the unfixed code and differs there.
 //!
+//! - `fused::mobius_denominator_sq` rounded the product of the squared norms
+//!   to the compute tier and the sum again: one unit high where the sum then
+//!   sat exactly half way.
+//!
 //! Raw words are integers in storage units. No floating point.
 
 use g_math::fixed_point::imperative::fused;
@@ -71,4 +75,14 @@ fn the_rms_factor_of_a_small_vector_is_correctly_rounded() {
     // mean of squares (2 / 3) / 2^20, factor 1254.138..., 1284238 units
     let v = [Q22::from_raw(1), Q22::from_raw(1), Q22::from_raw(0)];
     assert_eq!(fused::rms_norm_factor(&v, Q22::from_raw(0)).expect("factor").raw(), 1284238);
+}
+
+#[test]
+fn the_moebius_denominator_is_rounded_once() {
+    // p = (20, -2, -5), q = (-6, 189, -50) raw at Q22.10: the value is
+    // 1024.49966 units; rounding |p|^2 |q|^2 first made the sum exactly
+    // 1024.5 and the result 1025
+    let p = [Q22::from_raw(20), Q22::from_raw(-2), Q22::from_raw(-5)];
+    let q = [Q22::from_raw(-6), Q22::from_raw(189), Q22::from_raw(-50)];
+    assert_eq!(fused::mobius_denominator_sq(&p, &q).raw(), 1024);
 }

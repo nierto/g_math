@@ -1362,7 +1362,12 @@ fn fused_and_compute_tier_are_bit_identical_to_0_6_5() {
         norms.check_nearer(value(|| raw::old_raw(of::euclidean_distance(oas, obs))), value(|| raw::new_raw(nf::euclidean_distance(nas, nbs))), || dist_sq().sqrt(), &(&a, &b));
         norms.check(value(|| raw::old_raw(of::euclidean_distance_squared(oas, obs))), value(|| raw::new_raw(nf::euclidean_distance_squared(nas, nbs))), &(&a, &b));
         norms.check(value(|| raw::old_raw(of::dot(oas, obs))), value(|| raw::new_raw(nf::dot(nas, nbs))), &(&a, &b));
-        norms.check(value(|| raw::old_raw(of::mobius_denominator_sq(oas, obs))), value(|| raw::new_raw(nf::mobius_denominator_sq(nas, nbs))), &(&a, &b));
+        // exact since 0.7.9 (the product of the squared norms is no longer rounded first)
+        let moebius = || {
+            let dot = a.iter().zip(&b).fold(Mpf::<C17>::from_int(0), |acc, (&p, &q)| acc.add(mf(p).mul(mf(q))));
+            Ok(Mpf::<C17>::from_int(1).sub(dot.add(dot)).add(sum_sq(&a).mul(sum_sq(&b))))
+        };
+        norms.check_nearer(value(|| raw::old_raw(of::mobius_denominator_sq(oas, obs))), value(|| raw::new_raw(nf::mobius_denominator_sq(nas, nbs))), moebius, &(&a, &b));
         let m = small(&mut rng, len * len, FRAC);
         norms.check(fallible(|| of::try_quadratic_form(&oa, &old_mat(len, len, &m)).map(raw::old_raw)), fallible(|| nf::try_quadratic_form(&na, &new_mat(len, len, &m)).map(raw::new_raw)), &(&a, &m));
         norms.check(value(|| raw::old_raw(of::quadratic_form(&oa, &old_mat(len, len, &m)))), value(|| raw::new_raw(nf::quadratic_form(&na, &new_mat(len, len, &m)))), &(&a, &m));

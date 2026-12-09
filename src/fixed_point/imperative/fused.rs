@@ -241,9 +241,9 @@ where
 ///
 /// The denominator of the Poincaré-disk distance ratio
 /// `d(p,q) = 2·atanh(|p−q| / |1−p̄q|)`. Computing it fused keeps the
-/// dot product, both squared norms, and the combination at tier N+1 with
-/// a single downscale; one materialization instead of four, and no
-/// intermediate can wrap.
+/// dot product, both squared norms and the combination exact, with one
+/// rounding at the end (nearest, ties toward +infinity); one
+/// materialization instead of four, and no intermediate can wrap.
 ///
 /// **Use case**: hyperbolic distance/ratio kernels; combine with
 /// [`euclidean_distance_squared`] for a one-sqrt exact kernel:
@@ -265,12 +265,14 @@ where
     }
     let one = compute_one::<S, F>();
     let two_dot = sum_add(dot_acc, dot_acc);
-    // 1 − 2⟨p,q⟩ + |p|²·|q|², all at tier N+1, one downscale.
-    let result = sum_add(
-        Fixed::<S, F>::compute_subtract(one, two_dot),
-        Fixed::<S, F>::compute_multiply(p_sq, q_sq),
-    );
-    Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(result))
+    // 1 − 2⟨p,q⟩ + |p|²·|q|², formed exactly on the accumulator (4F fraction
+    // bits) and rounded once. Rounding the product to the compute tier first
+    // and the sum again was one unit high where the sum then sat exactly
+    // half way (found by a fresh seed of the kernel gate, 2026-12-09).
+    const RANGE: &str = "round_to_storage: result exceeds storage tier range";
+    let linear = <S as Storage>::widen_compute(Fixed::<S, F>::compute_subtract(one, two_dot)).shl_bits(2 * F);
+    let exact = linear.checked_add_wide(<S as Storage>::widen_product(p_sq, q_sq)).expect(RANGE);
+    Fixed::from_raw(kernels::narrow_shifted_nearest::<Fixed<S, F>>(exact, 3 * F).expect(RANGE))
 }
 
 /// Stable softmax entirely at compute tier.
