@@ -77,6 +77,16 @@ macro_rules! suite {
                     match frac_bits() {
                         16 => Some((refs::REALTIME_F16_TO_FLOAT, refs::REALTIME_F16_FROM_F64, refs::REALTIME_F16_FROM_F32)),
                         10 => Some((refs::REALTIME_F10_TO_FLOAT, refs::REALTIME_F10_FROM_F64, refs::REALTIME_F10_FROM_F32)),
+                        8 => Some((refs::REALTIME_F8_TO_FLOAT, refs::REALTIME_F8_FROM_F64, refs::REALTIME_F8_FROM_F32)),
+                        12 => Some((refs::REALTIME_F12_TO_FLOAT, refs::REALTIME_F12_FROM_F64, refs::REALTIME_F12_FROM_F32)),
+                        20 => Some((refs::REALTIME_F20_TO_FLOAT, refs::REALTIME_F20_FROM_F64, refs::REALTIME_F20_FROM_F32)),
+                        24 => Some((refs::REALTIME_F24_TO_FLOAT, refs::REALTIME_F24_FROM_F64, refs::REALTIME_F24_FROM_F32)),
+                        2 => Some((refs::REALTIME_F2_TO_FLOAT, refs::REALTIME_F2_FROM_F64, refs::REALTIME_F2_FROM_F32)),
+                        4 => Some((refs::REALTIME_F4_TO_FLOAT, refs::REALTIME_F4_FROM_F64, refs::REALTIME_F4_FROM_F32)),
+                        6 => Some((refs::REALTIME_F6_TO_FLOAT, refs::REALTIME_F6_FROM_F64, refs::REALTIME_F6_FROM_F32)),
+                        26 => Some((refs::REALTIME_F26_TO_FLOAT, refs::REALTIME_F26_FROM_F64, refs::REALTIME_F26_FROM_F32)),
+                        28 => Some((refs::REALTIME_F28_TO_FLOAT, refs::REALTIME_F28_FROM_F64, refs::REALTIME_F28_FROM_F32)),
+                        30 => Some((refs::REALTIME_F30_TO_FLOAT, refs::REALTIME_F30_FROM_F64, refs::REALTIME_F30_FROM_F32)),
                         // a format without a table must fail, not pass unchecked
                         other => panic!("no references for {other} fraction bits on the i32 word: add it to the generator"),
                     }

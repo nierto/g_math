@@ -18,6 +18,9 @@ SEED = int(os.environ.get("SEED", "20261017"))
 PER_FORMAT = int(os.environ.get("PER_FORMAT", "200"))
 # (word bits, frac bits, storage max decimal places)
 FORMATS = [(32, 10, 4), (32, 16, 4), (32, 24, 4), (64, 32, 9), (128, 64, 19), (256, 128, 38), (512, 256, 77)]
+# the other i32 splits CI runs (--cfg gmath_all_splits); appended, so the
+# tables above keep their random stream
+FORMATS += [(32, 8, 4), (32, 12, 4), (32, 20, 4)]
 EDGE = mpf(10) ** -500
 UN = {"exp": exp, "ln": log, "sqrt": sqrt, "sin": sin, "cos": cos, "tan": tan, "atan": atan, "asin": asin,
       "acos": acos, "sinh": sinh, "cosh": cosh, "tanh": tanh, "asinh": asinh, "acosh": acosh, "atanh": atanh}

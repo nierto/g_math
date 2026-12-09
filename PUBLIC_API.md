@@ -163,7 +163,8 @@ A fixed-point number: the raw integer `raw` stands for `raw / 2^F`.
 | `asinh` | asinh(x) = ln(x + sqrt(x^2 + 1)): direct composition |
 | `acosh` | acosh(x) = ln(x + sqrt(x^2 - 1)), x >= 1: direct composition |
 | `atanh` | atanh(x) = ln((1+x)/(1-x)) / 2, \|x\| < 1: direct composition |
-| `pow` | x^y = exp(y * ln(x)), correctly rounded for a positive base |
+| `pow` | `x^y`, correctly rounded (nearest, ties toward +infinity). |
+| `try_pow` | Fallible `x^y`, see [`pow`](Self::pow). |
 | `atan2` | atan2(self=y, x): direct binary engine |
 | `try_exp` | Fallible e^x: returns `Err(TierOverflow)` if result exceeds storage tier. |
 | `try_ln` | Fallible ln(x): returns `Err(DomainError)` if x <= 0. |
@@ -186,7 +187,6 @@ A fixed-point number: the raw integer `raw` stands for `raw / 2^F`.
 | `try_atanh` | Fallible atanh(x) = ln((1+x)/(1-x)) / 2: `Err(DomainError)` if \|x\| >= 1. |
 | `from_str` | Parse from a decimal string (e.g., "3.14159", "1e-06"). |
 | `try_from_str` | Parse from a string without panicking. |
-| `try_pow` | Fallible x^y = exp(y * ln(x)). |
 | `try_atan2` | Fallible atan2(self=y, x). |
 | `sincos_wide` | Fused sin+cos for wide-range angles that exceed storage-tier integer range. |
 | `sincos_wide_q64` | Fused sin+cos of a Q64.64 angle (`radians * 2^64`), rounded to storage. |

@@ -37,6 +37,8 @@ mod negative_operand_battery;
 mod q8_24_validation;
 #[path = "realtime_profile_validation.rs"]
 mod realtime_profile_validation;
+#[path = "pow_nonpositive_base_validation.rs"]
+mod pow_nonpositive_base_validation;
 #[path = "sampled_defects_validation.rs"]
 mod sampled_defects_validation;
 #[path = "sinhcosh_validation.rs"]

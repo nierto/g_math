@@ -602,14 +602,76 @@ where
         Some(Self::settle(e, extra, sure).map(|raw| Self { raw }))
     }
 
-    /// x^y = exp(y * ln(x)), correctly rounded for a positive base
+    /// `x^y`, correctly rounded (nearest, ties toward +infinity).
+    ///
+    /// A positive base is `exp(y ln x)`. Otherwise:
+    /// - `x^0 = 1` for every `x`, zero included;
+    /// - `0^y = 0` for `y > 0`;
+    /// - a negative base with an integer exponent is `|x|^y` with the sign of
+    ///   an odd power.
+    ///
+    /// # Panics
+    /// Where [`try_pow`](Self::try_pow) returns an error. (Through 0.7.8 a
+    /// zero or negative base went to the logarithm engine, whose sentinel
+    /// gave 0, 1 or a wrong value: `(-2)^3` was 0.)
     pub fn pow(self, exponent: Self) -> Self {
-        if let Some(r) = self.pow_positive_base(exponent) { return r.expect("Fixed::pow"); }
-        let xc = Self::upscale_to_compute(self.raw);
-        let yc = Self::upscale_to_compute(exponent.raw);
-        let ln_x = Self::direct_ln(xc);
-        let y_ln_x = Self::compute_multiply(yc, ln_x);
-        Self { raw: Self::downscale_to_storage(Self::direct_exp(y_ln_x)).expect("Fixed::pow: result outside the format") }
+        self.try_pow(exponent).expect("Fixed::pow")
+    }
+
+    /// Fallible `x^y`, see [`pow`](Self::pow).
+    ///
+    /// # Errors
+    /// - `TierOverflow`: the result is outside the format.
+    /// - `DivisionByZero`: `0^y` with `y < 0`.
+    /// - `DomainError`: a negative base with an exponent that is not an
+    ///   integer. (Through 0.7.8 every zero or negative base was a
+    ///   `DomainError`.)
+    pub fn try_pow(self, exponent: Self) -> Result<Self, OverflowDetected> {
+        if let Some(r) = self.pow_positive_base(exponent) { return r; }
+        let y = exponent.raw;
+        if y == S::ZERO {
+            return Ok(Self { raw: <S as WideInt>::one().shl_bits(F) });
+        }
+        if self.raw == S::ZERO {
+            return if y > S::ZERO { Ok(Self::ZERO) } else { Err(OverflowDetected::DivisionByZero) };
+        }
+        if y.low_bits_any(F) {
+            return Err(OverflowDetected::DomainError);
+        }
+        let odd = y.bit(F);
+        // |y| as a small integer where it is one: only a small exponent can
+        // put the result exactly half way between two values
+        let n: Option<i64> = y.checked_neg_wide().map(|neg| if y.is_negative() { neg } else { y }.shr_bits(F))
+            .filter(|k| k.bit_length() <= 16).map(|k| k.word(0) as i64);
+        let (f, int_bits) = (F as i64, (<S as WideInt>::BITS - 1 - F) as i64);
+        let Some(mag) = self.raw.checked_neg_wide() else {
+            // the word's minimum, -2^int_bits: its powers are powers of two
+            if !y.is_negative() {
+                return if n == Some(1) { Ok(self) } else { Err(OverflowDetected::TierOverflow) };
+            }
+            let e = n.map_or(-2, |n| f - int_bits * n);
+            let raw = if e >= 0 { <S as WideInt>::one().shl_bits(e as u32) }
+                else if e == -1 && !odd { <S as WideInt>::one() }
+                else { S::ZERO };
+            return Ok(Self { raw: if odd { raw.checked_neg_wide().unwrap_or(raw) } else { raw } });
+        };
+        let positive = Self { raw: mag }.pow_positive_base(exponent).unwrap_or(Err(OverflowDetected::DomainError))?;
+        if !odd {
+            return Ok(positive);
+        }
+        // A negative result is the negated |x|^y unless that lies exactly half
+        // way: |x|^y rounded up there, and its negative rounds up too (toward
+        // zero). With |x| = 2^a * odd, in units the value is
+        // 2^(a n - F (n - 1)) * odd^n for y = n > 0, and 2^(F (n + 1) - a n)
+        // for y = -n when |x| is a power of two: a tie at exponent -1.
+        let a = (0..<S as WideInt>::BITS).find(|&i| mag.bit(i)).unwrap_or(0) as i64;
+        let tie = n.map_or(false, |n| if y.is_negative() {
+            mag.bit_length() as i64 == a + 1 && f * (n + 1) - a * n == -1
+        } else {
+            a * n - f * (n - 1) == -1
+        });
+        let raw = if tie { positive.raw.checked_sub_wide(<S as WideInt>::one()).unwrap_or(positive.raw) } else { positive.raw };
+        Ok(Self { raw: raw.checked_neg_wide().unwrap_or(raw) })
     }
 
     /// atan2(self=y, x): direct binary engine
@@ -954,15 +1016,6 @@ where
         let result = gmath_parse_in::<Self>(s, binary).and_then(|expr| evaluate_in(&expr, binary));
 
         Self::try_from_stack_value(result?)
-    }
-    /// Fallible x^y = exp(y * ln(x)).
-    pub fn try_pow(self, exponent: Self) -> Result<Self, OverflowDetected> {
-        if let Some(r) = self.pow_positive_base(exponent) { return r; }
-        let sv1 = self.to_stack_value();
-        let sv2 = exponent.to_stack_value();
-        let expr = LazyExpr::from(sv1).pow(LazyExpr::from(sv2));
-        let result = evaluate(&expr)?;
-        Self::try_from_stack_value(result)
     }
     /// Fallible atan2(self=y, x).
     pub fn try_atan2(self, x: Self) -> Result<Self, OverflowDetected> {

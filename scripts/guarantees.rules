@@ -46,7 +46,7 @@ Fixed | Fixed | from_f32 try_from_f32 from_f64 try_from_f64 | rounded | truncati
 Fixed | Fixed | to_f32 to_f64 | rounded | exact when the raw fits the significand, else nearest, ties to even | float_boundary_validation.rs
 Fixed | Fixed | exp ln sqrt tan atan asin acos sinh cosh tanh asinh acosh atanh atan2 try_exp try_ln try_sqrt try_tan try_atan try_asin try_acos try_sinh try_cosh try_tanh try_asinh try_acosh try_atanh try_atan2 | rounded | nearest, ties toward +infinity | exp_full_range_validation.rs verify/src/bin/fixed_samples.rs
 Fixed | Fixed | sin cos try_sin try_cos | rounded | nearest, ties toward +infinity | i64_splits_validation.rs large_trig_validation.rs verify/src/bin/fixed_samples.rs
-Fixed | Fixed | pow try_pow | rounded | nearest, ties toward +infinity, for a positive base; other bases are not gated | exp_full_range_validation.rs verify/src/bin/fixed_samples.rs
+Fixed | Fixed | pow try_pow | rounded | nearest, ties toward +infinity; a zero or negative base is defined for x^0, 0^y and integer powers (exact rationals in the differential gate, pins) | exp_full_range_validation.rs verify/src/bin/fixed_samples.rs pow_nonpositive_base_validation.rs
 Fixed | Fixed | sincos try_sincos | rounded | nearest, ties toward +infinity (gated at Q32.32 and wider) | large_trig_validation.rs
 Fixed | Fixed | sinhcosh try_sinhcosh | bounded | within 1 unit | sinhcosh_validation.rs
 Fixed | Fixed | from_str try_from_str | rounded | nearest, ties toward +infinity, from the exact decimal value | wide_q64_validation.rs

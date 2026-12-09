@@ -176,7 +176,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Fixed::asinh` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | panics; `try_asinh` returns the error |
 | `Fixed::acosh` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | panics; `try_acosh` returns the error |
 | `Fixed::atanh` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | panics; `try_atanh` returns the error |
-| `Fixed::pow` | Correctly rounded | nearest, ties toward +infinity, for a positive base; other bases are not gated | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | panics; `try_pow` returns the error |
+| `Fixed::pow` | Correctly rounded | nearest, ties toward +infinity; a zero or negative base is defined for x^0, 0^y and integer powers (exact rationals in the differential gate, pins) | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs`, `pow_nonpositive_base_validation.rs` | panics; `try_pow` returns the error |
+| `Fixed::try_pow` | Correctly rounded | nearest, ties toward +infinity; a zero or negative base is defined for x^0, 0^y and integer powers (exact rationals in the differential gate, pins) | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs`, `pow_nonpositive_base_validation.rs` | error |
 | `Fixed::atan2` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | panics; `try_atan2` returns the error |
 | `Fixed::try_exp` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::try_ln` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
@@ -199,7 +200,6 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Fixed::try_atanh` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::from_str` | Correctly rounded | nearest, ties toward +infinity, from the exact decimal value | `wide_q64_validation.rs` | panics; `try_from_str` returns the error |
 | `Fixed::try_from_str` | Correctly rounded | nearest, ties toward +infinity, from the exact decimal value | `wide_q64_validation.rs` | error |
-| `Fixed::try_pow` | Correctly rounded | nearest, ties toward +infinity, for a positive base; other bases are not gated | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::try_atan2` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::sincos_wide` | Bounded | within 1 unit on the gated angles (Q8.24) | `q8_24_validation.rs` |  |
 | `Fixed::sincos_wide_q64` | Deterministic only | checked at multiples of pi/2 and against `wide::sincos_q64` | `wide_q64_validation.rs` |  |

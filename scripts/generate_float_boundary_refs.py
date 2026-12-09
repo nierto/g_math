@@ -27,6 +27,9 @@ PROFILES = [
     ("BALANCED", 256, 128),
     ("SCIENTIFIC", 512, 256),
 ]
+# the other i32 splits CI runs (--cfg gmath_all_splits and gmath_edge_splits);
+# appended, so the tables above keep their random stream
+PROFILES += [(f"REALTIME_F{f}", 32, f) for f in (8, 12, 20, 24, 2, 4, 6, 26, 28, 30)]
 
 FORMATS = {"f64": (52, 11), "f32": (23, 8)}  # stored fraction bits, exponent bits
 

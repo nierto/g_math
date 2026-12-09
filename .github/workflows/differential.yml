@@ -35,5 +35,15 @@ jobs:
           FRAC_BITS: ${{ matrix.frac_bits }}
         run: |
           if [ -n "$FRAC_BITS" ]; then export GMATH_FRAC_BITS="$FRAC_BITS"; fi
+          mkdir -p /tmp/diff-dump
+          export GMATH_DIFF_DUMP=/tmp/diff-dump
           cd differential
           cargo test --release --no-fail-fast
+
+      # Since 0.7.9 the tree differs from 0.7.2 on purpose. Every difference
+      # the gate dumped must be a correction the mpmath oracle confirms.
+      - name: Judge the differences from 0.7.2
+        run: |
+          python3 -m venv /tmp/verify-venv
+          /tmp/verify-venv/bin/pip install -q mpmath==1.3.0
+          /tmp/verify-venv/bin/python verify/check_differential_dump.py /tmp/diff-dump 4

@@ -284,6 +284,15 @@ impl Tally {
         Tally { name, cases: 0, values: 0, errors: 0, panics: 0, corrected: 0, worst: 0 }
     }
     fn check<T: PartialEq + std::fmt::Debug>(&mut self, old: Outcome<T>, new: Outcome<T>, input: &dyn std::fmt::Debug) {
+        // The panic contract (CONTRACT.md section 8, since 0.7.9): where the
+        // published crate panicked inside a fallible function, the tree
+        // returns the error. A panic that became a value is not accepted here.
+        if matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) {
+            self.cases += 1;
+            self.corrected += 1;
+            self.errors += 1;
+            return;
+        }
         assert_eq!(old, new, "{} differs from 0.6.5 on input {:?}", self.name, input);
         self.cases += 1;
         match old {
@@ -305,7 +314,7 @@ impl Tally {
     /// passes only when every new component is no farther from the exact
     /// value (`Mpf` at 1088 bits) than the 0.6.7 one, and counts as corrected.
     fn check_closer(&mut self, old: Outcome<String>, new: Outcome<String>, frac: u32, exact: impl FnOnce() -> Vec<ExactValue>, input: &dyn std::fmt::Debug) {
-        if old == new { return self.check(old, new, input); }
+        if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
         let (Outcome::Value(o), Outcome::Value(n)) = (&old, &new) else {
             panic!("{} differs from 0.6.7 on input {:?} in kind: old {:?}, new {:?}", self.name, input, old, new);
         };
@@ -322,8 +331,32 @@ impl Tally {
         self.values += 1;
     }
 
+    /// As `check`, where the tree's value may differ from 0.6.7 only by being
+    /// within one unit of the exact value (`Mpf` at 1088 bits) and no farther
+    /// from it than the published one. For the kernels whose root is now
+    /// corrected or taken on a normalised radicand (0.7.9): norms, distances,
+    /// reciprocal norms, the RMS factor, `silu` far below zero. An error or
+    /// panic that became a value must be within one unit of the exact value.
+    fn check_nearer(&mut self, old: Outcome<Raw>, new: Outcome<Raw>, exact: impl FnOnce() -> ExactValue, input: &dyn std::fmt::Debug) {
+        if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
+        let Outcome::Value(n) = &new else {
+            panic!("{} differs from 0.6.7 on input {:?} in kind: old {:?}, new {:?}", self.name, input, old, new);
+        };
+        let e = exact().unwrap_or_else(|_| panic!("{}: no exact value for input {:?} (old {:?}, new {:?})", self.name, input, old, new));
+        let dist = |w: Raw| Mpf::<C17>::from_raw(w, FRAC).sub(e).abs();
+        let unit = Mpf::<C17>::from_raw(<Raw as WideInt>::one(), FRAC);
+        assert!(!unit.sub(dist(*n)).is_negative(), "{} differs from 0.6.7 on input {:?} and is more than a unit from the exact value: old {:?}, new {:?}", self.name, input, old, new);
+        if let Outcome::Value(o) = &old {
+            assert!(!dist(*o).sub(dist(*n)).is_negative(), "{} differs from 0.6.7 on input {:?} and is farther from the exact value: old {:?}, new {:?}", self.name, input, old, new);
+            self.worst = self.worst.max(o.units(n));
+        }
+        self.cases += 1;
+        self.corrected += 1;
+        self.values += 1;
+    }
+
     fn check_oracle<T: PartialEq + std::fmt::Debug + Units>(&mut self, old: Outcome<T>, new: Outcome<T>, oracle: impl FnOnce() -> Option<T>, input: &dyn std::fmt::Debug) {
-        if old == new { return self.check(old, new, input); }
+        if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
         let want = oracle();
         let ok = match (&new, &want) {
             (Outcome::Value(v), Some(w)) => *v == *w,
@@ -340,7 +373,7 @@ impl Tally {
     /// As `check`, where a geometric composition may move by at most
     /// `NEAR_UNITS` (a transcendental inside it now rounds correctly).
     fn check_near<T: PartialEq + std::fmt::Debug + Units>(&mut self, old: Outcome<T>, new: Outcome<T>, input: &dyn std::fmt::Debug) {
-        if old == new { return self.check(old, new, input); }
+        if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
         let u = match (&old, &new) { (Outcome::Value(o), Outcome::Value(n)) => o.units(n), _ => u128::MAX };
         assert!(u <= NEAR_UNITS, "{} differs from 0.6.7 by {} units on input {:?}: old {:?}, new {:?}", self.name, u, input, old, new);
         self.worst = self.worst.max(u);
@@ -353,7 +386,7 @@ impl Tally {
     /// skipped) than the 0.6.7 one or within `NEAR_UNITS` of it, and counts
     /// as corrected.
     fn check_closer_raws(&mut self, old: Outcome<Vec<Raw>>, new: Outcome<Vec<Raw>>, exact: impl FnOnce() -> Vec<ExactValue>, input: &dyn std::fmt::Debug) {
-        if old == new { return self.check(old, new, input); }
+        if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
         let (Outcome::Value(o), Outcome::Value(n)) = (&old, &new) else {
             panic!("{} differs from 0.6.7 on input {:?} in kind: old {:?}, new {:?}", self.name, input, old, new);
         };
@@ -381,7 +414,7 @@ impl Tally {
     /// of a unit) and judged in aggregate by `assert_closer_in_aggregate`, since
     /// on an ill-conditioned system either crate may land closer.
     fn record_closer_raws(&mut self, log: &mut Vec<(i128, i128)>, old: Outcome<Vec<Raw>>, new: Outcome<Vec<Raw>>, exact: impl FnOnce() -> Vec<ExactValue>, input: &dyn std::fmt::Debug) {
-        if old == new { return self.check(old, new, input); }
+        if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
         let (Outcome::Value(o), Outcome::Value(n)) = (&old, &new) else {
             panic!("{} differs from 0.6.7 on input {:?} in kind: old {:?}, new {:?}", self.name, input, old, new);
         };
@@ -658,7 +691,6 @@ fn transcendentals_are_bit_identical_to_0_6_5() {
     unary_gate!(total, report_in_domain, &positive;
         "ln" => try_ln / ln,
         "sqrt" => try_sqrt / sqrt,
-        "inv_sqrt" => try_inv_sqrt / inv_sqrt,
     );
     unary_gate!(total, report_in_domain, &unit;
         "asin" => try_asin / asin,
@@ -672,7 +704,6 @@ fn transcendentals_are_bit_identical_to_0_6_5() {
         "exp" => try_exp / exp,
         "ln" => try_ln / ln,
         "sqrt" => try_sqrt / sqrt,
-        "inv_sqrt" => try_inv_sqrt / inv_sqrt,
         "sin" => try_sin / sin,
         "cos" => try_cos / cos,
         "tan" => try_tan / tan,
@@ -686,6 +717,17 @@ fn transcendentals_are_bit_identical_to_0_6_5() {
         "acosh" => try_acosh / acosh,
         "atanh" => try_atanh / atanh,
     );
+
+    // inv_sqrt: within a unit of the exact value and no farther than 0.6.7
+    // (since 0.7.9 the radicand is normalised first)
+    let mut inv_sqrt = Tally::new("inv_sqrt");
+    for &r in positive.iter().chain(any.iter()) {
+        let exact = || Mpf::<C17>::from_raw(r, FRAC).sqrt().and_then(|s| Mpf::<C17>::from_int(1).div(s));
+        inv_sqrt.check_nearer(fallible(|| raw::old(r).try_inv_sqrt().map(raw::old_raw)), fallible(|| raw::new(r).try_inv_sqrt().map(raw::new_raw)), exact, &r);
+        inv_sqrt.check_nearer(value(|| raw::old_raw(raw::old(r).inv_sqrt())), value(|| raw::new_raw(raw::new(r).inv_sqrt())), exact, &r);
+    }
+    inv_sqrt.report_in_domain();
+    total += inv_sqrt.cases;
 
     // fused pairs and the two-argument functions
     let mut sincos = Tally::new("sincos");
@@ -707,27 +749,17 @@ fn transcendentals_are_bit_identical_to_0_6_5() {
             || Some((oracle("sinh", x)?, oracle("cosh", x)?)),
             &x,
         );
-        let pow_oracle = || if x > <Raw as WideInt>::ZERO { g_math::fixed_point::domains::binary_fixed::transcendental::sure::pow_to_raw(x, y, FRAC) } else { None };
-        pow.check_oracle(fallible(|| ox.try_pow(oy).map(raw::old_raw)), fallible(|| nx.try_pow(ny).map(raw::new_raw)), pow_oracle, &(x, y));
-        // pow with a non-positive base: ln's sentinel times the exponent
-        // overflows the compute tier and `pow` panics on every profile. On
-        // Q256.256 the published crate's I2048 fits check read the wrong sign
-        // word (fixed in width-types phase 3a), so it wrapped the product and
-        // returned a plausible value (pow(-1, -1) = 1.0); there the panic is
-        // the corrected outcome and the published value is not compared.
-        // Whether the product overflows depends on the exponent (pow(-1, 0) is
-        // 1.0 everywhere), so only the pair (published value, tree panic) is
-        // the accepted divergence; every other outcome must still agree.
-        let base_non_positive = nx <= New::ZERO;
-        let (old_pow, new_pow) = (value(|| raw::old_raw(ox.pow(oy))), value(|| raw::new_raw(nx.pow(ny))));
-        let wrapped_in_published = cfg!(published_profile = "q256_256")
-            && base_non_positive
-            && matches!(old_pow, Outcome::Value(_))
-            && matches!(new_pow, Outcome::Panic);
-        if wrapped_in_published {
-            pow.check(Outcome::Panic, new_pow, &(x, y));
-        } else {
-            pow.check_oracle(old_pow, new_pow, pow_oracle, &(x, y));
+        // A zero or negative base: 0.6.7 took it to the logarithm engine's
+        // sentinel (an error from `try_pow`; a panic or, on Q256.256, a wrapped
+        // value from `pow`). Since 0.7.9 it is defined (x^0 = 1, 0^y, integer
+        // powers of a negative base), so the two crates are not compared
+        // there: the 0.7.2 gate dumps those outcomes and
+        // verify/check_differential_dump.py checks each against exact
+        // rationals, and tests/pow_nonpositive_base_validation.rs pins them.
+        if x > <Raw as WideInt>::ZERO {
+            let pow_oracle = || g_math::fixed_point::domains::binary_fixed::transcendental::sure::pow_to_raw(x, y, FRAC);
+            pow.check_oracle(fallible(|| ox.try_pow(oy).map(raw::old_raw)), fallible(|| nx.try_pow(ny).map(raw::new_raw)), pow_oracle, &(x, y));
+            pow.check_oracle(value(|| raw::old_raw(ox.pow(oy))), value(|| raw::new_raw(nx.pow(ny))), pow_oracle, &(x, y));
         }
         let atan2_oracle = || g_math::fixed_point::domains::binary_fixed::transcendental::sure::atan2_to_raw(y, x, FRAC);
         atan2.check_oracle(fallible(|| oy.try_atan2(ox).map(raw::old_raw)), fallible(|| ny.try_atan2(nx).map(raw::new_raw)), atan2_oracle, &(y, x));
@@ -1321,9 +1353,13 @@ fn fused_and_compute_tier_are_bit_identical_to_0_6_5() {
         let (a, b) = (small(&mut rng, len, FRAC + 2), small(&mut rng, len, FRAC + 2));
         let (oa, na, ob, nb) = (old_vec(&a), new_vec(&a), old_vec(&b), new_vec(&b));
         let (oas, obs, nas, nbs) = (oa.as_slice(), ob.as_slice(), na.as_slice(), nb.as_slice());
-        norms.check(value(|| raw::old_raw(of::sqrt_sum_sq(oas))), value(|| raw::new_raw(nf::sqrt_sum_sq(nas))), &a);
-        norms.check(value(|| raw::old_raw(of::inv_sqrt_sum_sq(oas))), value(|| raw::new_raw(nf::inv_sqrt_sum_sq(nas))), &a);
-        norms.check(value(|| raw::old_raw(of::euclidean_distance(oas, obs))), value(|| raw::new_raw(nf::euclidean_distance(nas, nbs))), &(&a, &b));
+        let mf = |r: Raw| Mpf::<C17>::from_raw(r, FRAC);
+        let sum_sq = |v: &[Raw]| v.iter().fold(Mpf::<C17>::from_int(0), |acc, &r| acc.add(mf(r).mul(mf(r))));
+        let dist_sq = || a.iter().zip(&b).fold(Mpf::<C17>::from_int(0), |acc, (&p, &q)| { let d = mf(p).sub(mf(q)); acc.add(d.mul(d)) });
+        let recip_root = |x: Mpf<C17>| x.sqrt().and_then(|s| Mpf::<C17>::from_int(1).div(s));
+        norms.check_nearer(value(|| raw::old_raw(of::sqrt_sum_sq(oas))), value(|| raw::new_raw(nf::sqrt_sum_sq(nas))), || sum_sq(&a).sqrt(), &a);
+        norms.check_nearer(value(|| raw::old_raw(of::inv_sqrt_sum_sq(oas))), value(|| raw::new_raw(nf::inv_sqrt_sum_sq(nas))), || recip_root(sum_sq(&a)), &a);
+        norms.check_nearer(value(|| raw::old_raw(of::euclidean_distance(oas, obs))), value(|| raw::new_raw(nf::euclidean_distance(nas, nbs))), || dist_sq().sqrt(), &(&a, &b));
         norms.check(value(|| raw::old_raw(of::euclidean_distance_squared(oas, obs))), value(|| raw::new_raw(nf::euclidean_distance_squared(nas, nbs))), &(&a, &b));
         norms.check(value(|| raw::old_raw(of::dot(oas, obs))), value(|| raw::new_raw(nf::dot(nas, nbs))), &(&a, &b));
         norms.check(value(|| raw::old_raw(of::mobius_denominator_sq(oas, obs))), value(|| raw::new_raw(nf::mobius_denominator_sq(nas, nbs))), &(&a, &b));
@@ -1335,11 +1371,24 @@ fn fused_and_compute_tier_are_bit_identical_to_0_6_5() {
         let s = small(&mut rng, len, FRAC + 3);
         let (os, ns) = (old_vec(&s), new_vec(&s));
         soft.check(fallible(|| of::softmax(os.as_slice()).map(|v| old_raws(&OldVector::from_slice(&v)))), fallible(|| nf::softmax(ns.as_slice()).map(|v| new_raws(&NewVector::from_slice(&v)))), &s);
-        soft.check(value(|| raw::old_raw(of::silu(raw::old(s[0])))), value(|| raw::new_raw(nf::silu(raw::new(s[0])))), &s[0]);
+        soft.check_nearer(value(|| raw::old_raw(of::silu(raw::old(s[0])))), value(|| raw::new_raw(nf::silu(raw::new(s[0])))),
+            || mf(s[0]).neg().exp().and_then(|e| mf(s[0]).div(Mpf::<C17>::from_int(1).add(e))), &s[0]);
         let eps = rng.raw(FRAC - 4);
-        soft.check(fallible(|| of::rms_norm_factor(oas, raw::old(eps).abs_or_self()).map(raw::old_raw)), fallible(|| nf::rms_norm_factor(nas, raw::new(eps).abs_or_self()).map(raw::new_raw)), &(&a, eps));
+        let mean_sq = || sum_sq(&a).div(Mpf::<C17>::from_int(a.len() as i128));
+        let eps_abs = raw::new_raw(raw::new(eps).abs_or_self());
+        soft.check_nearer(fallible(|| of::rms_norm_factor(oas, raw::old(eps).abs_or_self()).map(raw::old_raw)), fallible(|| nf::rms_norm_factor(nas, raw::new(eps).abs_or_self()).map(raw::new_raw)),
+            || mean_sq().and_then(|m| recip_root(m.add(mf(eps_abs)))), &(&a, eps));
         let eps_q64 = (rng.next() as i128) << 20;
-        soft.check(fallible(|| of::rms_norm_factor_eps_wide(oas, eps_q64).map(raw::old_raw)), fallible(|| nf::rms_norm_factor_eps_wide(nas, eps_q64).map(raw::new_raw)), &(&a, eps_q64));
+        // the Q64.64 epsilon as the kernel takes it: at the compute tier's 2F
+        // fraction bits, nearest with ties toward +infinity
+        let eps_wide = || if 2 * FRAC >= 64 {
+            Mpf::<C17>::from_raw(I1024::from_i128(eps_q64), 64)
+        } else {
+            let down = 64 - 2 * FRAC;
+            Mpf::<C17>::from_raw(I1024::from_i128((eps_q64 + (1i128 << (down - 1))) >> down), 2 * FRAC)
+        };
+        soft.check_nearer(fallible(|| of::rms_norm_factor_eps_wide(oas, eps_q64).map(raw::old_raw)), fallible(|| nf::rms_norm_factor_eps_wide(nas, eps_q64).map(raw::new_raw)),
+            || mean_sq().and_then(|m| recip_root(m.add(eps_wide()))), &(&a, eps_q64));
         // softmax_mix over `len` rows of width `dim`
         let dim = 1 + (rng.next() % 5) as usize;
         let flat = small(&mut rng, len * dim, FRAC + 2);
