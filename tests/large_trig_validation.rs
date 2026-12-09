@@ -128,22 +128,30 @@ fn large_trig_perf_no_cliff() {
     let n = 2000usize;
     // Q64.64 at |x| ~ 2^48 (was ~30 us/call before reduce-then-engine)
     let base64: i128 = (1i128 << (48 + 64)) + 0x1234_5678_9abc_def0;
-    let t0 = Instant::now();
-    let mut acc64 = 0i128;
-    for i in 0..n {
-        let x = Q64_64::from_raw(base64 + (i as i128) * 1_000_003);
-        acc64 = acc64.wrapping_add(x.try_sin().unwrap().raw());
+    // The best of five batches: one batch lasts about a millisecond, so a single
+    // scheduler pause on a shared runner triples its figure (a CI run measured
+    // 2556 ns where the same code takes about 650 ns). The cliff this guards
+    // against (30 us per call) shows in every batch.
+    let (mut acc64, mut q64_ns) = (0i128, f64::MAX);
+    for _ in 0..5 {
+        let t0 = Instant::now();
+        for i in 0..n {
+            let x = Q64_64::from_raw(base64 + (i as i128) * 1_000_003);
+            acc64 = acc64.wrapping_add(x.try_sin().unwrap().raw());
+        }
+        q64_ns = q64_ns.min(t0.elapsed().as_nanos() as f64 / n as f64);
     }
-    let q64_ns = t0.elapsed().as_nanos() as f64 / n as f64;
     // Q32.32 at |x| ~ 2^28 (was ~29 us/call before reduce-then-engine)
     let base32: i64 = (1i64 << (28 + 32)) + 0x1234_5678;
-    let t1 = Instant::now();
-    let mut acc32 = 0i64;
-    for i in 0..n {
-        let x = Q32_32::from_raw(base32 + (i as i64) * 1_000_003);
-        acc32 = acc32.wrapping_add(x.try_sin().unwrap().raw());
+    let (mut acc32, mut q32_ns) = (0i64, f64::MAX);
+    for _ in 0..5 {
+        let t1 = Instant::now();
+        for i in 0..n {
+            let x = Q32_32::from_raw(base32 + (i as i64) * 1_000_003);
+            acc32 = acc32.wrapping_add(x.try_sin().unwrap().raw());
+        }
+        q32_ns = q32_ns.min(t1.elapsed().as_nanos() as f64 / n as f64);
     }
-    let q32_ns = t1.elapsed().as_nanos() as f64 / n as f64;
     std::hint::black_box((acc64, acc32));
     eprintln!("large_trig perf: Q64.64 @ 2^48 = {q64_ns:.1} ns/call, Q32.32 @ 2^28 = {q32_ns:.1} ns/call");
     #[cfg(not(debug_assertions))]
