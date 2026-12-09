@@ -79,6 +79,39 @@ Decimal: for each function and scale, 250 arguments of magnitude below 1000
   integers, compare the raw result or the error kind with `expected`. A
   runner is about a hundred lines.
 
+## A second implementation
+
+`runners/decimal_scaled/` runs the decimal files against the decimal-scaled
+crate (`D38<SCALE>`, its strict integer-only functions, half-to-even), pinned
+to commit e6c7497. Measured 2026-12-09, 20,000 vectors:
+
+| Outcome | Vectors |
+| --- | ---: |
+| the same value | 17,103 |
+| no value where the corpus has an error | 2,311 |
+| a value where the corpus has an error | 509 |
+| no value (a panic) where the corpus has one | 76 |
+| a different value | 1 |
+
+The differences, each checked against the corpus value by a separate
+computation:
+
+- `sqrt` of a negative argument returns 0 (452 vectors); the corpus has
+  `DomainError`. A difference of error policy.
+- `div_with` returns a wrapped value where the quotient is beyond 128 bits
+  (57 vectors at scales 19 and 28); the corpus has `TierOverflow`.
+- `tanh` panics for large arguments (76 vectors, for example `tanh(786.29)`
+  at scale 2, whose value is 1.00), and returns 0 for `tanh(64.61...)` at
+  scale 19, whose value rounds to 1.
+- `checked_mul` and `checked_div` round toward zero by their contract, so the
+  runner calls `mul_with` / `div_with` with `HalfToEven`.
+
+On every other vector the two implementations and the oracle agree.
+
+```
+cd conformance/runners/decimal_scaled && cargo run --release
+```
+
 ## What stands behind the expected values
 
 - `verify/make_conformance.py` regenerates the corpus byte for byte from a

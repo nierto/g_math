@@ -1,0 +1,14 @@
+# Runs the decimal part of the conformance corpus against the decimal-scaled
+# crate: a second implementation, pinned to the commit whose golden tables the
+# corpus oracle is checked against. Not published, not part of g_math.
+#   cd conformance/runners/decimal_scaled && cargo run --release
+[package]
+name = "conformance_decimal_scaled"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+decimal-scaled = { git = "https://github.com/mootable/decimal-scaled.git", rev = "e6c7497832be437cf464d07b841609a0b92aac87" }
+
+[workspace]
