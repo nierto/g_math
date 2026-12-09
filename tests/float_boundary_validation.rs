@@ -77,10 +77,8 @@ macro_rules! suite {
                     match frac_bits() {
                         16 => Some((refs::REALTIME_F16_TO_FLOAT, refs::REALTIME_F16_FROM_F64, refs::REALTIME_F16_FROM_F32)),
                         10 => Some((refs::REALTIME_F10_TO_FLOAT, refs::REALTIME_F10_FROM_F64, refs::REALTIME_F10_FROM_F32)),
-                        other => {
-                            println!("no references for GMATH_FRAC_BITS={other}: add it to the generator");
-                            None
-                        }
+                        // a format without a table must fail, not pass unchecked
+                        other => panic!("no references for {other} fraction bits on the i32 word: add it to the generator"),
                     }
                 } else if BITS == 64 {
                     Some((refs::COMPACT_TO_FLOAT, refs::COMPACT_FROM_F64, refs::COMPACT_FROM_F32))

@@ -49,7 +49,6 @@ Fixed | Fixed | sin cos try_sin try_cos | rounded | nearest, ties toward +infini
 Fixed | Fixed | pow try_pow | rounded | nearest, ties toward +infinity, for a positive base; other bases are not gated | exp_full_range_validation.rs verify/src/bin/fixed_samples.rs
 Fixed | Fixed | sincos try_sincos | rounded | nearest, ties toward +infinity (gated at Q32.32 and wider) | large_trig_validation.rs
 Fixed | Fixed | sinhcosh try_sinhcosh | bounded | within 1 unit | sinhcosh_validation.rs
-Fixed | Fixed | inv_sqrt try_inv_sqrt | deterministic | checked to a decimal tolerance only | fused_ops_validation.rs
 Fixed | Fixed | from_str try_from_str | rounded | nearest, ties toward +infinity, from the exact decimal value | wide_q64_validation.rs
 Fixed | Fixed | sincos_wide | bounded | within 1 unit on the gated angles (Q8.24) | q8_24_validation.rs
 Fixed | Fixed | sincos_wide_q64 | deterministic | checked at multiples of pi/2 and against `wide::sincos_q64` | wide_q64_validation.rs
@@ -62,16 +61,11 @@ Fixed | Fixed | try_mul try_div | rounded | nearest, ties toward +infinity, from
 FixedVector | FixedVector | new from_slice len dimension is_empty map iter iter_mut as_slice as_mut_slice | structural | |
 FixedVector | FixedVector | from_f32_slice | rounded | truncation toward zero, per component | api_gaps_validation.rs
 FixedVector | FixedVector | dot rotate_pairs | rounded | nearest, ties toward +infinity, from the exact sum of products | one_rounding_validation.rs
-FixedVector | FixedVector | dot_precise length_squared | deterministic | exact integer cases only | linalg_validation.rs#dot_precise
-FixedVector | FixedVector | length metric_distance_safe | bounded | within 1 unit | one_rounding_validation.rs
-FixedVector | FixedVector | try_length | bounded | as `length`, which is this plus a panic | panic_contract_validation.rs
 FixedVector | FixedVector | normalize normalized cross | rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | projective_tensor_compute_tier_validation.rs
-FixedVector | FixedVector | length_fused distance_to | deterministic | checked against `length` to a decimal tolerance | fused_ops_validation.rs
 FixedVector | FixedVector | outer_product | deterministic | exact integer cases only | linalg_validation.rs
 FixedVector | FixedVector | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedVector
 FixedMatrix | FixedMatrix | new rows cols get set from_slice from_fn identity diagonal transpose is_square row col submatrix set_submatrix swap_rows | structural | |
 FixedMatrix | FixedMatrix | trace mul_vector kronecker | deterministic | exact integer cases only | linalg_validation.rs#mul_vector width_types_validation.rs
-FixedMatrix | FixedMatrix | try_mul_vector | deterministic | as `mul_vector` (equality with it is gated; exact integer cases only) | panic_contract_validation.rs
 FixedMatrix | FixedMatrix | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedMatrix
 
 # ---------------------------------------------------------------------------
@@ -105,10 +99,7 @@ DecimalFixed | DecimalMatrix | trace try_mul_vector_with mul_vector | determinis
 # ---------------------------------------------------------------------------
 # Fused operations
 # ---------------------------------------------------------------------------
-Fused* | - | sqrt_sum_sq inv_sqrt_sum_sq euclidean_distance silu softmax softmax_mix softmax_mix_values rms_norm_factor | deterministic | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | fused_ops_validation.rs
-Fused* | - | euclidean_distance_squared mobius_denominator_sq softmax_mix_flat softmax_mix_flat_into dot_many_scaled dot_many_scaled_into dot_many_into | deterministic | no reference gate |
-Fused* | - | softmax_mix_flat_values softmax_mix_flat_values_into softcap_top_k | deterministic | checked equal to another library form only | softcap_validation.rs
-Fused* | - | dot dot_many | deterministic | exact dyadic cases and equality with `quadratic_form`; no reference gate | i64_splits_validation.rs#dot( width_types_validation.rs#dot_many(
+Fused* | - | softcap_top_k | deterministic | checked equal to another library form only | softcap_validation.rs
 Fused* | - | quadratic_form | rounded | nearest, ties toward +infinity, from the exact triple-product sum | interval_enclosure.rs certified_geometry_refs_validation.rs
 Fused* | - | try_quadratic_form | rounded | as `quadratic_form` (its fallible core); the gate names it for the overflow error | interval_enclosure.rs
 Fused* | - | rms_norm_factor_eps_wide | rounded | nearest, ties toward +infinity (gated on the 64-bit and wider words) | wide_q64_validation.rs
@@ -269,3 +260,21 @@ Serialization | ManifoldPoint | euclidean sphere hyperbolic spd grassmannian | s
 Serialization | ManifoldPoint | to_bytes from_bytes | exact | a lossless encoding; the round trip compares coordinates for the Euclidean and sphere points only | s1_serialization_extended.rs
 Serialization | Fixed | from_bytes_converting | rounded | exact when widening; narrowing: nearest, ties toward +infinity | cross_format_conversion_validation.rs
 Serialization | V | * | structural | serde visitor plumbing |
+
+# ---------------------------------------------------------------------------
+# Kernel sample gate (verify/src/bin/kernel_samples.rs dumps seeded calls at
+# eight formats, verify/check_kernel_samples.py recomputes each value with
+# exact integers or mpmath; CI job kernel-samples). These rules come last and
+# replace the weaker rows above for the kernels the gate measures.
+# ---------------------------------------------------------------------------
+FixedVector | FixedVector | dot_precise length_squared | rounded | nearest, ties toward +infinity, from the exact sum of products | verify/src/bin/kernel_samples.rs
+FixedVector | FixedVector | length length_fused distance_to metric_distance_safe | rounded | nearest, from the exact sum of squares (a root is never a tie) | verify/src/bin/kernel_samples.rs
+FixedVector | FixedVector | try_length | rounded | as `length`, which is this plus a panic | verify/src/bin/kernel_samples.rs#.length( panic_contract_validation.rs
+FixedMatrix | FixedMatrix | mul_vector | rounded | nearest, ties toward +infinity, per component, from the exact sum of products | verify/src/bin/kernel_samples.rs
+FixedMatrix | FixedMatrix | try_mul_vector | rounded | as `mul_vector` (equality with it is gated) | verify/src/bin/kernel_samples.rs#.mul_vector( panic_contract_validation.rs
+Fixed | Fixed | inv_sqrt try_inv_sqrt | bounded | within 1 unit (every sampled result was the nearest value) | verify/src/bin/kernel_samples.rs
+Fused* | - | dot dot_many dot_many_into euclidean_distance_squared mobius_denominator_sq | rounded | nearest, ties toward +infinity, from the exact integer value | verify/src/bin/kernel_samples.rs
+Fused* | - | dot_many_scaled dot_many_scaled_into | rounded | the rounded dot product times the scale, rounded again (nearest, ties toward +infinity, each step) | verify/src/bin/kernel_samples.rs
+Fused* | - | sqrt_sum_sq euclidean_distance | rounded | nearest, from the exact sum of squares (a root is never a tie) | verify/src/bin/kernel_samples.rs
+Fused* | - | inv_sqrt_sum_sq rms_norm_factor silu | bounded | within 1 unit (every sampled result was the nearest value) | verify/src/bin/kernel_samples.rs
+Fused* | - | softmax softmax_mix softmax_mix_values softmax_mix_flat softmax_mix_flat_into softmax_mix_flat_values softmax_mix_flat_values_into | bounded | within 1 unit (about one output in a thousand is not the nearest value) | verify/src/bin/kernel_samples.rs

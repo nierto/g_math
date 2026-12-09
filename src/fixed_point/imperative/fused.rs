@@ -108,7 +108,7 @@ where
         let vc = Fixed::<S, F>::upscale_to_compute(v.raw());
         acc = sum_add(acc, Fixed::<S, F>::compute_multiply(vc, vc));
     }
-    Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(Fixed::<S, F>::sqrt_at_compute_tier(acc)))
+    Fixed::from_raw(kernels::sqrt_to_storage::<Fixed<S, F>>(acc).expect("round_to_storage: result exceeds storage tier range"))
 }
 
 /// Fused 1/√(Σ vᵢ²): the reciprocal norm, entirely at compute tier.
@@ -130,10 +130,11 @@ where
         let vc = Fixed::<S, F>::upscale_to_compute(v.raw());
         acc = sum_add(acc, Fixed::<S, F>::compute_multiply(vc, vc));
     }
-    let s = Fixed::<S, F>::sqrt_at_compute_tier(acc);
-    let inv = Fixed::<S, F>::compute_divide(Fixed::<S, F>::make_compute_int(1), s)
-        .expect("inv_sqrt_sum_sq: zero norm has no reciprocal");
-    Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(inv))
+    match kernels::reciprocal_root_to_storage::<Fixed<S, F>>(acc) {
+        Ok(raw) => Fixed::from_raw(raw),
+        Err(OverflowDetected::DivisionByZero) => panic!("inv_sqrt_sum_sq: zero norm has no reciprocal"),
+        Err(_) => panic!("round_to_storage: result exceeds storage tier range"),
+    }
 }
 
 /// Fused sqrt(Σ (a_i - b_i)²): Euclidean distance, entirely at compute tier.
@@ -154,7 +155,7 @@ where
         let diff = Fixed::<S, F>::compute_subtract(da, db);
         acc = sum_add(acc, Fixed::<S, F>::compute_multiply(diff, diff));
     }
-    Fixed::from_raw(kernels::round_to_storage::<Fixed<S, F>>(Fixed::<S, F>::sqrt_at_compute_tier(acc)))
+    Fixed::from_raw(kernels::sqrt_to_storage::<Fixed<S, F>>(acc).expect("round_to_storage: result exceeds storage tier range"))
 }
 
 /// Fused Σ (a_i − b_i)²: squared Euclidean distance at compute tier, no sqrt (U1).
@@ -283,7 +284,7 @@ where
 /// - `TierOverflow`: the sum of the exponentials leaves the compute tier. Each
 ///   term is at most 1, so this needs `n >= 2^(63 - 2 * F)` scores on
 ///   the i32 formats (about 8.8e12 at Q22.10, 2^31 at Q16.16, 32768 at
-///   Q8.24) and cannot happen on wider words.
+///   Q8.24, 8 at Q2.30) and cannot happen on wider words.
 /// - No other error is reachable: the largest term is `exp(0) = 1`, so the
 ///   sum is never zero and every weight is at most 1.
 ///
@@ -424,25 +425,25 @@ where
     // mean = sum_sq / n, truncated as the compute-tier division truncates
     // (bit-identical to dividing by from_int(n)); the count is never a
     // storage value, so an i32-format length past 2^(31 - F) no longer wraps
+    // 1 / sqrt(sum / n + eps) as 1 / sqrt((sum + n eps) / n): the numerator is
+    // exact, and the division by n is made on the scaled radicand inside
+    // the reciprocal root. (Dividing first rounded the mean at the compute
+    // tier's resolution: for a small sum the factor was off by thousands of
+    // units.) A negative radicand (negative eps) is a domain error.
+    let n = i64::try_from(values.len()).map_err(|_| OverflowDetected::TierOverflow)?;
+    let exact = Fixed::<S, F>::compute_mul_div_int(eps_compute, n, 1).and_then(|n_eps| Fixed::<S, F>::compute_checked_add(sum_sq, n_eps));
+    if let Ok(total) = exact {
+        return Ok(Fixed::from_raw(kernels::reciprocal_root_of_mean_to_storage::<Fixed<S, F>>(total, values.len())?));
+    }
+    // n eps beyond the compute tier (a large epsilon on a format with few
+    // integer bits): the mean first, as before; the radicand is then far
+    // from small
     let mean = Fixed::<S, F>::compute_div_count(sum_sq, values.len())?;
-
-    // mean + eps
     let mean_eps = Fixed::<S, F>::compute_checked_add(mean, eps_compute)?;
-
-    // 1 / sqrt(mean + eps); a negative radicand (negative eps) is a domain
-    // error: the sqrt kernel answers it with a sentinel, not a value
-    if Fixed::<S, F>::compute_is_negative(&mean_eps) {
-        return Err(OverflowDetected::DomainError);
-    }
-    let root = Fixed::<S, F>::sqrt_at_compute_tier(mean_eps);
-    if Fixed::<S, F>::compute_is_zero(&root) {
-        return Err(OverflowDetected::DivisionByZero);
-    }
-    let inv = Fixed::<S, F>::compute_divide(compute_one::<S, F>(), root)?;
-
-    // Err(TierOverflow), not a panic, when 1/sqrt(mean + eps) exceeds storage
-    // (1/sqrt(1e-6) = 1000 is beyond the i32 range past 23 fraction bits)
-    Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(inv)?))
+    // Err(DivisionByZero) for a zero radicand; Err(TierOverflow), not a
+    // panic, when 1/sqrt(mean + eps) exceeds storage (1/sqrt(1e-6) = 1000 is
+    // beyond the i32 range past 23 fraction bits)
+    Ok(Fixed::from_raw(kernels::reciprocal_root_to_storage::<Fixed<S, F>>(mean_eps)?))
 }
 
 /// Fused SiLU activation: x / (1 + exp(-x)) entirely at compute tier.
@@ -458,6 +459,18 @@ where
     let x_compute = Fixed::<S, F>::upscale_to_compute(x.raw());
     let neg_x = Fixed::<S, F>::compute_negate(x_compute);
     let exp_neg = Fixed::<S, F>::exp_at_compute_tier(neg_x);
+    if Fixed::<S, F>::exp_sentinel_reached(&exp_neg) {
+        // x far below zero: e^-x is beyond the compute tier, and x over the
+        // saturated value is not the answer (it returned 0 for x from about
+        // -10.4 at Q8.24, where the true value is still thousands of units,
+        // and a value near -0.1 for huge negative x on the wide formats).
+        // The same quantity as x e^x / (1 + e^x), in which e^x <= 1.
+        let e = Fixed::<S, F>::exp_at_compute_tier(x_compute);
+        let quotient = Fixed::<S, F>::compute_checked_multiply(x_compute, e)
+            .and_then(|num| Fixed::<S, F>::compute_checked_add(compute_one::<S, F>(), e).and_then(|den| Fixed::<S, F>::compute_divide(num, den)))
+            .and_then(Fixed::<S, F>::downscale_to_storage);
+        return quotient.map_or(Fixed::ZERO, Fixed::from_raw);
+    }
     // If 1 + exp(−x) overflows the compute tier, exp(−x) is at the tier's
     // ceiling (x deeply negative) and silu(x) = x/(1+exp(−x)) rounds to zero
     // at every storage width. Pre-guard, the wrapped sum produced huge

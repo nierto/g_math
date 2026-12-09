@@ -612,7 +612,80 @@ pub(crate) fn sqrt_dot<T: FixedNum>(a: &[T::Storage], b: &[T::Storage]) -> Resul
     if acc.is_negative() {
         return Err(OverflowDetected::DomainError);
     }
-    T::downscale_to_storage(T::sqrt_at_compute_tier(acc))
+    sqrt_to_storage::<T>(acc)
+}
+
+/// The square root of a non-negative compute-tier value, correctly rounded
+/// to storage (a root is never exactly half way between two values).
+///
+/// The compute-tier root rounded again misrounds about once in `2^F` cases:
+/// when the root lies just below a half, the compute-tier root lands on the
+/// half and the second rounding takes it up. Here the candidate is corrected
+/// exactly: with `N` the raw of `acc`, the nearest integer to `sqrt(N)` is the
+/// `r` with `r^2 - r < N <= r^2 + r`.
+pub(crate) fn sqrt_to_storage<T: FixedNum>(acc: Compute<T>) -> Result<T::Storage, OverflowDetected> {
+    let mut r = T::downscale_to_storage(T::sqrt_at_compute_tier(acc))?;
+    let one = <T::Storage as WideInt>::one();
+    for _ in 0..4 {
+        let (sq, rw) = (r.mul_wide(r), r.widen());
+        let above = sq.checked_add_wide(rw).map_or(false, |limit| acc > limit);
+        let below = r != <T::Storage as WideInt>::zero() && sq.checked_sub_wide(rw).map_or(false, |limit| acc <= limit);
+        if above {
+            r = r.checked_add_wide(one).ok_or(OverflowDetected::TierOverflow)?;
+        } else if below {
+            r = r.checked_sub_wide(one).ok_or(OverflowDetected::TierOverflow)?;
+        } else {
+            break;
+        }
+    }
+    Ok(r)
+}
+
+/// `1 / sqrt(x)` to storage for a positive compute-tier value `x`.
+///
+/// The radicand is first scaled by an even power of two to the top of the
+/// compute word, so its root and the quotient keep the full word of
+/// significant bits whatever the size of `x`; the power of two is taken out
+/// again by one shift with one rounding (nearest, ties toward +infinity).
+/// Dividing one by a root taken at the compute tier's fixed resolution lost
+/// accuracy as `x` became small: about `2^-F / x` storage units.
+pub(crate) fn reciprocal_root_to_storage<T: FixedNum>(x: Compute<T>) -> Result<T::Storage, OverflowDetected> {
+    reciprocal_root_of_mean_to_storage::<T>(x, 1)
+}
+
+/// `1 / sqrt(x / count)` to storage, `count >= 1`: the division by the count
+/// is made on the scaled radicand, where it costs no accuracy (dividing a
+/// small sum first rounded it at the compute tier's resolution).
+pub(crate) fn reciprocal_root_of_mean_to_storage<T: FixedNum>(x: Compute<T>, count: usize) -> Result<T::Storage, OverflowDetected> {
+    if x.is_negative() {
+        return Err(OverflowDetected::DomainError);
+    }
+    if x == Compute::<T>::zero() {
+        return Err(OverflowDetected::DivisionByZero);
+    }
+    let wc = <Compute<T> as WideInt>::BITS;
+    let f = T::FRAC_BITS;
+    // m = x * 2^up with an even `up`, of bit length wc - 2 or wc - 3
+    let up = (wc - 2 - x.magnitude_bit_length()) & !1;
+    let m = x.shl_bits(up);
+    let m = if count > 1 { T::compute_div_count(m, count)? } else { m };
+    // root = sqrt(m_raw) * 2^F as a raw; q = 2^(wc - 2 + F) / sqrt(m_raw)
+    let root = T::sqrt_at_compute_tier(m);
+    let q = T::compute_divide(Compute::<T>::one().shl_bits(wc - 2), root)?;
+    // the storage raw is 2^(2F + up / 2) / sqrt(m_raw) = q * 2^(F + up / 2 + 2 - wc)
+    let shift = f as i64 + (up / 2) as i64 + 2 - wc as i64;
+    let raw = if shift >= 0 {
+        let shift = shift as u32;
+        if q.magnitude_bit_length() + shift >= wc - 1 {
+            return Err(OverflowDetected::TierOverflow);
+        }
+        q.shl_bits(shift)
+    } else {
+        let down = (-shift) as u32;
+        let half = Compute::<T>::one().shl_bits(down - 1);
+        q.checked_add_wide(half).ok_or(OverflowDetected::TierOverflow)?.shr_bits(down)
+    };
+    <T::Storage as Storage>::narrow(raw).ok_or(OverflowDetected::TierOverflow)
 }
 
 /// [`dot_acc`] returning `Err(TierOverflow)` where the sum leaves the compute

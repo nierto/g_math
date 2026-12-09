@@ -120,6 +120,39 @@ jobs:
           target/release/panic_sweep "${{ github.run_id }}" 2000 > /tmp/sweep-fresh.out
           python3 check_panic_sweep.py /tmp/sweep-fresh.out
 
+  # The vector and fused kernels against exact integers and mpmath: each is
+  # held to the class GUARANTEES.md states for it (verify/check_kernel_samples.py).
+  kernel-samples:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Install mpmath
+        run: |
+          python3 -m venv /tmp/verify-venv
+          /tmp/verify-venv/bin/pip install -q mpmath==1.3.0
+
+      - name: Build the dump
+        run: cd verify && cargo build --release --bin kernel_samples
+
+      - name: Pinned sample
+        run: |
+          verify/target/release/kernel_samples 20261209 300 > /tmp/kernels-pinned.tsv
+          /tmp/verify-venv/bin/python verify/check_kernel_samples.py /tmp/kernels-pinned.tsv 4
+
+      - name: Fresh sample
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          echo "seed $RUN_ID"
+          verify/target/release/kernel_samples "$RUN_ID" 300 > /tmp/kernels-fresh.tsv
+          /tmp/verify-venv/bin/python verify/check_kernel_samples.py /tmp/kernels-fresh.tsv 4
+
   conformance-corpus:
     runs-on: ubuntu-latest
     steps:

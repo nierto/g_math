@@ -32,7 +32,11 @@ macro_rules! suite {
             /// Minimum representable tolerance per format.
             /// Tolerances below this round to zero and make all assertions trivially fail.
             fn min_tol() -> FixedPoint {
-                if BITS == 64 { fp("0.1") } else { FixedPoint::ZERO }
+                // 256 units at Q32.32 (6e-8). It was 0.1, which passed any result
+                // for the Hilbert determinant 1.65e-7 (709 units). Measured
+                // 2026-12-09: the assertions that fall back to this floor are
+                // within 43 units.
+                if BITS == 64 { fp("0.00000006") } else { FixedPoint::ZERO }
             }
 
             fn assert_fp_near(got: FixedPoint, expected: FixedPoint, tol: FixedPoint, name: &str) {

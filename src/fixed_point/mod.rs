@@ -73,5 +73,5 @@ pub use domains::decimal_fixed::transcendental::{DecimalTier, Dp};
 // Rational arithmetic types (used in stack_evaluator)
 #[doc(hidden)] pub use domains::symbolic::rational::{RationalNumber, OverflowDetected};
 
-// Prime table (build-time generated, 1,145 primes up to 9,973)
+// Prime table (build-time generated, 1,229 primes up to 9,973)
 #[doc(hidden)] pub use tables::prime_table;

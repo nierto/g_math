@@ -124,10 +124,9 @@ macro_rules! suite {
             fn polynomial_metric_curvature() {
                 let k = step_k();
                 let rows: Vec<&refs::PolyRefs> = refs::POLY.iter().filter(|r| r.k == k).collect();
-                if rows.is_empty() {
-                    println!("no reference for step 2^-{k} (FRAC_BITS below 8): skipped");
-                    return;
-                }
+                // every format of this suite has a table; a format without one
+                // must fail here, not pass unchecked
+                assert!(!rows.is_empty(), "no reference for step 2^-{k}");
                 let (mut gam, mut rie, mut ric, mut sca, mut sec_orth, mut sec_par) = (0, 0, 0, 0, 0, 0);
                 for r in rows {
                     let p = vecs(&refs::POINTS[r.point]);
@@ -154,10 +153,7 @@ macro_rules! suite {
             #[test]
             fn sphere_curvature_from_closed_form_symbols() {
                 let k = step_k();
-                let Some(r) = refs::SPHERE.iter().find(|r| r.k == k) else {
-                    println!("no reference for step 2^-{k} (FRAC_BITS below 8): skipped");
-                    return;
-                };
+                let r = refs::SPHERE.iter().find(|r| r.k == k).unwrap_or_else(|| panic!("no reference for step 2^-{k}"));
                 let s2 = SphereMetric { radius: fp(refs::SPHERE_RADIUS) };
                 let p = vecs(&refs::SPHERE_POINT);
                 let rie = worst(pairs(flat4(&riemann_curvature(&s2, &p).unwrap()), &r.riemann));

@@ -63,6 +63,9 @@ macro_rules! suite {
                     Ok(sv) => {
                         let s = format!("{}", sv);
                         println!("sin(exp(44)) via FASC chain = {}", s);
+                        // mpmath at 78 digits; a canonical chain is rounded once from
+                        // the exact value, so the result is the nearest one
+                        assert_eq!(stored(&sv), fp("-0.869157232571095029828318568792126358605456004129087624101217163019704536812869"), "sin(exp(44))");
                         // mpmath: sin(exp(44)) = -0.8691572325710950298...
                         // If this succeeds, BinaryCompute chain persistence is working!
                         println!("FASC BinaryCompute chain persistence: WORKING");
@@ -72,15 +75,9 @@ macro_rules! suite {
                     Err(e) => {
                         // If this fails, the current FASC evaluator materializes
                         // between operations — chain persistence doesn't survive overflow.
-                        println!("sin(exp(44)) via FASC chain FAILED: {:?}", e);
-                        println!("This means the evaluator materializes exp(44) before sin()");
-                        println!("UGOD correctly detected overflow, but chain persistence");
-                        println!("should have kept it at BinaryCompute tier.");
-                        println!("");
-                        println!("ARCHITECTURAL GAP: the stack evaluator's evaluate_sin()");
-                        println!("calls evaluate(inner) which materializes, THEN computes sin.");
-                        println!("For true chain persistence, sin should detect BinaryCompute");
-                        println!("input and compute sin at compute tier without materializing.");
+                        // measured 2026-12-09: the chain succeeds at each of the six
+                        // formats; an error here is a regression
+                        panic!("sin(exp(44)) via the canonical chain failed: {e:?}");
                     }
                 }
 
@@ -105,6 +102,7 @@ macro_rules! suite {
                 let sv = result.unwrap();
                 let s = format!("{}", sv);
                 println!("sin(exp(0.5)) via FASC chain = {}", s);
+                assert_eq!(stored(&sv), fp("0.996965387613967534723088096091573420878092755204504930702596563311137111508825"), "sin(exp(0.5))");
                 // mpmath: 0.99696538761396753472...
             }
 

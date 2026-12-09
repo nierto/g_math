@@ -1541,103 +1541,33 @@ fn generate_prime_table_sieve(out_dir: &str) -> Vec<u64> {
     primes
 }
 
-/// Optimized sieve of Eratosthenes with wheel factorization
+/// Sieve of Eratosthenes: every prime up to and including `limit`.
+///
+/// The wheel sieve this replaces mapped a multiple that is not coprime to 30
+/// onto the slot of a different number, and so struck 84 primes below 10,000
+/// from the table (31 and 61 among them): `is_prime(31)` was false.
 fn sieve_of_eratosthenes(limit: u64) -> Vec<u64> {
     if limit < 2 {
         return Vec::new();
     }
-
-    // Prime number theorem approximation using integer math
-    // π(n) ≈ n / ln(n) ≈ n / (log2(n) * 0.693)
-    // Conservative estimate: n / 10 for practical ranges
-    let capacity_estimate = (limit as usize).max(100) / 10;
-    let mut primes = Vec::with_capacity(capacity_estimate);
-
-    if limit >= 2 { primes.push(2); }
-    if limit >= 3 { primes.push(3); }
-    if limit >= 5 { primes.push(5); }
-
-    if limit < 7 {
-        return primes.into_iter().take(MAX_PRIMES).collect();
-    }
-
-    // Wheel factorization: only check numbers coprime to 2,3,5
-    let wheel = [1, 7, 11, 13, 17, 19, 23, 29];
-    let wheel_size = 30;
-
-    let sieve_limit = ((limit - 7) / wheel_size + 1) * wheel.len() as u64;
-    let mut is_prime = vec![true; sieve_limit as usize];
-
-    // Integer square root using binary search
-    let sqrt_limit = {
-        let mut low = 0u64;
-        let mut high = limit;
-        while low < high {
-            let mid = (low + high + 1) / 2;
-            if mid <= limit / mid {
-                low = mid;
-            } else {
-                high = mid - 1;
-            }
+    let n = limit as usize;
+    let mut composite = vec![false; n + 1];
+    let mut primes = Vec::new();
+    for candidate in 2..=n {
+        if composite[candidate] {
+            continue;
         }
-        low
-    };
-
-    // Optimized sieving with wheel
-    for base in (0..).map(|k| k * wheel_size).take_while(|&b| b <= sqrt_limit) {
-        for &offset in &wheel {
-            let candidate = base + offset;
-            if candidate < 7 { continue; }
-            if candidate > sqrt_limit { break; }
-
-            let idx = wheel_index(candidate);
-            if idx < is_prime.len() && is_prime[idx] {
-                // Mark multiples
-                let mut multiple = candidate * candidate;
-                while multiple <= limit {
-                    let mult_idx = wheel_index(multiple);
-                    if mult_idx < is_prime.len() {
-                        is_prime[mult_idx] = false;
-                    }
-                    multiple += candidate;
-                }
-            }
+        primes.push(candidate as u64);
+        if primes.len() >= MAX_PRIMES {
+            break;
+        }
+        let mut multiple = candidate * candidate;
+        while multiple <= n {
+            composite[multiple] = true;
+            multiple += candidate;
         }
     }
-
-    // Collect primes
-    for base in (0..).map(|k| k * wheel_size).take_while(|&b| b <= limit) {
-        for &offset in &wheel {
-            let candidate = base + offset;
-            if candidate >= 7 && candidate <= limit {
-                let idx = wheel_index(candidate);
-                if idx < is_prime.len() && is_prime[idx] {
-                    primes.push(candidate);
-                    if primes.len() >= MAX_PRIMES {
-                        return primes;
-                    }
-                }
-            }
-        }
-    }
-
     primes
-}
-
-/// Convert number to wheel factorization index
-fn wheel_index(n: u64) -> usize {
-    let wheel = [1, 7, 11, 13, 17, 19, 23, 29];
-    let base = (n / 30) * 8;
-    let offset = n % 30;
-
-    for (i, &w) in wheel.iter().enumerate() {
-        if w == offset {
-            return (base + i as u64) as usize;
-        }
-    }
-
-    // Fallback
-    ((n - 7) / 30 * 8) as usize
 }
 
 // Pattern generation + CHD hash tables removed (see archive/legacy_router/)

@@ -509,7 +509,7 @@ macro_rules! suite {
                 // A * A⁺ should be I: even the correctly rounded inverse leaves
                 // ||A||_inf = 11 times half a unit, plus the rounding of the product
                 let prod = &a * &pinv;
-                assert!(matrices_approx_eq(&prod, &FixedMatrix::identity(2), at_least(tol(), 7)),
+                assert!(matrices_approx_eq(&prod, &FixedMatrix::identity(2), ulps(7)),
                     "A * A⁺ != I for invertible matrix");
             }
 
@@ -549,7 +549,9 @@ macro_rules! suite {
                 // amplified by A's absolute row and column sums (3 and 6) in A A+ A: up
                 // to 18 units, measured 10 at 8 fraction bits. Before 0.6.4 an entry off
                 // by 0.6 unit happened to cancel here.
-                let rank_tol = at_least(fp("0.01"), coarse(18));
+                // In storage units at every format (it was 0.01, which is 2^249 units
+                // at Q256.256).
+                let rank_tol = ulps(18);
                 assert!(matrices_approx_eq(&a, &apa, rank_tol),
                     "A * A⁺ * A != A for rank-deficient matrix");
             }
@@ -729,31 +731,18 @@ macro_rules! suite {
                 // mpmath 80-digit references, format-appropriate length
                 // (FixedPoint::from_str panics on overflow, so must fit in storage tier)
                 // Q64.64: 19 decimals, Q128.128: 38 decimals, Q256.256: 77 decimals
-                let refs = if BITS == 32 { [
-        "7.0489",
-        "2.6431",
-        "2.3079",
-    ] } else if BITS == 64 { [
-        "7.048917339",
-        "2.643104132",
-        "2.307978528",
-    ] } else if BITS == 128 { [
-        "7.0489173395223053135",
-        "2.6431041321077905561",
-        "2.3079785283699041303",
-    ] } else if BITS == 256 { [
-        "7.0489173395223053135222144070233697235",
-        "2.6431041321077905561056004899786994166",
-        "2.3079785283699041303721851029979308598",
-    ] } else { [
-        "7.0489173395223053135222144070233697235963877860565185108382237245925721457688",
-        "2.6431041321077905561056004899786994166008728132653756105168491853959776232012",
-        "2.3079785283699041303721851029979308598027394006781058786449270900114502310299",
-    ] };
+                // mpmath eigenvalues at 78 digits (the parser rounds them to the format)
+                let refs = [
+                    "7.04891733952230531352221440702336972359638778605651851083822372459257214576885",
+                    "2.64310413210779055610560048997869941660087281326537561051684918539597762320121",
+                    "2.30797852836990413037218510299793085980273940067810587864492709001145023102993",
+                ];
+                let mut worst = FixedPoint::ZERO;
                 for i in 0..3 {
                     let ref_val = fp(refs[i]);
                     let diff = (vals[i] - ref_val).abs();
                     println!("  λ[{}] = {}, ref = {}, |diff| = {}", i, vals[i], ref_val, diff);
+                    if diff > worst { worst = diff; }
                 }
 
                 // SVD precision
@@ -764,30 +753,15 @@ macro_rules! suite {
                 ]);
                 let svd = svd_decompose(&a_svd).unwrap();
                 println!("\n--- SVD Singular Values (3×3) ---");
-                let sv_refs = if BITS == 32 { [
-        "17.4125",
-        "0.8751",
-        "0.1968",
-    ] } else if BITS == 64 { [
-        "17.412505166",
-        "0.875161350",
-        "0.196866521",
-    ] } else if BITS == 128 { [
-        "17.412505166808594516",
-        "0.8751613501104356045",
-        "0.1968665211174302159",
-    ] } else if BITS == 256 { [
-        "17.412505166808594516759972444201697117",
-        "0.8751613501104356045849340956059706785",
-        "0.1968665211174302159846855580308661956",
-    ] } else { [
-        "17.412505166808594516759972444201697117661188620060895301247247908613411798229",
-        "0.875161350110435604584934095605970678588802552939681038110255512487299329420",
-        "0.196866521117430215984685558030866195631038499859613668662392132301110348007",
-    ] };
+                let sv_refs = [
+                    "17.4125051668085945167599724442016971176611886200608953012472479086134117982298",
+                    "0.875161350110435604584934095605970678588802552939681038110255512487299329420089",
+                    "0.196866521117430215984685558030866195631038499859613668662392132301110348007509",
+                ];
                 for i in 0..3 {
                     let diff = (svd.sigma[i] - fp(sv_refs[i])).abs();
                     println!("  σ[{}] = {}, ref = {}, |diff| = {}", i, svd.sigma[i], sv_refs[i], diff);
+                    if diff > worst { worst = diff; }
                 }
 
                 // Reconstruction error
@@ -812,6 +786,13 @@ macro_rules! suite {
                 println!("  trace(A) - trace(T) = {}", trace_diff);
                 println!("  ||QTQᵀ - A||_F = {}", recon_err);
 
+                // References at 78 digits. Measured 2026-12-09 at the six formats:
+                // eigenvalues and singular values within 4 units, SVD reconstruction
+                // 14, Schur trace 1, Schur reconstruction 6.
+                assert!(worst <= ulps(8), "eigenvalue or singular value off by {worst}");
+                assert!(err <= ulps(32), "SVD reconstruction {err}");
+                assert!(trace_diff <= ulps(4), "Schur trace {trace_diff}");
+                assert!(recon_err <= ulps(16), "Schur reconstruction {recon_err}");
                 println!("\n=== End Report ===");
             }
         }

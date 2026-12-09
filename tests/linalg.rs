@@ -33,6 +33,8 @@ mod hadamard_validation;
 mod interval_enclosure;
 #[path = "l1c_l1d_l3a_validation.rs"]
 mod l1c_l1d_l3a_validation;
+#[path = "kernel_gate_defects_validation.rs"]
+mod kernel_gate_defects_validation;
 #[path = "layout_and_rotation_validation.rs"]
 mod layout_and_rotation_validation;
 #[path = "linalg_validation.rs"]

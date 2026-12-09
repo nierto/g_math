@@ -158,8 +158,11 @@ macro_rules! suite {
                 let x = lu.solve(&b).unwrap();
                 // the exact solution is (-1/3, 2/3, 0); the solve is at the compute tier,
                 // rounded once
-                let third = FixedPoint::one() / FixedPoint::from_int(3);
-                let exact = FixedVector::from_slice(&[-third, third + third, FixedPoint::ZERO]);
+                // references parsed from 78-digit literals (the parser rounds to the
+                // format), not formed with the library's own division
+                let third = fp("0.333333333333333333333333333333333333333333333333333333333333333333333333333333");
+                let two_thirds = fp("0.666666666666666666666666666666666666666666666666666666666666666666666666666666");
+                let exact = FixedVector::from_slice(&[-third, two_thirds, FixedPoint::ZERO]);
                 assert!(vectors_approx_eq(&x, &exact, ulps(1)), "LU solve: got {:?}", x);
                 // even the nearest representable x leaves a residual A (x - x*): up to
                 // ||A||_inf = 25 times half a unit, plus the rounding of A x

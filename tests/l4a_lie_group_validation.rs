@@ -20,13 +20,17 @@ macro_rules! suite {
                 if s.starts_with('-') { -FixedPoint::from_str(&s[1..]) }
                 else { FixedPoint::from_str(s) }
             }
-            fn tol() -> FixedPoint {
-                // Rodrigues trig at 16-bit: cos(pi/2) is about 0.0001 off
-                if BITS == 32 { fp("0.01") } else { fp("0.0001") }
+            /// `k` units in the last place of this format.
+            fn units(k: i128) -> FixedPoint {
+                FixedPoint::from_raw(<$S as g_math::fixed_point::WideInt>::from_i128(k))
             }
-            fn tight() -> FixedPoint {
-                if BITS == 32 { fp("0.01") } else if BITS == 64 { fp("0.0001") } else { fp("0.000000001") }
-            }
+            // Tolerances in storage units, from measurement at the six formats
+            // (2026-12-09): the largest difference under `tol()` is 3 units (SE3
+            // g * g^-1), under `tight()` it is 0. The decimal tolerances these
+            // replace (0.01 on the 32-bit words, where the near-identity vector
+            // is 0.000001) passed for a result of zero.
+            fn tol() -> FixedPoint { units(8) }
+            fn tight() -> FixedPoint { units(2) }
             fn assert_fp(got: FixedPoint, exp: FixedPoint, tol: FixedPoint, name: &str) {
                 let d = (got - exp).abs();
                 assert!(d < tol, "{}: got {}, expected {}, diff={}", name, got, exp, d);
@@ -72,7 +76,7 @@ macro_rules! suite {
             #[test]
             fn test_so3_exp_90deg_z() {
                 // 90° rotation about z-axis: ω = [0, 0, π/2]
-                let pi_half = fp("1.5707963267948966192");
+                let pi_half = fp("1.57079632679489661923132169163975144209858469968755291048747229615390820314310");
                 let omega = FixedVector::from_slice(&[fp("0"), fp("0"), pi_half]);
                 let r = SO3::rodrigues_exp(&omega).unwrap();
                 // Expected: [[0,-1,0],[1,0,0],[0,0,1]]
@@ -178,7 +182,7 @@ macro_rules! suite {
             fn test_so3_act_rotation() {
                 let so3 = SO3;
                 // 90° about z rotates [1,0,0] → [0,1,0]
-                let pi_half = fp("1.5707963267948966192");
+                let pi_half = fp("1.57079632679489661923132169163975144209858469968755291048747229615390820314310");
                 let omega = FixedVector::from_slice(&[fp("0"), fp("0"), pi_half]);
                 let r = so3.lie_exp(&omega).unwrap();
                 let p = FixedVector::from_slice(&[fp("1"), fp("0"), fp("0")]);

@@ -79,9 +79,10 @@ macro_rules! suite {
 
             /// Per-split tables exist for the gated splits only.
             fn split_has_table() -> bool {
-                let found = refs::SPLITS.contains(&F);
-                if !found { println!("no per-split references for FRAC_BITS = {F}: skipped"); }
-                found
+                // every format of this suite has a table; a format without one
+                // must fail here, not pass unchecked
+                assert!(refs::SPLITS.contains(&F), "no per-split references for FRAC_BITS = {F}");
+                true
             }
 
             /// Worst over (close, far) cases; the per-case list is printed.

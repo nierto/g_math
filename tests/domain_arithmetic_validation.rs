@@ -523,6 +523,10 @@ macro_rules! suite_q64_64_binary {
 
                 ulp_stats.report(PROFILE);
                 timing.report();
+                // measured 2026-12-09: every quotient is the reference value and none
+                // errors; before, this test passed when every case returned an error
+                assert_eq!(ulp_stats.errors, 0, "binary_div: evaluation errors");
+                assert_eq!(ulp_stats.max_ulp, 0, "binary_div: a quotient is not the reference value");
 
                 // Report but use generous threshold — binary division precision
                 // depends on implementation details (intermediate bit width).
@@ -589,6 +593,10 @@ macro_rules! suite_q128_128_binary {
 
                 ulp_stats.report(PROFILE);
                 timing.report();
+                // measured 2026-12-09: every quotient is the reference value and none
+                // errors; before, this test passed when every case returned an error
+                assert_eq!(ulp_stats.errors, 0, "binary_div: evaluation errors");
+                assert_eq!(ulp_stats.max_ulp, 0, "binary_div: a quotient is not the reference value");
                 eprintln!("  NOTE: binary_div ULP reflects fixed-point truncation for inexact results");
             }
         }
@@ -652,6 +660,10 @@ macro_rules! suite_q256_256_binary {
 
                 ulp_stats.report(PROFILE);
                 timing.report();
+                // measured 2026-12-09: every quotient is the reference value and none
+                // errors; before, this test passed when every case returned an error
+                assert_eq!(ulp_stats.errors, 0, "binary_div: evaluation errors");
+                assert_eq!(ulp_stats.max_ulp, 0, "binary_div: a quotient is not the reference value");
                 eprintln!("  NOTE: binary_div ULP reflects fixed-point truncation for inexact results");
             }
         }

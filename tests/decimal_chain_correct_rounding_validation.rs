@@ -83,6 +83,11 @@ macro_rules! suite {
                     }
                 }
                 println!("decimal chains Q{}.{}: cases {cases}, not correctly rounded {off}, not decimal {not_decimal}", BITS - FRAC_BITS, FRAC_BITS);
+                assert!(cases > 0, "no references for this format");
+                // A chain whose result is not a decimal value is not compared. Measured
+                // 2026-12-09: 24 of 200 at most (the i32 formats); more than a fifth
+                // would mean the gate is mostly skipping.
+                assert!(not_decimal * 5 <= cases, "{not_decimal} of {cases} chains were not compared");
                 assert!(off == 0, "Q{}.{}: {:#?}", BITS - FRAC_BITS, FRAC_BITS, failures);
             }
         }

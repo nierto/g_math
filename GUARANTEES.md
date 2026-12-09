@@ -21,11 +21,11 @@ The last column says what the item does when it cannot return a value: `error` (
 | Section | Exact | Correctly rounded | Enclosure | Bounded | Deterministic only | Structural | Type | Items |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Canonical (g_math::canonical) | 0 | 2 | 0 | 0 | 5 | 6 | 12 | 25 |
-| Fixed | 3 | 50 | 0 | 3 | 42 | 10 | 28 | 136 |
-| FixedVector | 0 | 6 | 0 | 3 | 6 | 10 | 0 | 25 |
-| FixedMatrix | 0 | 0 | 0 | 0 | 5 | 16 | 0 | 21 |
+| Fixed | 3 | 50 | 0 | 5 | 40 | 10 | 28 | 136 |
+| FixedVector | 0 | 13 | 0 | 0 | 2 | 10 | 0 | 25 |
+| FixedMatrix | 0 | 2 | 0 | 0 | 3 | 16 | 0 | 21 |
 | DecimalFixed | 8 | 59 | 0 | 0 | 39 | 31 | 8 | 145 |
-| Fused operations | 0 | 28 | 0 | 0 | 20 | 0 | 0 | 48 |
+| Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 2 | 1 | 0 | 17 | 52 | 0 | 4 | 76 |
@@ -36,7 +36,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **47** | **233** | **22** | **65** | **293** | **210** | **87** | **957** |
+| **All** | **47** | **251** | **22** | **74** | **266** | **210** | **87** | **957** |
 
 ## Canonical (g_math::canonical)
 
@@ -180,8 +180,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Fixed::atan2` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | panics; `try_atan2` returns the error |
 | `Fixed::try_exp` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::try_ln` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
-| `Fixed::inv_sqrt` | Deterministic only | checked to a decimal tolerance only | `fused_ops_validation.rs` | panics; `try_inv_sqrt` returns the error |
-| `Fixed::try_inv_sqrt` | Deterministic only | checked to a decimal tolerance only | `fused_ops_validation.rs` | error |
+| `Fixed::inv_sqrt` | Bounded | within 1 unit (every sampled result was the nearest value) | `verify/src/bin/kernel_samples.rs` | panics; `try_inv_sqrt` returns the error |
+| `Fixed::try_inv_sqrt` | Bounded | within 1 unit (every sampled result was the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
 | `Fixed::try_sqrt` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::try_sin` | Correctly rounded | nearest, ties toward +infinity | `i64_splits_validation.rs`, `large_trig_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::try_cos` | Correctly rounded | nearest, ties toward +infinity | `i64_splits_validation.rs`, `large_trig_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
@@ -220,19 +220,19 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedVector::dimension` | Structural |  |  |  |
 | `FixedVector::is_empty` | Structural |  |  |  |
 | `FixedVector::dot` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `one_rounding_validation.rs` | panics (documented), no fallible form |
-| `FixedVector::length_squared` | Deterministic only | exact integer cases only | `linalg_validation.rs` |  |
-| `FixedVector::length` | Bounded | within 1 unit | `one_rounding_validation.rs` | panics; `try_length` returns the error |
-| `FixedVector::try_length` | Bounded | as `length`, which is this plus a panic | `panic_contract_validation.rs` | error |
+| `FixedVector::length_squared` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `verify/src/bin/kernel_samples.rs` |  |
+| `FixedVector::length` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` | panics; `try_length` returns the error |
+| `FixedVector::try_length` | Correctly rounded | as `length`, which is this plus a panic | `verify/src/bin/kernel_samples.rs`, `panic_contract_validation.rs` | error |
 | `FixedVector::normalize` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
 | `FixedVector::normalized` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` |  |
 | `FixedVector::try_convert` | Deterministic only | round trip only; the scalar conversion is gated | `cross_format_conversion_validation.rs` | error |
 | `FixedVector::map` | Structural |  |  |  |
 | `FixedVector::iter` | Structural |  |  |  |
 | `FixedVector::iter_mut` | Structural |  |  |  |
-| `FixedVector::metric_distance_safe` | Bounded | within 1 unit | `one_rounding_validation.rs` |  |
-| `FixedVector::length_fused` | Deterministic only | checked against `length` to a decimal tolerance | `fused_ops_validation.rs` |  |
-| `FixedVector::distance_to` | Deterministic only | checked against `length` to a decimal tolerance | `fused_ops_validation.rs` |  |
-| `FixedVector::dot_precise` | Deterministic only | exact integer cases only | `linalg_validation.rs` |  |
+| `FixedVector::metric_distance_safe` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
+| `FixedVector::length_fused` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
+| `FixedVector::distance_to` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
+| `FixedVector::dot_precise` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `verify/src/bin/kernel_samples.rs` |  |
 | `FixedVector::cross` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
 | `FixedVector::outer_product` | Deterministic only | exact integer cases only | `linalg_validation.rs` |  |
 | `FixedVector::as_slice` | Structural |  |  |  |
@@ -258,8 +258,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedMatrix::is_square` | Structural |  |  |  |
 | `FixedMatrix::row` | Structural |  |  |  |
 | `FixedMatrix::col` | Structural |  |  |  |
-| `FixedMatrix::mul_vector` | Deterministic only | exact integer cases only | `linalg_validation.rs`, `width_types_validation.rs` | panics; `try_mul_vector` returns the error |
-| `FixedMatrix::try_mul_vector` | Deterministic only | as `mul_vector` (equality with it is gated; exact integer cases only) | `panic_contract_validation.rs` | error |
+| `FixedMatrix::mul_vector` | Correctly rounded | nearest, ties toward +infinity, per component, from the exact sum of products | `verify/src/bin/kernel_samples.rs` | panics; `try_mul_vector` returns the error |
+| `FixedMatrix::try_mul_vector` | Correctly rounded | as `mul_vector` (equality with it is gated) | `verify/src/bin/kernel_samples.rs`, `panic_contract_validation.rs` | error |
 | `FixedMatrix::submatrix` | Structural |  |  | panics (documented), no fallible form |
 | `FixedMatrix::set_submatrix` | Structural |  |  | panics (documented), no fallible form |
 | `FixedMatrix::kronecker` | Deterministic only | exact integer cases only | `linalg_validation.rs`, `width_types_validation.rs` |  |
@@ -419,24 +419,24 @@ The last column says what the item does when it cannot return a value: `error` (
 
 | Item | Class | Rule, bound or note | Gate | On failure |
 | --- | --- | --- | --- | --- |
-| `sqrt_sum_sq` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` |  |
-| `inv_sqrt_sum_sq` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` | panics (documented), no fallible form |
-| `euclidean_distance` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` |  |
-| `euclidean_distance_squared` | Deterministic only | no reference gate |  |  |
-| `dot` | Deterministic only | exact dyadic cases and equality with `quadratic_form`; no reference gate | `i64_splits_validation.rs`, `width_types_validation.rs` |  |
+| `sqrt_sum_sq` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
+| `inv_sqrt_sum_sq` | Bounded | within 1 unit (every sampled result was the nearest value) | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
+| `euclidean_distance` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
+| `euclidean_distance_squared` | Correctly rounded | nearest, ties toward +infinity, from the exact integer value | `verify/src/bin/kernel_samples.rs` |  |
+| `dot` | Correctly rounded | nearest, ties toward +infinity, from the exact integer value | `verify/src/bin/kernel_samples.rs` |  |
 | `quadratic_form` | Correctly rounded | nearest, ties toward +infinity, from the exact triple-product sum | `interval_enclosure.rs`, `certified_geometry_refs_validation.rs` | panics; `try_quadratic_form` returns the error |
 | `try_quadratic_form` | Correctly rounded | as `quadratic_form` (its fallible core); the gate names it for the overflow error | `interval_enclosure.rs` | error |
-| `mobius_denominator_sq` | Deterministic only | no reference gate |  |  |
-| `softmax` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` | error |
-| `rms_norm_factor` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` | error |
+| `mobius_denominator_sq` | Correctly rounded | nearest, ties toward +infinity, from the exact integer value | `verify/src/bin/kernel_samples.rs` |  |
+| `softmax` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
+| `rms_norm_factor` | Bounded | within 1 unit (every sampled result was the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
 | `rms_norm_factor_eps_wide` | Correctly rounded | nearest, ties toward +infinity (gated on the 64-bit and wider words) | `wide_q64_validation.rs` | error |
-| `silu` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` |  |
-| `softmax_mix` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` | error |
-| `softmax_mix_values` | Deterministic only | checked against mpmath literals to a decimal tolerance (0.01 on 32-bit words, 1e-9 on the wide ones) | `fused_ops_validation.rs` | error |
-| `softmax_mix_flat` | Deterministic only | no reference gate |  | error |
-| `softmax_mix_flat_into` | Deterministic only | no reference gate |  | error |
-| `softmax_mix_flat_values_into` | Deterministic only | checked equal to another library form only | `softcap_validation.rs` | error |
-| `softmax_mix_flat_values` | Deterministic only | checked equal to another library form only | `softcap_validation.rs` | error |
+| `silu` | Bounded | within 1 unit (every sampled result was the nearest value) | `verify/src/bin/kernel_samples.rs` |  |
+| `softmax_mix` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
+| `softmax_mix_values` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
+| `softmax_mix_flat` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
+| `softmax_mix_flat_into` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
+| `softmax_mix_flat_values_into` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
+| `softmax_mix_flat_values` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
 | `sigmoid_mul` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` |  |
 | `sigmoid_mul_slice` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` | panics (documented), no fallible form |
 | `sigmoid_mul_in_place` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` | panics (documented), no fallible form |
@@ -461,10 +461,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `silu_wide_into` | Correctly rounded | nearest, ties toward +infinity | `softcap_validation.rs` | panics (documented), no fallible form |
 | `softcap_top_k` | Deterministic only | checked equal to another library form only | `softcap_validation.rs` | panics (documented), no fallible form |
 | `entropy` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` | error |
-| `dot_many` | Deterministic only | exact dyadic cases and equality with `quadratic_form`; no reference gate | `i64_splits_validation.rs`, `width_types_validation.rs` | panics (documented), no fallible form |
-| `dot_many_scaled` | Deterministic only | no reference gate |  | panics (documented), no fallible form |
-| `dot_many_scaled_into` | Deterministic only | no reference gate |  | panics (documented), no fallible form |
-| `dot_many_into` | Deterministic only | no reference gate |  | panics (documented), no fallible form |
+| `dot_many` | Correctly rounded | nearest, ties toward +infinity, from the exact integer value | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
+| `dot_many_scaled` | Correctly rounded | the rounded dot product times the scale, rounded again (nearest, ties toward +infinity, each step) | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
+| `dot_many_scaled_into` | Correctly rounded | the rounded dot product times the scale, rounded again (nearest, ties toward +infinity, each step) | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
+| `dot_many_into` | Correctly rounded | nearest, ties toward +infinity, from the exact integer value | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
 | `rms_norm` | Correctly rounded | nearest, ties toward +infinity, per element | `one_rounding_validation.rs` | error |
 | `rms_norm_in_place` | Correctly rounded | nearest, ties toward +infinity, per element | `one_rounding_validation.rs` | error |
 

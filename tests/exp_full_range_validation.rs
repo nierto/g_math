@@ -108,6 +108,7 @@ macro_rules! suite {
                         None => { t.4 += 1; if failures.len() < 12 { failures.push(format!("{f}({xs}, {ys}): error or panic")); } }
                     }
                 }
+                assert!(!data::REFS.is_empty(), "no references for this format");
                 println!("canonical Q{}.{}: function, cases, off by one, off by more, errors, worst", BITS - FRAC_BITS, FRAC_BITS);
                 for t in &tally { println!("  {:5} {:4} {:4} {:4} {:4} {}", t.0, t.1, t.2, t.3, t.4, t.5); }
                 assert!(failures.is_empty(), "canonical Q{}.{}: {} of {} cases not correctly rounded, e.g. {:?}",

@@ -184,19 +184,26 @@ macro_rules! suite {
                 // k / 256 built from the raw word (exact for F >= 8, no intermediate value)
                 let unit = |k: i64| FixedPoint::from_raw(<$S as WideInt>::from_i128((k as i128) << ($F as u32).saturating_sub(8)));
                 let cap = fp("1.5");
+                // cuts that fall between two equal softcapped values: the case the
+                // tie rule (lower index first) exists for
+                let mut tied_cuts = 0usize;
                 for trial in 0..20 {
                     let n = [1usize, 7, 40, 300][trial % 4];
                     let lim = if fits(&["30"]) { 30 * 256 } else { 256 };
                     // repeated values and close neighbours make rounding ties
-                    let logits: Vec<FixedPoint> = (0..n).map(|_| { let r = next(); unit(((r >> 8) % (2 * lim + 1)) as i64 - lim as i64 + if r % 5 == 0 { 0 } else { 0 }) }).collect();
+                    let logits: Vec<FixedPoint> = (0..n).map(|_| { let r = next(); unit(((r >> 8) % (2 * lim + 1)) as i64 - lim as i64) }).collect();
                     let full = softcap_slice(&logits, cap);
                     let mut all: Vec<(usize, FixedPoint)> = full.into_iter().enumerate().collect();
                     all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
                     for k in [0usize, 1, 3, 10, n] {
                         let want: Vec<_> = all.iter().take(k).cloned().collect();
                         assert_eq!(softcap_top_k(&logits, cap, k), want, "n {n} k {k}");
+                        if k >= 1 && k < n && all[k - 1].1 == all[k].1 {
+                            tied_cuts += 1;
+                        }
                     }
                 }
+                assert!(tied_cuts > 0, "no cut fell on a tie: the tie rule was not exercised");
             }
 
             #[test]

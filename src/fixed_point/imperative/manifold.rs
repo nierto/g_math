@@ -280,7 +280,7 @@ where
         let diff: Result<Vec<S>, OverflowDetected> = p.iter().zip(q.iter()).map(|(a, b)| a.try_sub(*b).map(|d| d.raw())).collect();
         let diff = diff?;
         let sum = kernels::exact_dot::<Fixed<S, F>>(&diff, &diff)?;
-        Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(Fixed::<S, F>::sqrt_at_compute_tier(sum))?))
+        Ok(Fixed::from_raw(kernels::sqrt_to_storage::<Fixed<S, F>>(sum)?))
     }
 
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {

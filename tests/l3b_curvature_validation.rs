@@ -28,11 +28,16 @@ macro_rules! suite {
                 else { FixedPoint::from_str(s) }
             }
 
-            fn tol() -> FixedPoint { fp("0.01") }
-            fn curv_tol() -> FixedPoint {
-                // Curvature involves nested numerical derivatives — tolerance is looser
-                if BITS == 32 { fp("1") } else if BITS == 64 { fp("0.5") } else if BITS == 128 { fp("0.1") } else if BITS == 256 { fp("0.001") } else { fp("0.0000001") }
-            }
+            // Tolerances in storage units, from measurement at the six formats
+            // (2026-12-09): every assertion under `tol()` and `curv_tol()` is at
+            // 0 units (the built-in metrics use their closed forms). The decimal
+            // tolerances these replace (1 on the 32-bit words for symbols of
+            // size 0.5) passed for an all-zero tensor. `consistency_tol()` keeps
+            // the decimal bound for the one check between two numerical paths
+            // (measured 5 units at Q22.10, 450 at Q32.32, growing with the format).
+            fn tol() -> FixedPoint { ulps(4) }
+            fn curv_tol() -> FixedPoint { ulps(4) }
+            fn consistency_tol() -> FixedPoint { fp("0.01") }
 
             /// `k` units in the last place of this format's storage (on the i32 word it
             /// follows the split: one unit is 2^-8 at Q24.8, 256x coarser than Q16.16).
@@ -114,7 +119,7 @@ macro_rules! suite {
             fn test_sphere_christoffel_symmetry() {
                 let metric = SphereMetric { radius: fp("1") };
                 // Point: (θ, φ) = (π/4, π/3)
-                let p = FixedVector::from_slice(&[fp("0.7853981633974483"), fp("1.0471975511965976")]);
+                let p = FixedVector::from_slice(&[fp("0.785398163397448309615660845819875721049292349843776455243736148076954101571552"), fp("1.04719755119659774615421446109316762806572313312503527365831486410260546876207")]);
 
                 let gamma = christoffel(&metric, &p).unwrap();
 
@@ -149,7 +154,7 @@ macro_rules! suite {
                 //   cos(pi/4)/sin(pi/4) = 1.0
 
                 let metric = SphereMetric { radius: fp("1") };
-                let theta = fp("0.7853981633974483"); // π/4
+                let theta = fp("0.785398163397448309615660845819875721049292349843776455243736148076954101571552"); // π/4
                 let phi = fp("1"); // arbitrary
                 let p = FixedVector::from_slice(&[theta, phi]);
 
@@ -178,7 +183,7 @@ macro_rules! suite {
 
                 let metric = SphereMetric { radius: fp("1") };
                 // Evaluate at θ = π/3 (away from poles for numerical stability)
-                let p = FixedVector::from_slice(&[fp("1.0471975511965976"), fp("1")]);
+                let p = FixedVector::from_slice(&[fp("1.04719755119659774615421446109316762806572313312503527365831486410260546876207"), fp("1")]);
 
                 let r = scalar_curvature(&metric, &p).unwrap();
 
@@ -322,7 +327,7 @@ macro_rules! suite {
             #[test]
             fn test_scalar_from_ricci_consistency() {
                 let metric = SphereMetric { radius: fp("1") };
-                let p = FixedVector::from_slice(&[fp("1.0471975511965976"), fp("1")]);
+                let p = FixedVector::from_slice(&[fp("1.04719755119659774615421446109316762806572313312503527365831486410260546876207"), fp("1")]);
 
                 let g_inv = metric.metric_inverse(&p).unwrap();
                 let ricci = ricci_tensor(&metric, &p).unwrap();
@@ -335,7 +340,7 @@ macro_rules! suite {
                 // nested differences amplify the rounding: measured 14 units (0.055) there,
                 // 1-107 units at 10-24 bits (at most 0.0001, below 0.01), 683 on compact.
                 // 0.01 is 2.56 units at 8 bits: only that build is widened, to 16 units.
-                let t = if FRAC_BITS < 10 { at_least(tol(), 16) } else { tol() };
+                let t = if FRAC_BITS < 10 { at_least(consistency_tol(), 16) } else { consistency_tol() };
                 assert_fp(r1, r2, t, "scalar curvature consistency");
             }
         }

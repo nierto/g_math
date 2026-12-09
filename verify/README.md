@@ -148,3 +148,40 @@ What it does not cover: `pow` on a base that is not positive, the fused
 pairs (`try_sincos`, `try_sinhcosh`), compute-precision arguments inside
 canonical chains (`exact::fast`, tested against `Mpf` in the crate's own
 tests), and formats other than the eight.
+
+## Kernel samples
+
+The vector and fused kernels are not transcendentals of one argument, so the
+gate above does not reach them. This one does:
+
+```sh
+cd verify
+cargo build --release --bin kernel_samples
+target/release/kernel_samples 20261209 300 > /tmp/kernels.tsv   # seed, cases per kernel and format
+python3 check_kernel_samples.py /tmp/kernels.tsv 4              # mpmath 1.3.0, 4 processes; exit 1 on a failure
+```
+
+What is drawn, at the same eight formats: vectors of 1 to 40 entries from
+the whole range the result can hold and from small magnitudes, score vectors
+of 1 to 12 entries of magnitude up to about one, and single arguments from
+the whole word.
+
+What is called: `fused::dot`, `FixedVector::dot`, `dot_precise`,
+`length_squared`, `fused::sqrt_sum_sq`, `length`, `length_fused`,
+`fused::euclidean_distance`, `distance_to`, `metric_distance_safe`,
+`fused::euclidean_distance_squared`, `fused::dot_many` (and `_into`),
+`FixedMatrix::mul_vector`, `fused::dot_many_scaled` (and `_into`),
+`fused::softmax`, the softmax mix in its six public forms, `fused::silu`,
+`fused::rms_norm_factor`, `fused::inv_sqrt_sum_sq`, `Fixed::try_inv_sqrt`,
+`fused::mobius_denominator_sq`.
+
+What is checked: the exact value is recomputed in Python, by integer
+arithmetic for the sums of products and their square roots, by mpmath for
+the rest. `BOUND` in the checker gives each kernel's class: 0 means every
+result must be the nearest value (ties toward +infinity), 1 means within one
+unit of it. An error or a panic is accepted only where the exact result does
+not fit the format, with one documented exception: the softmax kernels
+return `TierOverflow` when the sum of the exponentials leaves the compute
+tier, which on Q2.30 happens from eight nearly equal scores. The run prints
+the largest distance from the exact value per kernel and format, in storage
+units.

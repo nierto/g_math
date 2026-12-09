@@ -275,33 +275,35 @@ macro_rules! suite_q64_64 {
 
             // Measured 2026-02-14: all exact vs reference after to_compute_storage + rounding fixes.
             // Q64.64: tier N+1 (Q128.128 compute) → all 18 functions exact (exp: 1 ULP).
-            // Thresholds: 5 ULP (generous margin for 0-1 measured).
+            // Thresholds: 0 units. Measured 2026-12-09: every point of every function is
+            // the nearest value at each format, with no evaluation error (the thresholds
+            // were 5, 15 for tan, and 530 tolerated errors for atanh on the wide words).
 
             // Direct algorithm functions (all exact except exp=1 ULP):
-            fasc_unary_test!(validate_exp,   "exp",   FASC_EXP_REFS,   5, exp);
-            fasc_unary_test!(validate_ln,    "ln",    FASC_LN_REFS,    5, ln);
-            fasc_unary_test!(validate_sqrt,  "sqrt",  FASC_SQRT_REFS,  5, sqrt);
-            fasc_unary_test!(validate_sin,   "sin",   FASC_SIN_REFS,   5, sin);
-            fasc_unary_test!(validate_cos,   "cos",   FASC_COS_REFS,   5, cos);
-            fasc_unary_test!(validate_atan,  "atan",  FASC_ATAN_REFS,  5, atan);
+            fasc_unary_test!(validate_exp,   "exp",   FASC_EXP_REFS,   0, exp);
+            fasc_unary_test!(validate_ln,    "ln",    FASC_LN_REFS,    0, ln);
+            fasc_unary_test!(validate_sqrt,  "sqrt",  FASC_SQRT_REFS,  0, sqrt);
+            fasc_unary_test!(validate_sin,   "sin",   FASC_SIN_REFS,   0, sin);
+            fasc_unary_test!(validate_cos,   "cos",   FASC_COS_REFS,   0, cos);
+            fasc_unary_test!(validate_atan,  "atan",  FASC_ATAN_REFS,  0, atan);
 
             // Composed functions (all exact vs reference):
-            fasc_unary_test!(validate_tan,   "tan",   FASC_TAN_REFS,   5, tan);
-            fasc_unary_test!(validate_asin,  "asin",  FASC_ASIN_REFS,  5, asin);
-            fasc_unary_test!(validate_acos,  "acos",  FASC_ACOS_REFS,  5, acos);
+            fasc_unary_test!(validate_tan,   "tan",   FASC_TAN_REFS,   0, tan);
+            fasc_unary_test!(validate_asin,  "asin",  FASC_ASIN_REFS,  0, asin);
+            fasc_unary_test!(validate_acos,  "acos",  FASC_ACOS_REFS,  0, acos);
 
             // Hyperbolic functions (all exact vs reference):
-            fasc_unary_test!(validate_sinh,  "sinh",  FASC_SINH_REFS,  5, sinh);
-            fasc_unary_test!(validate_cosh,  "cosh",  FASC_COSH_REFS,  5, cosh);
-            fasc_unary_test!(validate_tanh,  "tanh",  FASC_TANH_REFS,  5, tanh);
-            fasc_unary_test!(validate_asinh, "asinh", FASC_ASINH_REFS, 5, asinh);
-            fasc_unary_test!(validate_acosh, "acosh", FASC_ACOSH_REFS, 5, acosh);
-            fasc_unary_test!(validate_atanh, "atanh", FASC_ATANH_REFS, 5, atanh);
+            fasc_unary_test!(validate_sinh,  "sinh",  FASC_SINH_REFS,  0, sinh);
+            fasc_unary_test!(validate_cosh,  "cosh",  FASC_COSH_REFS,  0, cosh);
+            fasc_unary_test!(validate_tanh,  "tanh",  FASC_TANH_REFS,  0, tanh);
+            fasc_unary_test!(validate_asinh, "asinh", FASC_ASINH_REFS, 0, asinh);
+            fasc_unary_test!(validate_acosh, "acosh", FASC_ACOSH_REFS, 0, acosh);
+            fasc_unary_test!(validate_atanh, "atanh", FASC_ATANH_REFS, 0, atanh);
 
             // Binary functions (all exact vs reference after to_compute_storage fix):
-            fasc_binary_test!(validate_atan2,        "atan2",    FASC_ATAN2_REFS,             5, |a, b| a.atan2(b));
-            fasc_binary_test!(validate_pow_integer,  "pow_int",  FASC_POW_INTEGER_REFS,       5, |a, b| a.pow(b));
-            fasc_binary_test!(validate_pow_frac,     "pow_frac", FASC_POW_FRACTIONAL_REFS,    5, |a, b| a.pow(b));
+            fasc_binary_test!(validate_atan2,        "atan2",    FASC_ATAN2_REFS,             0, |a, b| a.atan2(b));
+            fasc_binary_test!(validate_pow_integer,  "pow_int",  FASC_POW_INTEGER_REFS,       0, |a, b| a.pow(b));
+            fasc_binary_test!(validate_pow_frac,     "pow_frac", FASC_POW_FRACTIONAL_REFS,    0, |a, b| a.pow(b));
         }
     };
 }
@@ -342,28 +344,27 @@ macro_rules! suite_q128_128 {
             }
 
             // Measured 2026-02-14: all exact vs reference after to_compute_storage fix.
-            // Thresholds: 5 ULP (generous margin for 0 measured).
+            // Thresholds: 0 units, as measured (see the note on the first suite).
 
-            fasc_unary_test!(validate_exp,   "exp",   FASC_EXP_REFS,   5, exp);
-            fasc_unary_test!(validate_ln,    "ln",    FASC_LN_REFS,    5, ln);
-            fasc_unary_test!(validate_sqrt,  "sqrt",  FASC_SQRT_REFS,  5, sqrt);
-            fasc_unary_test!(validate_sin,   "sin",   FASC_SIN_REFS,   5, sin);
-            fasc_unary_test!(validate_cos,   "cos",   FASC_COS_REFS,   5, cos);
-            fasc_unary_test!(validate_tan,   "tan",   FASC_TAN_REFS,   5, tan);
-            fasc_unary_test!(validate_atan,  "atan",  FASC_ATAN_REFS,  5, atan);
-            fasc_unary_test!(validate_asin,  "asin",  FASC_ASIN_REFS,  5, asin);
-            fasc_unary_test!(validate_acos,  "acos",  FASC_ACOS_REFS,  5, acos);
-            fasc_unary_test!(validate_sinh,  "sinh",  FASC_SINH_REFS,  5, sinh);
-            fasc_unary_test!(validate_cosh,  "cosh",  FASC_COSH_REFS,  5, cosh);
-            fasc_unary_test!(validate_tanh,  "tanh",  FASC_TANH_REFS,  5, tanh);
-            fasc_unary_test!(validate_asinh, "asinh", FASC_ASINH_REFS, 5, asinh);
-            fasc_unary_test!(validate_acosh, "acosh", FASC_ACOSH_REFS, 5, acosh);
-            // 527 eval errors: pre-existing Symbolic BigInt→i128 conversion overflow in to_binary_storage
-            fasc_unary_test!(validate_atanh, "atanh", FASC_ATANH_REFS, 5, atanh, 530);
+            fasc_unary_test!(validate_exp,   "exp",   FASC_EXP_REFS,   0, exp);
+            fasc_unary_test!(validate_ln,    "ln",    FASC_LN_REFS,    0, ln);
+            fasc_unary_test!(validate_sqrt,  "sqrt",  FASC_SQRT_REFS,  0, sqrt);
+            fasc_unary_test!(validate_sin,   "sin",   FASC_SIN_REFS,   0, sin);
+            fasc_unary_test!(validate_cos,   "cos",   FASC_COS_REFS,   0, cos);
+            fasc_unary_test!(validate_tan,   "tan",   FASC_TAN_REFS,   0, tan);
+            fasc_unary_test!(validate_atan,  "atan",  FASC_ATAN_REFS,  0, atan);
+            fasc_unary_test!(validate_asin,  "asin",  FASC_ASIN_REFS,  0, asin);
+            fasc_unary_test!(validate_acos,  "acos",  FASC_ACOS_REFS,  0, acos);
+            fasc_unary_test!(validate_sinh,  "sinh",  FASC_SINH_REFS,  0, sinh);
+            fasc_unary_test!(validate_cosh,  "cosh",  FASC_COSH_REFS,  0, cosh);
+            fasc_unary_test!(validate_tanh,  "tanh",  FASC_TANH_REFS,  0, tanh);
+            fasc_unary_test!(validate_asinh, "asinh", FASC_ASINH_REFS, 0, asinh);
+            fasc_unary_test!(validate_acosh, "acosh", FASC_ACOSH_REFS, 0, acosh);
+            fasc_unary_test!(validate_atanh, "atanh", FASC_ATANH_REFS, 0, atanh);
 
-            fasc_binary_test!(validate_atan2,        "atan2",    FASC_ATAN2_REFS,          5, |a, b| a.atan2(b));
-            fasc_binary_test!(validate_pow_integer,  "pow_int",  FASC_POW_INTEGER_REFS,    5, |a, b| a.pow(b));
-            fasc_binary_test!(validate_pow_frac,     "pow_frac", FASC_POW_FRACTIONAL_REFS, 5, |a, b| a.pow(b));
+            fasc_binary_test!(validate_atan2,        "atan2",    FASC_ATAN2_REFS,          0, |a, b| a.atan2(b));
+            fasc_binary_test!(validate_pow_integer,  "pow_int",  FASC_POW_INTEGER_REFS,    0, |a, b| a.pow(b));
+            fasc_binary_test!(validate_pow_frac,     "pow_frac", FASC_POW_FRACTIONAL_REFS, 0, |a, b| a.pow(b));
 
             #[test]
             fn diagnose_atanh_negative() {
@@ -427,26 +428,25 @@ macro_rules! suite_q256_256 {
             // Measured 2026-02-14: all exact vs reference after to_compute_storage fix, except inherent
             // downscale rounding: sin/cos/asin/acos/atan/atan2=1, tan=7 (Q512.512→Q256.256).
 
-            fasc_unary_test!(validate_exp,   "exp",   FASC_EXP_REFS,   5, exp);
-            fasc_unary_test!(validate_ln,    "ln",    FASC_LN_REFS,    5, ln);
-            fasc_unary_test!(validate_sqrt,  "sqrt",  FASC_SQRT_REFS,  5, sqrt);
-            fasc_unary_test!(validate_sin,   "sin",   FASC_SIN_REFS,   5, sin);
-            fasc_unary_test!(validate_cos,   "cos",   FASC_COS_REFS,   5, cos);
-            fasc_unary_test!(validate_tan,   "tan",   FASC_TAN_REFS,   15, tan);
-            fasc_unary_test!(validate_atan,  "atan",  FASC_ATAN_REFS,  5, atan);
-            fasc_unary_test!(validate_asin,  "asin",  FASC_ASIN_REFS,  5, asin);
-            fasc_unary_test!(validate_acos,  "acos",  FASC_ACOS_REFS,  5, acos);
-            fasc_unary_test!(validate_sinh,  "sinh",  FASC_SINH_REFS,  5, sinh);
-            fasc_unary_test!(validate_cosh,  "cosh",  FASC_COSH_REFS,  5, cosh);
-            fasc_unary_test!(validate_tanh,  "tanh",  FASC_TANH_REFS,  5, tanh);
-            fasc_unary_test!(validate_asinh, "asinh", FASC_ASINH_REFS, 5, asinh);
-            fasc_unary_test!(validate_acosh, "acosh", FASC_ACOSH_REFS, 5, acosh);
-            // 527 eval errors: pre-existing Symbolic BigInt→i128 conversion overflow in to_binary_storage
-            fasc_unary_test!(validate_atanh, "atanh", FASC_ATANH_REFS, 5, atanh, 530);
+            fasc_unary_test!(validate_exp,   "exp",   FASC_EXP_REFS,   0, exp);
+            fasc_unary_test!(validate_ln,    "ln",    FASC_LN_REFS,    0, ln);
+            fasc_unary_test!(validate_sqrt,  "sqrt",  FASC_SQRT_REFS,  0, sqrt);
+            fasc_unary_test!(validate_sin,   "sin",   FASC_SIN_REFS,   0, sin);
+            fasc_unary_test!(validate_cos,   "cos",   FASC_COS_REFS,   0, cos);
+            fasc_unary_test!(validate_tan,   "tan",   FASC_TAN_REFS,   0, tan);
+            fasc_unary_test!(validate_atan,  "atan",  FASC_ATAN_REFS,  0, atan);
+            fasc_unary_test!(validate_asin,  "asin",  FASC_ASIN_REFS,  0, asin);
+            fasc_unary_test!(validate_acos,  "acos",  FASC_ACOS_REFS,  0, acos);
+            fasc_unary_test!(validate_sinh,  "sinh",  FASC_SINH_REFS,  0, sinh);
+            fasc_unary_test!(validate_cosh,  "cosh",  FASC_COSH_REFS,  0, cosh);
+            fasc_unary_test!(validate_tanh,  "tanh",  FASC_TANH_REFS,  0, tanh);
+            fasc_unary_test!(validate_asinh, "asinh", FASC_ASINH_REFS, 0, asinh);
+            fasc_unary_test!(validate_acosh, "acosh", FASC_ACOSH_REFS, 0, acosh);
+            fasc_unary_test!(validate_atanh, "atanh", FASC_ATANH_REFS, 0, atanh);
 
-            fasc_binary_test!(validate_atan2,        "atan2",    FASC_ATAN2_REFS,          5, |a, b| a.atan2(b));
-            fasc_binary_test!(validate_pow_integer,  "pow_int",  FASC_POW_INTEGER_REFS,    5, |a, b| a.pow(b));
-            fasc_binary_test!(validate_pow_frac,     "pow_frac", FASC_POW_FRACTIONAL_REFS, 5, |a, b| a.pow(b));
+            fasc_binary_test!(validate_atan2,        "atan2",    FASC_ATAN2_REFS,          0, |a, b| a.atan2(b));
+            fasc_binary_test!(validate_pow_integer,  "pow_int",  FASC_POW_INTEGER_REFS,    0, |a, b| a.pow(b));
+            fasc_binary_test!(validate_pow_frac,     "pow_frac", FASC_POW_FRACTIONAL_REFS, 0, |a, b| a.pow(b));
         }
     };
 }

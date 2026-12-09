@@ -89,6 +89,12 @@ deterministic only, 210 structural, 87 types. Of the 654 that compute
 something, 363 carry a claim with a gate and 291 do not. (One item and one
 bounded row were added the same day with `LUDecomposition::try_determinant`.)
 
+Update 2026-12-09: the kernel sample gate (`verify/check_kernel_samples.py`)
+moved 27 of them to "correctly rounded" or "bounded" (dot products in
+every form, matrix-vector product, norms, distances, reciprocal norms,
+softmax and the softmax mix, SiLU, the RMS factor): 266 remain. `GUARANTEES.md`
+has the current counts; the list below is the first table's.
+
 Where the 291 are:
 
 - **Kernel and plumbing made public for the generic code** (about 80): the

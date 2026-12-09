@@ -660,9 +660,7 @@ where
     /// the result does not fit the storage tier.
     pub fn try_inv_sqrt(self) -> Result<Self, OverflowDetected> {
         if self <= Self::ZERO { return Err(OverflowDetected::DomainError); }
-        let s = Self::sqrt_at_compute_tier(Self::upscale_to_compute(self.raw));
-        let inv = Self::compute_divide(Self::make_compute_int(1), s)?;
-        Ok(Self { raw: Self::downscale_to_storage(inv)? })
+        Ok(Self { raw: super::kernels::reciprocal_root_to_storage::<Self>(Self::upscale_to_compute(self.raw))? })
     }
 
     /// Fallible sqrt(x): returns `Err(DomainError)` if x < 0.

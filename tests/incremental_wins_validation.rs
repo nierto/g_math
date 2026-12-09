@@ -1079,8 +1079,8 @@ macro_rules! suite {
                 // T(-d/c) should approach infinity — we test that denominator → 0
                 // -d/c = -5/2 = -2.5, c*x + d = 2*(-2.5) + 5 = 0
                 let x_pole = fp("-2.5");
-                let denom = fp("2") * x_pole + fp("5"); // c*x + d = 2*(-2.5) + 5 = 0
-                assert_fp(denom.abs(), fp("0"), tol(), "T(-d/c) → ∞ (denom=0)");
+                // the library's answer at the pole, not arithmetic done here
+                assert!(m.apply(x_pole).is_err(), "T(-d/c) is a pole: {:?}", m.apply(x_pole));
             }
         }
     };

@@ -16,7 +16,7 @@ Input values are also encoded as Q_N.N.
 import os
 import sys
 from mpmath import mp, mpf, pi, e, sqrt, log, exp, sin, cos, tan, atan, atan2
-from mpmath import asin, acos, sinh, cosh, tanh, asinh, acosh, atanh, nint
+from mpmath import asin, acos, sinh, cosh, tanh, asinh, acosh, atanh, nint, floor
 
 mp.dps = 250  # 250 decimal places, well above 77 needed for Q256.256
 
@@ -261,7 +261,15 @@ ATANH_POINTS = [
 def to_qformat(value, frac_bits):
     """Convert mpf value to Q-format integer: round(value * 2^frac_bits)."""
     scaled = value * mpf(2) ** frac_bits
-    return int(nint(scaled))
+    return int(floor(scaled + mpf(1) / 2))
+
+
+def stored(q, frac_bits):
+    """The value a Q-format integer holds. The library is called with the
+    stored argument, so the reference is the function of THAT value: the
+    function of the unrounded decimal differs by the argument's rounding
+    error times the derivative (hundreds of units for ln near 0.001)."""
+    return mpf(q) / mpf(2) ** frac_bits
 
 
 def to_twos_complement(val, total_bits):
@@ -306,7 +314,7 @@ def generate_single_arg_refs(func_name, mp_func, points, frac_bits, total_bits):
     for label, input_val in points:
         try:
             input_q = to_qformat(input_val, frac_bits)
-            result_val = mp_func(input_val)
+            result_val = mp_func(stored(input_q, frac_bits))
             expected_q = to_qformat(result_val, frac_bits)
             entries.append((label, input_q, expected_q))
         except Exception as ex:
@@ -324,7 +332,7 @@ def generate_two_arg_refs(func_name, mp_func, points, frac_bits, total_bits):
         try:
             input1_q = to_qformat(arg1, frac_bits)
             input2_q = to_qformat(arg2, frac_bits)
-            result_val = mp_func(arg1, arg2)
+            result_val = mp_func(stored(input1_q, frac_bits), stored(input2_q, frac_bits))
             expected_q = to_qformat(result_val, frac_bits)
             entries.append((label, input1_q, input2_q, expected_q))
         except Exception as ex:

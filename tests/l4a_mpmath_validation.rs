@@ -129,6 +129,10 @@ macro_rules! suite {
                     }
                 }
                 println!("  MAX orthogonality ULP: {}", max_ulp);
+                // Each entry of R is within 1 unit of the exact rotation (the
+                // Rodrigues gate), |r| <= 1, so an entry of R^T R is within
+                // 3 * 2 units plus its own rounding. Measured: 1 at every format.
+                assert!(max_ulp <= 7, "R^T R is {max_ulp} units from the identity");
             }
 
             // ============================================================================

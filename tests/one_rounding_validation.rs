@@ -310,6 +310,9 @@ macro_rules! suite {
                     ran += 1;
                 }
                 println!("{name}: {ran} of {} cases fit this build", table.len());
+                // measured: every case fits each of the six formats; a table that
+                // no longer runs must fail, not report "worst 0"
+                assert_eq!(ran, table.len(), "{name}: cases skipped");
                 (worst, ran)
             }
 
@@ -344,6 +347,9 @@ macro_rules! suite {
                     ran += 1;
                 }
                 println!("{name}: {ran} of {} cases fit this build", table.len());
+                // measured: every case fits each of the six formats; a table that
+                // no longer runs must fail, not report "worst 0"
+                assert_eq!(ran, table.len(), "{name}: cases skipped");
                 (worst, ran)
             }
 

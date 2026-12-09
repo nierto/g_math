@@ -24,7 +24,7 @@ include!("../../generated_tables/prime_table.rs");
 
 /// Check if a number exists in the precomputed prime table.
 ///
-/// Uses binary search: O(log n) where n = PRIME_COUNT (1,145 primes).
+/// Uses binary search: O(log n) where n = PRIME_COUNT (1,229 primes).
 /// Only valid for values up to MAX_PRIME (9,973).
 #[inline]
 pub fn is_prime(n: u64) -> bool {

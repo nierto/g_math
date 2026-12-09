@@ -89,6 +89,9 @@ macro_rules! suite {
                 println!("  got:      {}", result[0]);
                 println!("  expected: {} (method-exact)", rk4_expected);
                 println!("  ULP:      {}", rk4_ulp);
+                // one step of RK4 on x' = -x is the degree-4 Taylor polynomial of
+                // e^-h exactly; measured 0 or 1 unit at the six formats
+                assert!(rk4_ulp <= 1, "RK4 step {rk4_ulp} units from the method-exact value");
 
                 // RK4 full integration: x(1) = e^(-1)
                 // mpmath 50 digits: 0.36787944117144232159647396907024893310018921374266
@@ -152,7 +155,7 @@ macro_rules! suite {
                 // Sphere Christoffel: Γ^0_{11} = -0.5 at θ=π/4
                 // mpmath: -sin(pi/4)*cos(pi/4) = -0.5 exactly
                 let metric = SphereMetric { radius: fp("1") };
-                let theta = fp("0.7853981633974483"); // π/4
+                let theta = fp("0.785398163397448309615660845819875721049292349843776455243736148076954101571552"); // π/4
                 let p = FixedVector::from_slice(&[theta, fp("1")]);
                 let gamma = christoffel(&metric, &p).unwrap();
 
@@ -173,7 +176,7 @@ macro_rules! suite {
                 println!("  ULP:      {}", g101_ulp);
 
                 // Sphere scalar curvature = 2
-                let p2 = FixedVector::from_slice(&[fp("1.0471975511965976"), fp("1")]);
+                let p2 = FixedVector::from_slice(&[fp("1.04719755119659774615421446109316762806572313312503527365831486410260546876207"), fp("1")]);
                 let r = scalar_curvature(&metric, &p2).unwrap();
                 let r_expected = fp("2");
                 let r_ulp = ulp_distance(r, r_expected);
@@ -205,6 +208,10 @@ macro_rules! suite {
                 println!("  got:      {}", h001);
                 println!("  expected: -0.5 (mpmath: -1/y = -0.5)");
                 println!("  ULP:      {}", h001_ulp);
+                // Measured 2026-12-09 with the angles given to 78 digits: 0 units
+                // at five formats, 1 at Q256.256 for cot(pi/4).
+                let worst = g011_ulp.max(g101_ulp).max(r_ulp).max(rh_ulp).max(h001_ulp);
+                assert!(worst <= 2, "largest curvature difference {worst} units");
             }
 
             // ============================================================================
@@ -222,7 +229,7 @@ macro_rules! suite {
                 // Cross-ratio CR(0,1,2,3) = 4/3
                 // mpmath: 1.33333333333333333333333333333...
                 let cr = cross_ratio_1d(fp("0"), fp("1"), fp("2"), fp("3")).unwrap();
-                let cr_expected = if BITS == 32 { fp("1.3333") } else if BITS == 64 { fp("1.333333333") } else if BITS == 128 { fp("1.3333333333333333333") } else if BITS == 256 { fp("1.33333333333333333333333333333333333333") } else { fp("1.33333333333333333333333333333333333333333333333333333333333333333333333333333") };
+                let cr_expected = fp("1.33333333333333333333333333333333333333333333333333333333333333333333333333333");
                 let cr_ulp = ulp_distance(cr, cr_expected);
                 println!("Cross-ratio CR(0,1,2,3) = 4/3:");
                 println!("  got:      {}", cr);
@@ -245,10 +252,10 @@ macro_rules! suite {
 
                 // Stereographic from (1/√3, 1/√3, 1/√3)
                 // mpmath: 1/(sqrt(3)-1) · √3/√3 = √3/(3-√3) = 1.36602540378443864676372317075294...
-                let a = fp("0.5773502691896257645");
+                let a = fp("0.577350269189625764509148780501957455647601751270126876018602326483977672302933");
                 let p = FixedVector::from_slice(&[a, a, a]);
                 let x = stereo_project(&p).unwrap();
-                let stereo_expected = fp("1.3660254037844386");
+                let stereo_expected = fp("1.36602540378443864676372317075293618347140262690519031402790348972596650845440");
                 let stereo_ulp = ulp_distance(x[0], stereo_expected);
                 println!("\nStereographic from (1/√3, 1/√3, 1/√3):");
                 println!("  got:      {}", x[0]);
@@ -275,6 +282,13 @@ macro_rules! suite {
                 println!("  got:      {}", back);
                 println!("  expected: {}", x_val);
                 println!("  ULP:      {}", moeb_rt_ulp);
+                // Measured 2026-12-09 at the six formats: cross-ratio 0, its
+                // invariance 1, stereographic value and round trip 3, Moebius
+                // round trip 3 units (each a short chain of rounded divisions).
+                assert!(cr_ulp <= 1, "cross-ratio {cr_ulp} units from 4/3");
+                assert!(cr_inv_ulp <= 2, "cross-ratio invariance {cr_inv_ulp} units");
+                assert!(stereo_ulp <= 6 && rt_ulp_0 <= 6 && rt_ulp_1 <= 6, "stereographic {stereo_ulp} {rt_ulp_0} {rt_ulp_1} units");
+                assert!(moeb_rt_ulp <= 6, "Moebius round trip {moeb_rt_ulp} units");
             }
         }
     };

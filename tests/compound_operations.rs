@@ -591,6 +591,16 @@ macro_rules! suite {
                 assert!(is_prime(97), "97 should be prime");
             }
 
+            /// Every number up to 10,000 against trial division done here.
+            #[test]
+            fn prime_table_agrees_with_trial_division() {
+                for n in 0u64..=10_000 {
+                    let prime = n >= 2 && (2..).take_while(|d| d * d <= n).all(|d| n % d != 0);
+                    assert_eq!(is_prime(n), prime, "is_prime({n})");
+                }
+                assert!(is_prime(31) && is_prime(61) && !is_prime(1147));
+            }
+
             #[test]
             fn prime_table_basic_composites() {
                 assert!(!is_prime(0), "0 should not be prime");
@@ -612,13 +622,12 @@ macro_rules! suite {
 
             #[test]
             fn prime_table_count() {
-                // Build uses wheel-factorization sieve which generates ~1145 primes up to 10000
-                // (standard sieve gives 1229; wheel may miss some due to implementation details)
-                assert!(
-                    PRIME_COUNT >= 1100 && PRIME_COUNT <= 1300,
-                    "PRIME_COUNT should be in [1100, 1300], got {}",
-                    PRIME_COUNT
-                );
+                // pi(10000) = 1229. The table held 1145 entries until 2026-12-09: the wheel
+                // sieve dropped the 152 primes congruent to 1 mod 30 (31, 61, 151, ...)
+                // and kept 68 composites (1147 = 31 * 37, ...), and this test accepted
+                // any count from 1100 to 1300.
+                assert_eq!(PRIME_COUNT, 1229);
+                assert_eq!(MAX_PRIME, 9973);
                 // Self-consistency: PRIME_COUNT == prime_count_up_to(MAX_PRIME)
                 assert_eq!(
                     PRIME_COUNT,
@@ -653,13 +662,8 @@ macro_rules! suite {
 
             #[test]
             fn prime_count_up_to_100() {
-                // Standard: 25 primes up to 100. Wheel sieve may find fewer.
                 let count = prime_count_up_to(100);
-                assert!(
-                    count >= 20 && count <= 25,
-                    "primes up to 100 should be ~25, got {}",
-                    count
-                );
+                assert_eq!(count, 25, "there are 25 primes up to 100");
                 println!("  prime_count_up_to(100) = {}", count);
             }
 
@@ -667,10 +671,10 @@ macro_rules! suite {
             fn prime_count_up_to_small_values() {
                 assert_eq!(prime_count_up_to(0), 0, "no primes up to 0");
                 assert_eq!(prime_count_up_to(1), 0, "no primes up to 1");
-                // 2, 3, 5 are added manually before wheel sieve
-                assert!(prime_count_up_to(2) >= 1, "at least 1 prime up to 2");
-                assert!(prime_count_up_to(5) >= 3, "at least 3 primes up to 5");
-                assert!(prime_count_up_to(10) >= 4, "at least 4 primes up to 10");
+                assert_eq!(prime_count_up_to(2), 1);
+                assert_eq!(prime_count_up_to(5), 3);
+                assert_eq!(prime_count_up_to(10), 4);
+                assert_eq!(prime_count_up_to(1000), 168);
             }
 
             #[test]

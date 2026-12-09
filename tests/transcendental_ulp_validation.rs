@@ -90,7 +90,10 @@ macro_rules! suite_q64_64 {
             const MAX_ULP_COMPOSED: i128 = 16;
             // For functions with known large errors at Q64.64 (ln small inputs, atan2 near pi/3, etc.)
             // These massive ULP values indicate algorithmic precision issues — documented, not production-blocking
-            const MAX_ULP_KNOWN_IMPRECISE: i128 = 10_000_000_000_000_000; // ~1e16 — covers acosh/asinh/atanh/ln edge cases
+            // References are at the stored argument since 2026-12-09 (the generator
+            // used the unrounded decimal, which showed ln(0.001) 384 units off).
+            // Measured against them: at most 7 units (acosh at 1.001).
+            const MAX_ULP_KNOWN_IMPRECISE: i128 = 16;
 
             // --- Dedicated binary functions ---
 
@@ -488,6 +491,13 @@ macro_rules! suite_q128_128 {
             }
 
             const MAX_ULP_DEDICATED: u64 = 4;
+            // The tests below that only printed their worst case now hold it to a
+            // bound. They call the storage-tier engines and compose tan, asin and
+            // the hyperbolic inverses here in the test, so this is a regression
+            // bound on those engines, not the accuracy of `Fixed` (which rounds
+            // from the compute tier and is gated by verify/check_fixed_samples.py).
+            // Measured 2026-12-09: 76 units at most (tan at 1.5), 24 otherwise.
+            const MAX_UNITS_WIDE: u64 = 128;
 
             // Generous threshold for functions with known precision issues at Q128.128
             // (Same pattern as Q64.64: report data, assert generous bound)
@@ -585,6 +595,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("exp Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), EXP_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "exp Q128.128: {}", worst_label);
                 // exp at Q128.128 has known imprecision — pass if no catastrophic failure
                 assert!(max_ulp.words[3] == 0 && max_ulp.words[2] == 0,
                     "exp has catastrophic error (upper 128 bits nonzero)");
@@ -604,6 +615,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("ln Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), LN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "ln Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -620,6 +632,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("atan Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), ATAN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "atan Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -637,6 +650,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("atan2 Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), ATAN2_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "atan2 Q128.128: {}", worst_label);
             }
 
 
@@ -685,6 +699,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("tan Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), TAN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "tan Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -711,6 +726,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("asin Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), ASIN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "asin Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -739,6 +755,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("acos Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), ACOS_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "acos Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -758,6 +775,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("sinh Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), SINH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "sinh Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -777,6 +795,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("cosh Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), COSH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "cosh Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -797,6 +816,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("tanh Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), TANH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "tanh Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -817,6 +837,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("asinh Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), ASINH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "asinh Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -837,6 +858,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("acosh Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), ACOSH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "acosh Q128.128: {}", worst_label);
             }
 
             #[test]
@@ -857,6 +879,7 @@ macro_rules! suite_q128_128 {
                 }
                 eprintln!("atanh Q128.128: max ULP={} across {} points (worst: {})",
                     format_i256_hex(max_ulp), ATANH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "atanh Q128.128: {}", worst_label);
             }
         }
     };
@@ -920,6 +943,13 @@ macro_rules! suite_q256_256 {
             }
 
             const MAX_ULP_DEDICATED: u64 = 4;
+            // The tests below that only printed their worst case now hold it to a
+            // bound. They call the storage-tier engines and compose tan, asin and
+            // the hyperbolic inverses here in the test, so this is a regression
+            // bound on those engines, not the accuracy of `Fixed` (which rounds
+            // from the compute tier and is gated by verify/check_fixed_samples.py).
+            // Measured 2026-12-09: 76 units at most (tan at 1.5), 24 otherwise.
+            const MAX_UNITS_WIDE: u64 = 128;
 
             fn max_ulp_i512(a: I512, b: I512) -> I512 {
                 for i in (0..8).rev() {
@@ -1013,6 +1043,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("exp Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), EXP_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "exp Q256.256: {}", worst_label);
                 // Pass if upper 256 bits are zero (error fits in lower 256 bits)
                 assert!(max_ulp.words[4] == 0 && max_ulp.words[5] == 0 && max_ulp.words[6] == 0 && max_ulp.words[7] == 0,
                     "exp has catastrophic error (upper 256 bits nonzero)");
@@ -1032,6 +1063,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("ln Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), LN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "ln Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1048,6 +1080,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("atan Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), ATAN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "atan Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1065,6 +1098,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("atan2 Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), ATAN2_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "atan2 Q256.256: {}", worst_label);
             }
 
 
@@ -1114,6 +1148,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("tan Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), TAN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "tan Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1141,6 +1176,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("asin Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), ASIN_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "asin Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1170,6 +1206,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("acos Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), ACOS_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "acos Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1189,6 +1226,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("sinh Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), SINH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "sinh Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1208,6 +1246,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("cosh Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), COSH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "cosh Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1228,6 +1267,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("tanh Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), TANH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "tanh Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1248,6 +1288,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("asinh Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), ASINH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "asinh Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1268,6 +1309,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("acosh Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), ACOSH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "acosh Q256.256: {}", worst_label);
             }
 
             #[test]
@@ -1288,6 +1330,7 @@ macro_rules! suite_q256_256 {
                 }
                 eprintln!("atanh Q256.256: max ULP={} across {} points (worst: {})",
                     format_i512_hex(max_ulp), ATANH_REFS.len(), worst_label);
+                assert!(ulp_within(max_ulp, MAX_UNITS_WIDE), "atanh Q256.256: {}", worst_label);
             }
         }
     };
