@@ -569,7 +569,7 @@ Modules: g_math::fixed_point::imperative::decompose, g_math::fixed_point::impera
 | `condition_number_1` | fn | 1-norm condition number `kappa_1(A) = \|\|A\|\|_1 * \|\|A^-1\|\|_1`, correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
 | `solve` | fn | Solve Ax = b using LU decomposition. |
 | `solve_spd` | fn | Solve Ax = b for SPD matrix using Cholesky. |
-| `determinant` | fn | Determinant via LU decomposition. |
+| `determinant` | fn | Determinant, correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
 | `inverse` | fn | Matrix inverse via LU decomposition. |
 | `pseudoinverse` | fn | Moore-Penrose pseudoinverse: A⁺ = V Σ⁺ Uᵀ. |
 | `pseudoinverse_with_threshold` | fn | Pseudoinverse with a user-specified threshold. |
