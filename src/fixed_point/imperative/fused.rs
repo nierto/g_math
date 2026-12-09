@@ -768,11 +768,11 @@ where
 /// `x * sigmoid(gate)`: the sigmoid at the wide tier, the product exact, one
 /// rounding to storage (nearest, ties toward +infinity).
 ///
-/// The sigmoid is evaluated at Q64.64 on the i32 formats and Q32.32
-/// and at the compute tier on the wider ones, so its error reaches the
-/// result scaled by `|x|` and stays far below one storage unit for any `x`
-/// the format can hold with a few integer bits to spare. Since
-/// `|x * sigmoid(gate)| <= |x|` the result always fits: this cannot fail.
+/// Correctly rounded at every format and every `x`: the sigmoid is evaluated
+/// at Q64.64 on the i32 formats and Q32.32 and at the compute tier on the
+/// wider ones, and where its error (scaled by `|x|`) could reach a rounding
+/// boundary the 1000-bit path decides. Since `|x * sigmoid(gate)| <= |x|` the
+/// result always fits: this cannot fail.
 pub fn sigmoid_mul<S: Storage, const F: u32>(x: Fixed<S, F>, gate: Fixed<S, F>) -> Fixed<S, F>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
@@ -781,8 +781,27 @@ where
         return Fixed::from_raw(r);
     }
     let p = S::widen_product(S::widen(x.raw()), gate_sigmoid(gate));
+    // The sigmoid carries an error of a few compute units, which reaches the
+    // product times |x|: where the product then lies within that of a
+    // rounding boundary the exact stage decides. (Without this the result was
+    // one unit off for large |x|: 2 of 300 sampled calls at Q64.64.)
+    let decided = x.raw().checked_neg_wide().map_or(false, |neg| {
+        let margin = S::widen_compute(S::widen(if x.raw().is_negative() { neg } else { x.raw() })).shl_bits(SIGMOID_MARGIN_BITS);
+        let frac = p.checked_sub_wide(p.shr_bits(2 * F).shl_bits(2 * F)).expect("fraction of the product");
+        let half = S::widen_compute(compute_one::<S, F>()).shr_bits(1);
+        let d = frac.checked_sub_wide(half).expect("distance from the half");
+        let dist = if d.is_negative() { d.checked_neg_wide().expect("small") } else { d };
+        dist > margin
+    });
+    if !decided {
+        return Fixed::from_raw(super::softcap::sigmul_exact::<S, S, F>(x.raw(), gate.raw(), F));
+    }
     Fixed::from_raw(kernels::narrow_triple_nearest::<Fixed<S, F>>(p).expect("sigmoid_mul: |x * sigmoid| <= |x|"))
 }
+
+/// The gate sigmoid's error in units of its last place, as a power of two:
+/// measured 1 to 5 units; 2^10 leaves room.
+pub(crate) const SIGMOID_MARGIN_BITS: u32 = 10;
 
 /// [`sigmoid_mul`] element by element: `out[i] = x[i] * sigmoid(gate[i])`.
 ///

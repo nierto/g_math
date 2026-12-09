@@ -121,7 +121,8 @@ where
         for v in &mut self.data {
             // v at 3F over the length at 2F: |v / len| <= 1, never overflows
             let numer = S::widen_product(Fixed::<S, F>::upscale_to_compute(v.raw()), one);
-            *v = Fixed::from_raw(kernels::divide_to_storage_nearest::<Fixed<S, F>>(numer, len).expect("FixedVector::normalize: zero length"));
+            let c = kernels::divide_to_storage_nearest::<Fixed<S, F>>(numer, len).expect("FixedVector::normalize: zero length");
+            *v = Fixed::from_raw(kernels::nearest_ratio_to_root::<Fixed<S, F>>(v.raw(), sum_sq, c));
         }
     }
 

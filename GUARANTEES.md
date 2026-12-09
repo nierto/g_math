@@ -23,12 +23,12 @@ The last column says what the item does when it cannot return a value: `error` (
 | Canonical (g_math::canonical) | 0 | 2 | 0 | 0 | 5 | 6 | 12 | 25 |
 | Fixed | 3 | 50 | 0 | 5 | 4 | 10 | 28 | 100 |
 | FixedVector | 0 | 13 | 0 | 0 | 2 | 10 | 0 | 25 |
-| FixedMatrix | 0 | 2 | 0 | 0 | 3 | 16 | 0 | 21 |
+| FixedMatrix | 1 | 2 | 0 | 0 | 2 | 16 | 0 | 21 |
 | DecimalFixed | 8 | 59 | 0 | 0 | 39 | 31 | 8 | 145 |
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 2 | 1 | 0 | 17 | 15 | 0 | 4 | 39 |
+| Linear algebra | 4 | 1 | 0 | 16 | 14 | 0 | 4 | 39 |
 | Geometry | 0 | 70 | 0 | 20 | 83 | 79 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
@@ -36,7 +36,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **47** | **251** | **22** | **74** | **184** | **210** | **87** | **875** |
+| **All** | **50** | **251** | **22** | **73** | **182** | **210** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -187,8 +187,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedVector::length_squared` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `verify/src/bin/kernel_samples.rs` |  |
 | `FixedVector::length` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` | panics; `try_length` returns the error |
 | `FixedVector::try_length` | Correctly rounded | as `length`, which is this plus a panic | `verify/src/bin/kernel_samples.rs`, `panic_contract_validation.rs` | error |
-| `FixedVector::normalize` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
-| `FixedVector::normalized` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` |  |
+| `FixedVector::normalize` | Correctly rounded | nearest, ties toward +infinity, per component, decided exactly against the sum of squares | `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
+| `FixedVector::normalized` | Correctly rounded | nearest, ties toward +infinity, per component, decided exactly against the sum of squares | `verify/src/bin/surface_samples.rs` |  |
 | `FixedVector::try_convert` | Deterministic only | round trip only; the scalar conversion is gated | `cross_format_conversion_validation.rs` | error |
 | `FixedVector::map` | Structural |  |  |  |
 | `FixedVector::iter` | Structural |  |  |  |
@@ -197,7 +197,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedVector::length_fused` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
 | `FixedVector::distance_to` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
 | `FixedVector::dot_precise` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `verify/src/bin/kernel_samples.rs` |  |
-| `FixedVector::cross` | Correctly rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
+| `FixedVector::cross` | Correctly rounded | nearest, ties toward +infinity, per component, from the exact difference of products | `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `FixedVector::outer_product` | Deterministic only | exact integer cases only | `linalg_validation.rs` |  |
 | `FixedVector::as_slice` | Structural |  |  |  |
 | `FixedVector::as_mut_slice` | Structural |  |  |  |
@@ -218,7 +218,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedMatrix::identity` | Structural |  |  |  |
 | `FixedMatrix::diagonal` | Structural |  |  |  |
 | `FixedMatrix::transpose` | Structural |  |  |  |
-| `FixedMatrix::trace` | Deterministic only | exact integer cases only | `linalg_validation.rs`, `width_types_validation.rs` | panics (documented), no fallible form |
+| `FixedMatrix::trace` | Exact | the sum of the diagonal (a panic where it leaves the format) | `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `FixedMatrix::is_square` | Structural |  |  |  |
 | `FixedMatrix::row` | Structural |  |  |  |
 | `FixedMatrix::col` | Structural |  |  |  |
@@ -401,7 +401,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `softmax_mix_flat_into` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
 | `softmax_mix_flat_values_into` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
 | `softmax_mix_flat_values` | Bounded | within 1 unit (about one output in a thousand is not the nearest value) | `verify/src/bin/kernel_samples.rs` | error |
-| `sigmoid_mul` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` |  |
+| `sigmoid_mul` | Correctly rounded | nearest, ties toward +infinity | `verify/src/bin/surface_samples.rs`, `wide_gates_validation.rs` |  |
 | `sigmoid_mul_slice` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` | panics (documented), no fallible form |
 | `sigmoid_mul_in_place` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` | panics (documented), no fallible form |
 | `softcap` | Correctly rounded | nearest, ties toward +infinity | `softcap_validation.rs` | panics (documented), no fallible form |
@@ -424,7 +424,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `silu_wide_slice` | Correctly rounded | nearest, ties toward +infinity | `softcap_validation.rs` |  |
 | `silu_wide_into` | Correctly rounded | nearest, ties toward +infinity | `softcap_validation.rs` | panics (documented), no fallible form |
 | `softcap_top_k` | Deterministic only | checked equal to another library form only | `softcap_validation.rs` | panics (documented), no fallible form |
-| `entropy` | Correctly rounded | nearest, ties toward +infinity | `wide_gates_validation.rs` | error |
+| `entropy` | Correctly rounded | nearest, ties toward +infinity | `verify/src/bin/surface_samples.rs`, `wide_gates_validation.rs` | error |
 | `dot_many` | Correctly rounded | nearest, ties toward +infinity, from the exact integer value | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
 | `dot_many_scaled` | Correctly rounded | the rounded dot product times the scale, rounded again (nearest, ties toward +infinity, each step) | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
 | `dot_many_scaled_into` | Correctly rounded | the rounded dot product times the scale, rounded again (nearest, ties toward +infinity, each step) | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
@@ -506,12 +506,12 @@ The last column says what the item does when it cannot return a value: `error` (
 | `svd_decompose` | Bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | `decomposition_convergence_validation.rs` | error |
 | `SchurDecomposition` | Type |  |  |  |
 | `schur_decompose` | Bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | `decomposition_convergence_validation.rs` | error |
-| `frobenius_norm` | Bounded | within 1 unit | `one_rounding_validation.rs` |  |
-| `norm_1` | Deterministic only | exact integer cases only | `l1c_l1d_l3a_validation.rs` |  |
-| `norm_inf` | Deterministic only | exact integer cases only | `l1c_l1d_l3a_validation.rs` |  |
+| `frobenius_norm` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/surface_samples.rs` |  |
+| `norm_1` | Exact | the largest column / row sum of magnitudes | `verify/src/bin/surface_samples.rs` |  |
+| `norm_inf` | Exact | the largest column / row sum of magnitudes | `verify/src/bin/surface_samples.rs` |  |
 | `least_squares` | Deterministic only | one case at 0 units | `api_gaps_validation.rs` | error |
 | `inverse_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
-| `condition_number_1` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic matrices) | `projective_tensor_compute_tier_validation.rs` | error |
+| `condition_number_1` | Deterministic only | measured against exact rationals: within 1 unit on well-conditioned matrices at 6 or more fraction bits, 8 units at Q30.2; about 3 results in 100 are not the nearest value |  | error |
 | `solve` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `solve_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `determinant` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
@@ -560,10 +560,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `projective_transform` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
 | `projective_transform_homogeneous` | Deterministic only | one case at 0 units | `api_gaps_validation.rs` |  |
 | `compose_projective` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
-| `cross_ratio_1d` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs` | error |
+| `cross_ratio_1d` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
 | `cross_ratio` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
-| `stereo_project` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs` | error |
-| `stereo_unproject` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs` | panics (documented), no fallible form |
+| `stereo_project` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
+| `stereo_unproject` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `FiberBundle` | Type |  |  |  |
 | `BundleConnection` | Type |  |  |  |
 | `apply_representation` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
@@ -762,10 +762,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GeodesicOde::try_eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  | error |
 | `Moebius::new` | Structural |  |  |  |
 | `Moebius::identity` | Structural |  |  |  |
-| `Moebius::apply` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
-| `Moebius::compose` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
+| `Moebius::apply` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
+| `Moebius::compose` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs`, `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `Moebius::inverse` | Deterministic only | checked by round trip to a decimal tolerance | `l4b_projective_validation.rs` |  |
-| `Moebius::determinant` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
+| `Moebius::determinant` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs`, `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `Moebius::to_matrix` | Structural |  |  |  |
 | `MoebiusComplex::new` | Structural |  |  |  |
 | `MoebiusComplex::apply` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |

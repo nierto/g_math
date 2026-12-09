@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Measure the linear-algebra, vector, gate and projective functions against
+their exact values.
+
+    python3 verify/check_surface_samples.py <dump.tsv> [jobs]
+
+Reads the dump of verify/src/bin/surface_samples.rs. The exact value of each
+call is recomputed here: exact rationals (`fractions.Fraction`) for
+everything rational (cross product, norms 1 and inf, trace, determinant,
+inverse, solve, the 1-norm condition number, Moebius maps, the cross ratio),
+an integer square root for the Frobenius norm, mpmath for entropy,
+`x * sigmoid(g)` and the normalised vector.
+
+Per function, `BOUND` is the largest distance from the correctly rounded
+value the gate accepts, in storage units: 0 = every output is the nearest
+value (ties toward +infinity), k = within k units, None = measured and
+reported only. An error or a panic is accepted only where the exact result
+does not exist or does not fit the format; `REFUSAL_OK` names the functions
+that may also refuse an ill-conditioned input.
+
+Integers, rationals and mpmath only.
+"""
+import sys
+from fractions import Fraction
+from math import isqrt
+from multiprocessing import Pool
+
+import mpmath
+from mpmath import mp, mpf
+
+BOUND = {
+    "cross": 0, "norm_1": 0, "norm_inf": 0, "trace": 0, "frobenius_norm": 0,
+    "moebius_determinant": 0, "moebius_compose": 0, "moebius_apply": 0, "cross_ratio_1d": 0,
+    "sigmoid_mul": 0, "entropy": 0, "normalized": 0,
+    "determinant": None, "inverse": None, "solve": None, "condition_number_1": None,
+}
+# may return an error although the exact value exists and fits
+REFUSAL_OK = {"inverse", "solve", "condition_number_1"}
+
+
+def twos(text):
+    v = int(text, 16)
+    bits = 4 * len(text)
+    return v - (1 << bits) if v >> (bits - 1) else v
+
+
+def words(group):
+    return [] if group == "-" else [twos(t) for t in group.split(" ")]
+
+
+def nearest(q):
+    """floor(q + 1/2) for a Fraction."""
+    return (2 * q.numerator + q.denominator) // (2 * q.denominator)
+
+
+def solve_exact(a, b):
+    """Gauss-Jordan on Fractions: x with a x = b (b a list of columns), or None."""
+    n = len(a)
+    m = [row[:] + [col[i] for col in b] for i, row in enumerate(a)]
+    for c in range(n):
+        p = next((r for r in range(c, n) if m[r][c] != 0), None)
+        if p is None:
+            return None
+        m[c], m[p] = m[p], m[c]
+        inv = 1 / m[c][c]
+        m[c] = [v * inv for v in m[c]]
+        for r in range(n):
+            if r != c and m[r][c] != 0:
+                k = m[r][c]
+                m[r] = [v - k * w for v, w in zip(m[r], m[c])]
+    return [[m[i][n + j] for i in range(n)] for j in range(len(b))]
+
+
+def det_exact(a):
+    n = len(a)
+    m = [row[:] for row in a]
+    det = Fraction(1)
+    for c in range(n):
+        p = next((r for r in range(c, n) if m[r][c] != 0), None)
+        if p is None:
+            return Fraction(0)
+        if p != c:
+            m[c], m[p] = m[p], m[c]
+            det = -det
+        det *= m[c][c]
+        for r in range(c + 1, n):
+            k = m[r][c] / m[c][c]
+            m[r] = [v - k * w for v, w in zip(m[r], m[c])]
+    return det
+
+
+def exact(name, groups, bits, f):
+    """-> list of exact values in storage units (Fraction or mpf), or None when
+    the value does not exist."""
+    one = 1 << f
+    fr = lambda raws: [Fraction(r, one) for r in raws]
+    if name == "cross":
+        a, b = fr(words(groups[0])), fr(words(groups[1]))
+        return [(a[1] * b[2] - a[2] * b[1]) * one, (a[2] * b[0] - a[0] * b[2]) * one, (a[0] * b[1] - a[1] * b[0]) * one]
+    if name in ("frobenius_norm", "norm_1", "norm_inf", "trace", "determinant", "inverse", "condition_number_1", "solve"):
+        raw, d = words(groups[0]), int(groups[1][1:])
+        a = [fr(raw[i * d:(i + 1) * d]) for i in range(d)]
+        if name == "frobenius_norm":
+            n = sum(r * r for r in raw)
+            r = isqrt(n)
+            return [Fraction(r + 1 if n > r * r + r else r) if n != r * r else Fraction(r)] if False else [("sqrt", n)]
+        if name == "norm_1":
+            return [max(sum(abs(a[i][j]) for i in range(d)) for j in range(d)) * one]
+        if name == "norm_inf":
+            return [max(sum(abs(v) for v in row) for row in a) * one]
+        if name == "trace":
+            return [sum(a[i][i] for i in range(d)) * one]
+        if name == "determinant":
+            return [det_exact(a) * one]
+        eye = [[Fraction(int(i == j)) for i in range(d)] for j in range(d)]
+        if name == "solve":
+            x = solve_exact(a, [fr(words(groups[2]))])
+            return None if x is None else [v * one for v in x[0]]
+        inv_cols = solve_exact(a, eye)
+        if inv_cols is None:
+            return None
+        if name == "inverse":
+            return [inv_cols[j][i] * one for i in range(d) for j in range(d)]
+        n1 = lambda cols: max(sum(abs(v) for v in col) for col in cols)
+        return [n1([[a[i][j] for i in range(d)] for j in range(d)]) * n1(inv_cols) * one]
+    if name.startswith("moebius") or name == "cross_ratio_1d":
+        c = fr(words(groups[0]))
+        if name == "moebius_determinant":
+            return [(c[0] * c[3] - c[1] * c[2]) * one]
+        if name == "moebius_apply":
+            x = Fraction(twos(groups[1]), one)
+            den = c[2] * x + c[3]
+            return None if den == 0 else [(c[0] * x + c[1]) / den * one]
+        if name == "moebius_compose":
+            e = fr(words(groups[1]))
+            return [(c[0] * e[0] + c[1] * e[2]) * one, (c[0] * e[1] + c[1] * e[3]) * one,
+                    (c[2] * e[0] + c[3] * e[2]) * one, (c[2] * e[1] + c[3] * e[3]) * one]
+        den = (c[0] - c[3]) * (c[1] - c[2])
+        return None if den == 0 else [(c[0] - c[2]) * (c[1] - c[3]) / den * one]
+
+    mp.prec = 3 * bits + 4 * f + 400
+    real = lambda r: mpmath.ldexp(mpf(r), -f)
+    if name == "entropy":
+        ws = words(groups[0])
+        if any(v < 0 for v in ws):
+            return None
+        return [mpmath.ldexp(-sum(real(v) * mpmath.log(real(v)) for v in ws if v > 0), f)]
+    if name == "sigmoid_mul":
+        x, gate = twos(groups[0]), real(twos(groups[1]))
+        # x * sigmoid(g) = x / (1 + e^-g); for g far below zero that is x e^g
+        if gate < -(bits + f + 64):
+            return [mpf(x) * mpmath.exp(gate)]
+        return [mpf(x) / (1 + mpmath.exp(-gate))]
+    if name == "normalized":
+        v = words(groups[0])
+        length = mpmath.sqrt(sum(mpf(c) ** 2 for c in v))
+        return [mpmath.ldexp(mpf(c) / length, f) for c in v]
+    raise ValueError(name)
+
+
+def check(line):
+    """-> (key, verdict, detail, worst distance from the exact value, outputs, outputs not nearest, refusals)"""
+    parts = line.rstrip("\n").split("\t")
+    name, bits, f = parts[0], int(parts[1]), int(parts[2])
+    groups, result = parts[3:-1], parts[-1]
+    key = (name, bits, f)
+    where = f"{name} W={bits} F={f} " + " | ".join(g[:100] for g in groups)
+    lo, hi = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    want = exact(name, groups, bits, f)
+    refused = result == "panic" or result.startswith("err:")
+    if want is None:
+        return key, ("ok" if refused else "wrong"), ("" if refused else f"{where}: a value where none exists: {result[:60]}"), 0, 0, 0, 0
+    targets, exacts = [], []
+    for v in want:
+        if isinstance(v, tuple):                    # ("sqrt", n): nearest integer to sqrt(n), never a tie
+            r = isqrt(v[1])
+            targets.append(r + 1 if v[1] > r * r + r else r)
+            exacts.append(mpmath.sqrt(mpf(v[1])))
+        elif isinstance(v, Fraction):
+            targets.append(nearest(v))
+            exacts.append(v)
+        else:
+            t = v + mpf(1) / 2
+            n = int(mpmath.floor(t))
+            slack = mpmath.ldexp(abs(v) + 1, -(mp.prec - 32))
+            targets.append(None if (t - n < slack or n + 1 - t < slack) else n)
+            exacts.append(v)
+    fits = all(t is None or lo <= t <= hi for t in targets)
+    if refused:
+        if not fits:
+            return key, "ok", "", 0, 0, 0, 0
+        if name in REFUSAL_OK:
+            return key, "refused", "", 0, 0, 0, 1
+        return key, "wrong", f"{where}: {result} where the value fits", 0, 0, 0, 0
+    if not fits:
+        return key, "wrong", f"{where}: a value where the result does not fit", 0, 0, 0, 0
+    got = words(result)
+    if len(got) != len(targets):
+        return key, "wrong", f"{where}: {len(got)} outputs, expected {len(targets)}", 0, 0, 0, 0
+    worst, off = mpf(0), 0
+    for g, t, e in zip(got, targets, exacts):
+        if t is not None and g != t:
+            off += 1
+        d = abs(mpf(e.numerator) / e.denominator - g) if isinstance(e, Fraction) else abs(e - g)
+        worst = max(worst, d)
+    return key, "ok", (f"{where}: got {result[:70]}, nearest {' '.join(format(t & ((1 << bits) - 1), 'x') for t in targets if t is not None)[:70]}" if off else ""), worst, len(got), off, 0
+
+
+def main(path, jobs):
+    mp.prec = 200
+    tally, failures, examples = {}, [], {}
+    with Pool(jobs) as pool:
+        for key, verdict, detail, worst, outputs, off, refusals in pool.imap(check, open(path, encoding="utf-8"), chunksize=32):
+            t = tally.setdefault(key, [0, 0, 0, mpf(0), 0])
+            t[0] += 1
+            t[1] += outputs
+            t[2] += off
+            t[3] = max(t[3], worst)
+            t[4] += refusals
+            if verdict == "wrong":
+                failures.append(detail)
+            elif off:
+                examples.setdefault(key[0], detail)
+    names = sorted({k[0] for k in tally})
+    formats = sorted({(k[1], k[2]) for k in tally}, key=lambda bf: (bf[0], bf[1]))
+    print("largest distance from the exact value, in storage units (0.5 is the limit of correct rounding)")
+    print(f"{'function':<22}" + "".join(f"{'Q%d.%d' % (b - f, f):>10}" for b, f in formats) + "   outputs  not nearest  refused")
+    exceeded = []
+    for name in names:
+        cells, outs, offs, worst_all, refs = [], 0, 0, mpf(0), 0
+        for b, f in formats:
+            t = tally.get((name, b, f))
+            if t is None:
+                cells.append(f"{'.':>10}")
+                continue
+            outs, offs, refs = outs + t[1], offs + t[2], refs + t[4]
+            worst_all = max(worst_all, t[3])
+            cells.append(f"{mpmath.nstr(t[3], 3):>10}")
+        print(f"{name:<22}" + "".join(cells) + f"{outs:>10}{offs:>13}{refs:>9}")
+        bound = BOUND.get(name)
+        if bound == 0 and offs:
+            exceeded.append(f"{name}: {offs} of {outs} output(s) not correctly rounded; {examples.get(name, '')}")
+        elif bound and worst_all > bound + mpf(1) / 2:
+            exceeded.append(f"{name}: {mpmath.nstr(worst_all, 4)} units from exact, bound {bound}")
+    for line in failures[:20]:
+        print("FAIL " + line, file=sys.stderr)
+    for e in exceeded:
+        print("BOUND " + e, file=sys.stderr)
+    print(f"{sum(t[0] for t in tally.values())} calls, {len(failures)} wrong outcome(s), {len(exceeded)} function(s) over their bound")
+    return 1 if failures or exceeded else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3):
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) == 3 else 1))

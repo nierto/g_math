@@ -60,11 +60,10 @@ Fixed | Fixed | try_mul try_div | rounded | nearest, ties toward +infinity, from
 FixedVector | FixedVector | new from_slice len dimension is_empty map iter iter_mut as_slice as_mut_slice | structural | |
 FixedVector | FixedVector | from_f32_slice | rounded | truncation toward zero, per component | api_gaps_validation.rs
 FixedVector | FixedVector | dot rotate_pairs | rounded | nearest, ties toward +infinity, from the exact sum of products | one_rounding_validation.rs
-FixedVector | FixedVector | normalize normalized cross | rounded | nearest, ties toward +infinity, per component (gated on dyadic inputs) | projective_tensor_compute_tier_validation.rs
 FixedVector | FixedVector | outer_product | deterministic | exact integer cases only | linalg_validation.rs
 FixedVector | FixedVector | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedVector
 FixedMatrix | FixedMatrix | new rows cols get set from_slice from_fn identity diagonal transpose is_square row col submatrix set_submatrix swap_rows | structural | |
-FixedMatrix | FixedMatrix | trace mul_vector kronecker | deterministic | exact integer cases only | linalg_validation.rs#mul_vector width_types_validation.rs
+FixedMatrix | FixedMatrix | mul_vector kronecker | deterministic | exact integer cases only | linalg_validation.rs#mul_vector width_types_validation.rs
 FixedMatrix | FixedMatrix | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedMatrix
 
 # ---------------------------------------------------------------------------
@@ -103,7 +102,7 @@ Fused* | - | quadratic_form | rounded | nearest, ties toward +infinity, from the
 Fused* | - | try_quadratic_form | rounded | as `quadratic_form` (its fallible core); the gate names it for the overflow error | interval_enclosure.rs
 Fused* | - | rms_norm_factor_eps_wide | rounded | nearest, ties toward +infinity (gated on the 64-bit and wider words) | wide_q64_validation.rs
 Fused* | - | rms_norm rms_norm_in_place | rounded | nearest, ties toward +infinity, per element | one_rounding_validation.rs
-Fused* | - | sigmoid_mul sigmoid_mul_slice sigmoid_mul_in_place entropy | rounded | nearest, ties toward +infinity | wide_gates_validation.rs
+Fused* | - | sigmoid_mul_slice sigmoid_mul_in_place | rounded | nearest, ties toward +infinity | wide_gates_validation.rs
 Fused* | - | softcap softcap_slice softcap_in_place softcap_wide_slice softcapped_swiglu softcapped_swiglu_interleaved softcapped_swiglu_interleaved_into softcapped_swiglu_interleaved_wide softcapped_swiglu_interleaved_wide_into sigmoid_mul_wide_slice sigmoid_mul_wide_into sigmoid_mul_exact_slice sigmoid_mul_exact_into sigmoid_mul_exact_in_place silu_slice silu_into silu_in_place silu_wide_slice silu_wide_into | rounded | nearest, ties toward +infinity | softcap_validation.rs
 
 # ---------------------------------------------------------------------------
@@ -122,11 +121,8 @@ Certified and* | * | flip is_proven_positive_definite | structural | |
 # ---------------------------------------------------------------------------
 Linear* | - | lu_decompose qr_decompose cholesky_decompose | bounded | factors within 1 unit on the gated well-conditioned cases | one_rounding_validation.rs
 Linear* | - | eigen_symmetric svd_decompose schur_decompose | bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | decomposition_convergence_validation.rs
-Linear* | - | frobenius_norm | bounded | within 1 unit | one_rounding_validation.rs
-Linear* | - | norm_1 norm_inf | deterministic | exact integer cases only | l1c_l1d_l3a_validation.rs
 Linear* | - | least_squares | deterministic | one case at 0 units | api_gaps_validation.rs
 Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace solve determinant inverse matrix_pow | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
-Linear* | - | condition_number_1 | rounded | nearest, ties toward +infinity (gated on dyadic matrices) | projective_tensor_compute_tier_validation.rs
 Linear* | - | pseudoinverse | deterministic | checked within the SVD contract only | projective_tensor_compute_tier_validation.rs
 Linear* | - | matrix_exp matrix_sqrt matrix_log | bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | one_rounding_validation.rs
 Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
@@ -152,7 +148,7 @@ Geometry | - | to_homogeneous is_at_infinity | structural | |
 Geometry | - | from_homogeneous compose_projective apply_representation change_chart | deterministic | checked to a decimal tolerance only | l4b_projective_validation.rs#from_homogeneous l5a_fiber_bundle_validation.rs#change_chart
 Geometry | - | projective_transform cross_ratio | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
 Geometry | - | projective_transform_homogeneous | deterministic | one case at 0 units | api_gaps_validation.rs
-Geometry | - | cross_ratio_1d stereo_project stereo_unproject | rounded | nearest, ties toward +infinity | geometry_correct_rounding_validation.rs
+Geometry | - | cross_ratio_1d stereo_project stereo_unproject | rounded | nearest, ties toward +infinity | geometry_correct_rounding_validation.rs verify/src/bin/surface_samples.rs#cross_ratio_1d(
 Geometry | - | vector_bundle_curvature | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | lie_fiber_compute_tier_validation.rs
 Geometry | EuclideanSpace | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
 Geometry | Sphere | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs
@@ -192,7 +188,7 @@ Geometry | SphereMetric | try_metric | rounded | as `metric`, which is this plus
 Geometry | HyperbolicMetric | try_metric | rounded | as `metric`, which is this plus a panic | curvature_compute_tier_validation.rs#metric( panic_contract_validation.rs
 Geometry | HyperbolicMetric | scalar_curvature_closed_form | deterministic | no gate names it on this type |
 Geometry | Moebius | new identity to_matrix | structural | |
-Geometry | Moebius | apply compose determinant | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
+Geometry | Moebius | apply compose determinant | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs verify/src/bin/surface_samples.rs#Moebius::new
 Geometry | Moebius | inverse | deterministic | checked by round trip to a decimal tolerance | l4b_projective_validation.rs
 Geometry | MoebiusComplex | new | structural | |
 Geometry | MoebiusComplex | apply compose | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
@@ -274,3 +270,17 @@ Fused* | - | dot_many_scaled dot_many_scaled_into | rounded | the rounded dot pr
 Fused* | - | sqrt_sum_sq euclidean_distance | rounded | nearest, from the exact sum of squares (a root is never a tie) | verify/src/bin/kernel_samples.rs
 Fused* | - | inv_sqrt_sum_sq rms_norm_factor silu | bounded | within 1 unit (every sampled result was the nearest value) | verify/src/bin/kernel_samples.rs
 Fused* | - | softmax softmax_mix softmax_mix_values softmax_mix_flat softmax_mix_flat_into softmax_mix_flat_values softmax_mix_flat_values_into | bounded | within 1 unit (about one output in a thousand is not the nearest value) | verify/src/bin/kernel_samples.rs
+
+# ---------------------------------------------------------------------------
+# Surface sample gate (verify/src/bin/surface_samples.rs dumps seeded calls at
+# ten formats, Q30.2 and Q26.6 among them; verify/check_surface_samples.py
+# recomputes each value with exact rationals or mpmath; CI job
+# surface-samples). These rules replace the weaker rows above.
+# ---------------------------------------------------------------------------
+FixedVector | FixedVector | normalize normalized | rounded | nearest, ties toward +infinity, per component, decided exactly against the sum of squares | verify/src/bin/surface_samples.rs#.normalized(
+FixedVector | FixedVector | cross | rounded | nearest, ties toward +infinity, per component, from the exact difference of products | verify/src/bin/surface_samples.rs
+FixedMatrix | FixedMatrix | trace | exact | the sum of the diagonal (a panic where it leaves the format) | verify/src/bin/surface_samples.rs
+Fused* | - | sigmoid_mul entropy | rounded | nearest, ties toward +infinity | verify/src/bin/surface_samples.rs wide_gates_validation.rs
+Linear* | - | frobenius_norm | rounded | nearest, from the exact sum of squares (a root is never a tie) | verify/src/bin/surface_samples.rs
+Linear* | - | norm_1 norm_inf | exact | the largest column / row sum of magnitudes | verify/src/bin/surface_samples.rs
+Linear* | - | condition_number_1 | deterministic | measured against exact rationals: within 1 unit on well-conditioned matrices at 6 or more fraction bits, 8 units at Q30.2; about 3 results in 100 are not the nearest value |

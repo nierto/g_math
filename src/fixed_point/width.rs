@@ -505,6 +505,13 @@ impl Storage for i32 {
         Fixed<i32, F>: FixedNum<Storage = i32>,
     {
         let p = (x as i128) * gate_sigmoid_q64::<F>(gate as i128);
+        // undecided within |x| times the sigmoid's error of a boundary: the
+        // caller takes the exact stage
+        let margin = (x as i128).abs() << crate::fixed_point::imperative::fused::SIGMOID_MARGIN_BITS;
+        let dist = ((p & (u64::MAX as i128)) - (1i128 << 63)).abs();
+        if dist <= margin {
+            return None;
+        }
         Some(((p >> 64) + ((p >> 63) & 1)) as i32)
     }
     #[cfg(feature = "std")]
@@ -714,6 +721,13 @@ impl Storage for i64 {
             return None;
         }
         let p = crate::fixed_point::i256::mul_i128_to_i256(x as i128, gate_sigmoid_q64::<F>(gate as i128));
+        // undecided within |x| times the sigmoid's error of a boundary: the
+        // caller takes the exact stage
+        let margin = (x.unsigned_abs() as u128) << crate::fixed_point::imperative::fused::SIGMOID_MARGIN_BITS;
+        let dist = (p.words[0] as i128 - (1i128 << 63)).unsigned_abs();
+        if dist <= margin {
+            return None;
+        }
         let mut q = p >> 64u32;
         if p.words[0] >= 1u64 << 63 {
             q = q + crate::fixed_point::I256::from_i128(1);

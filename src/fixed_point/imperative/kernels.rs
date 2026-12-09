@@ -641,6 +641,44 @@ pub(crate) fn sqrt_to_storage<T: FixedNum>(acc: Compute<T>) -> Result<T::Storage
     Ok(r)
 }
 
+/// `v / sqrt(n)` in storage units, correctly rounded (nearest, ties toward
+/// +infinity), given a candidate within a unit or two: `v` a storage raw,
+/// `n` a positive sum of squares of storage raws (compute word).
+///
+/// The quotient by a root that was itself rounded lands on the wrong side of
+/// a half about once in `2^F` components. With `s = 2 v 2^F` the candidate
+/// `c` is right when `2c - 1 <= s / sqrt(n) < 2c + 1`, decided exactly by
+/// comparing `s^2` with `m^2 n` on the accumulator.
+pub(crate) fn nearest_ratio_to_root<T: FixedNum>(v: T::Storage, n: Compute<T>, candidate: T::Storage) -> T::Storage {
+    let one = <T::Storage as WideInt>::one();
+    let s = v.widen().shl_bits(T::FRAC_BITS + 1);
+    let s_sq = <T::Storage as Storage>::widen_product(s, s);
+    // s / sqrt(n) >= m, for a storage integer m
+    let at_least = |m: T::Storage| -> bool {
+        match (s.is_negative(), m.is_negative()) {
+            (false, true) => true,
+            (true, false) => m == <T::Storage as WideInt>::zero() && s == Compute::<T>::zero(),
+            (neg, _) => {
+                let rhs = <T::Storage as Storage>::widen_product(m.mul_wide(m), n);
+                if neg { s_sq <= rhs } else { s_sq >= rhs }
+            }
+        }
+    };
+    let mut c = candidate;
+    for _ in 0..4 {
+        let (Some(twice), ) = (c.checked_add_wide(c), ) else { break };
+        let (Some(lo), Some(hi)) = (twice.checked_sub_wide(one), twice.checked_add_wide(one)) else { break };
+        if at_least(hi) {
+            c = c.checked_add_wide(one).unwrap_or(c);
+        } else if !at_least(lo) {
+            c = c.checked_sub_wide(one).unwrap_or(c);
+        } else {
+            break;
+        }
+    }
+    c
+}
+
 /// `1 / sqrt(x)` to storage for a positive compute-tier value `x`.
 ///
 /// The radicand is first scaled by an even power of two to the top of the

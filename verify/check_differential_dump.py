@@ -19,6 +19,9 @@ outcome) and this script decides whether it is a correction:
   the exact value and no farther from it than the 0.7.2 value;
 - `pow` on a zero or negative base: the contract of `Fixed::pow` (x^0 = 1,
   0^y, integer powers of a negative base exactly rounded, errors otherwise);
+- `derived::determinant` where 0.7.2 returned an error: the new value must be
+  within one unit of the exact determinant (a singular matrix has
+  determinant zero);
 - anything else: only a panic that became an `Err` is accepted.
 
 Exit 1 when a difference is none of these. Integers and mpmath only.
@@ -153,6 +156,29 @@ def judge(line):
         good = d_new <= 1 and d_new <= d_old
         return ("correction" if good else "REGRESSION"), where + f" | off by {mpmath.nstr(d_new, 4)} (was {mpmath.nstr(d_old, 4)})"
 
+    if what == "determinant" and o[0] == "err" and n[0] == "ok":
+        # a singular matrix has determinant zero (through 0.7.8 it was the
+        # factorisation's DivisionByZero): the new value must be within a unit
+        # of the exact determinant of the n x n matrix the gate builds from the
+        # first n * n values
+        raws = [signed(w, bits) for w in args[0]]
+        size = max(k for k in range(1, 6) if k * k <= len(raws))
+        m = [[Fraction(raws[i * size + j], 1 << f) for j in range(size)] for i in range(size)]
+        det = Fraction(1)
+        for c in range(size):
+            pivot = next((r for r in range(c, size) if m[r][c] != 0), None)
+            if pivot is None:
+                det = Fraction(0)
+                break
+            if pivot != c:
+                m[c], m[pivot] = m[pivot], m[c]
+                det = -det
+            det *= m[c][c]
+            for r in range(c + 1, size):
+                k = m[r][c] / m[c][c]
+                m[r] = [v - k * w for v, w in zip(m[r], m[c])]
+        off = abs(det * (1 << f) - n[1][0])
+        return ("correction" if off <= 1 else "REGRESSION"), where + f" | off by {float(off):.3g}"
     if o == ("panic",) and n[0] == "err":
         return "correction", where
     return "REGRESSION", where

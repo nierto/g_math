@@ -185,3 +185,32 @@ return `TierOverflow` when the sum of the exponentials leaves the compute
 tier, which on Q2.30 happens from eight nearly equal scores. The run prints
 the largest distance from the exact value per kernel and format, in storage
 units.
+
+## Surface samples
+
+The same method for the functions the two gates above do not reach:
+
+```sh
+cd verify
+cargo build --release --bin surface_samples
+target/release/surface_samples 20261210 300 > /tmp/surface.tsv   # seed, cases per function and format
+python3 check_surface_samples.py /tmp/surface.tsv 4
+```
+
+Ten formats: the eight above and two coarse ones, Q30.2 and Q26.6, where a
+decimal test literal is not representable and only raw words say what a
+function does.
+
+What is called: `fused::entropy`, `fused::sigmoid_mul`,
+`FixedVector::normalized`, `cross`, `derived::frobenius_norm`, `norm_1`,
+`norm_inf`, `FixedMatrix::trace`, `derived::determinant`, `inverse`, `solve`,
+`condition_number_1`, `Moebius::apply`, `compose`, `determinant`,
+`cross_ratio_1d`.
+
+What is checked: the exact value is recomputed with `fractions.Fraction`
+wherever it is rational (everything except entropy, the sigmoid product, the
+normalised vector and the Frobenius norm, which use mpmath or an integer
+square root). `BOUND` gives each function's class as in the kernel gate;
+`None` means measured and printed only (the solvers and the condition
+number, whose error depends on the matrix). An error is accepted only where
+the exact result does not exist or does not fit, except for `REFUSAL_OK`.

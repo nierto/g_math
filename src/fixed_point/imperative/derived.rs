@@ -162,12 +162,22 @@ where
 }
 
 /// Determinant via LU decomposition.
+///
+/// A singular matrix has determinant zero: the factorisation's
+/// `DivisionByZero` (no non-zero pivot left in a column) is that answer, not
+/// an error. (Through 0.7.8 `determinant` of a singular matrix, the 1 x 1
+/// zero matrix included, returned `Err(DivisionByZero)`.)
+///
+/// `Err(TierOverflow)` where the determinant leaves the format.
 pub fn determinant<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let lu = lu_decompose(a)?;
-    lu.try_determinant()
+    match lu_decompose(a) {
+        Ok(lu) => lu.try_determinant(),
+        Err(OverflowDetected::DivisionByZero) => Ok(Fixed::ZERO),
+        Err(e) => Err(e),
+    }
 }
 
 /// Matrix inverse via LU decomposition.

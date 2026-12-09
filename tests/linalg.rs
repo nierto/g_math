@@ -45,6 +45,8 @@ mod one_rounding_validation;
 mod panic_contract_validation;
 #[path = "pd_verdict_validation.rs"]
 mod pd_verdict_validation;
+#[path = "surface_gate_defects_validation.rs"]
+mod surface_gate_defects_validation;
 #[path = "schur_narrow_integer_validation.rs"]
 mod schur_narrow_integer_validation;
 #[path = "tensor_validation.rs"]
