@@ -122,7 +122,7 @@ Certified and* | * | flip is_proven_positive_definite | structural | |
 Linear* | - | lu_decompose qr_decompose cholesky_decompose | bounded | factors within 1 unit on the gated well-conditioned cases | one_rounding_validation.rs
 Linear* | - | eigen_symmetric svd_decompose schur_decompose | bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | decomposition_convergence_validation.rs
 Linear* | - | least_squares | deterministic | one case at 0 units | api_gaps_validation.rs
-Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace solve determinant inverse matrix_pow | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
+Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace solve inverse matrix_pow | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
 Linear* | - | pseudoinverse | deterministic | checked within the SVD contract only | projective_tensor_compute_tier_validation.rs
 Linear* | - | matrix_exp matrix_sqrt matrix_log | bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | one_rounding_validation.rs
 Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
@@ -284,3 +284,4 @@ Fused* | - | sigmoid_mul entropy | rounded | nearest, ties toward +infinity | ve
 Linear* | - | frobenius_norm | rounded | nearest, from the exact sum of squares (a root is never a tie) | verify/src/bin/surface_samples.rs
 Linear* | - | norm_1 norm_inf | exact | the largest column / row sum of magnitudes | verify/src/bin/surface_samples.rs
 Linear* | - | condition_number_1 | rounded | nearest, ties toward +infinity, for the matrix as given (evaluated with a carried error bound, at growing precision where needed) | verify/src/bin/surface_samples.rs
+Linear* | - | determinant | rounded | nearest, ties toward +infinity, for the matrix as given, zero for a singular one (exact fraction-free elimination; a determinant on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | verify/src/bin/surface_samples.rs

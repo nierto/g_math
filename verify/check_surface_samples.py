@@ -32,8 +32,8 @@ BOUND = {
     "cross": 0, "norm_1": 0, "norm_inf": 0, "trace": 0, "frobenius_norm": 0,
     "moebius_determinant": 0, "moebius_compose": 0, "moebius_apply": 0, "cross_ratio_1d": 0,
     "sigmoid_mul": 0, "entropy": 0, "normalized": 0,
-    "condition_number_1": 0,
-    "determinant": None, "inverse": None, "solve": None,
+    "condition_number_1": 0, "determinant": 0,
+    "inverse": None, "solve": None,
 }
 # may return an error although the exact value exists and fits
 REFUSAL_OK = {"inverse", "solve", "condition_number_1"}

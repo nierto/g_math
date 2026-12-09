@@ -1,0 +1,68 @@
+//! What the exact tree evaluation costs on matrices: `condition_number_1`
+//! (elimination with a carried error bound, then growing precision) beside
+//! `derived::inverse` (the compute-tier LU), and `derived::determinant`
+//! (exact fraction-free elimination) beside the factorisation's, on well-conditioned and
+//! ill-conditioned matrices of growing size. Nanoseconds per call, integers.
+//!
+//! Usage: `exact_cost`
+
+use g_math::fixed_point::imperative::{decompose, derived};
+use g_math::fixed_point::{Fixed, FixedMatrix, I256};
+use std::time::Instant;
+
+macro_rules! suite {
+    ($m:ident, $S:ty, $F:literal, $label:literal) => {
+        mod $m {
+            use super::*;
+            type X = Fixed<$S, $F>;
+            fn time(f: impl Fn() -> bool) -> (u128, bool) {
+                let ok = f();
+                let mut best = u128::MAX;
+                for _ in 0..3 {
+                    let t = Instant::now();
+                    let _ = f();
+                    best = best.min(t.elapsed().as_nanos());
+                }
+                (best, ok)
+            }
+            fn report(kind: &str, n: usize, a: &FixedMatrix<X>) {
+                let (inv, inv_ok) = time(|| derived::inverse(a).is_ok());
+                let (cond, cond_ok) = time(|| derived::condition_number_1(a).is_ok());
+                let (lu, _) = time(|| decompose::lu_decompose(a).and_then(|d| d.try_determinant()).is_ok());
+                let (det, det_ok) = time(|| derived::determinant(a).is_ok());
+                println!("{:<9} {:<14} n={:<3} inverse {:>10} {}  cond_1 {:>11} {} x{:<3}  lu-det {:>10}  determinant {:>11} {} x{}",
+                    $label, kind, n, inv, if inv_ok { "ok " } else { "err" }, cond, if cond_ok { "ok " } else { "err" }, cond / inv.max(1),
+                    lu, det, if det_ok { "ok " } else { "err" }, det / lu.max(1));
+            }
+            pub fn run() {
+                let mut seed = 0x9E3779B97F4A7C15u64;
+                let mut next = move || { seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27; seed.wrapping_mul(0x2545F4914F6CDD1D) };
+                for n in [2usize, 4, 8, 16, 32] {
+                    // well-conditioned: entries in (-1/2, 1/2) over 2^8, diagonal n
+                    let mut e = Vec::new();
+                    for i in 0..n { for j in 0..n {
+                        let r = (next() % 255) as i32 - 127;
+                        let v = X::from_int(r) / X::from_int(256);
+                        e.push(if i == j { v + X::from_int(n as i32) } else { v });
+                    } }
+                    report("diag-dominant", n, &FixedMatrix::from_slice(n, n, &e));
+                }
+                for n in [2usize, 4, 6, 8, 10, 12] {
+                    // Hilbert: 1 / (i + j + 1), rounded to the format
+                    let e: Vec<X> = (0..n * n).map(|k| X::from_int(1) / X::from_int((k / n + k % n + 1) as i32)).collect();
+                    report("hilbert", n, &FixedMatrix::from_slice(n, n, &e));
+                }
+            }
+        }
+    };
+}
+
+suite!(q16, i32, 16, "Q16.16");
+suite!(q64, i128, 64, "Q64.64");
+suite!(q128, I256, 128, "Q128.128");
+
+fn main() {
+    q16::run();
+    q64::run();
+    q128::run();
+}

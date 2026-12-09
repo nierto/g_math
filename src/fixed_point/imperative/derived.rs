@@ -213,6 +213,47 @@ mod exact_forms {
         Ok(out)
     }
 
+    /// The determinant by fraction-free (Bareiss) elimination: every entry of
+    /// step k is a minor of the matrix, `(m_ij m_kk - m_ik m_kj) / m_(k-1)(k-1)`
+    /// with an exact quotient, so a backend that computes exactly stays exact
+    /// and a zero pivot column is seen as such.
+    pub(super) struct Det<'a, S> { pub a: &'a [S], pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Det<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            let n = self.n;
+            if n == 0 { return Ok(vec![B::int(1)?]); }
+            let mut m: Vec<B> = self.a.iter().map(|&x| B::from_word(x, T::FRAC_BITS)).collect::<R<_>>()?;
+            let mut prev = B::int(1)?;
+            let mut negate = false;
+            for k in 0..n - 1 {
+                // a pivot that is certainly not zero; none: zero when the whole
+                // column is exactly zero, undecided otherwise
+                let mut pivot = None;
+                let mut all_zero = true;
+                for r in k..n {
+                    let x = m[r * n + k];
+                    if !x.is_exact_zero() { all_zero = false; }
+                    if x.sign_certain() && !x.is_exact_zero() { pivot = Some(r); break; }
+                }
+                let Some(p) = pivot else { return if all_zero { Ok(vec![B::int(0)?]) } else { Err(MpfErr::Undecided) } };
+                if p != k {
+                    for j in 0..n { m.swap(k * n + j, p * n + j); }
+                    negate = !negate;
+                }
+                let pk = m[k * n + k];
+                for i in k + 1..n {
+                    let f = m[i * n + k];
+                    for j in k + 1..n {
+                        m[i * n + j] = m[i * n + j].mul(pk)?.sub(f.mul(m[k * n + j])?)?.div(prev)?;
+                    }
+                }
+                prev = pk;
+            }
+            let det = m[n * n - 1];
+            Ok(vec![if negate { det.neg() } else { det }])
+        }
+    }
+
     /// `||A||_1 * ||A^-1||_1`.
     pub(super) struct Cond1<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Cond1<'a, T::Storage> {
@@ -246,22 +287,39 @@ where
     chol.solve(b)
 }
 
-/// Determinant via LU decomposition.
+/// Determinant, correctly rounded (nearest, ties toward +infinity) for the
+/// matrix as given.
 ///
-/// A singular matrix has determinant zero: the factorisation's
-/// `DivisionByZero` (no non-zero pivot left in a column) is that answer, not
-/// an error. (Through 0.7.8 `determinant` of a singular matrix, the 1 x 1
-/// zero matrix included, returned `Err(DivisionByZero)`.)
+/// Fraction-free elimination evaluated with a carried error bound at the
+/// compute tier and, where that does not decide the rounding, exactly at
+/// growing precision: the entries are binary fractions, so the determinant
+/// is one too and the exact stage finds it without error, a tie and the zero
+/// of a singular matrix included. (Through 0.7.8 the determinant was the
+/// product of the pivots of a compute-tier factorisation, within a unit on
+/// well-conditioned matrices, and `Err(DivisionByZero)` for a singular one.)
+///
+/// The exact stage holds about 4,000 bits. A matrix whose minors need more
+/// (roughly `n * W` bits for an `n x n` matrix on a `W`-bit word) and whose
+/// determinant then lies on a rounding boundary falls back to the
+/// factorisation's value.
 ///
 /// `Err(TierOverflow)` where the determinant leaves the format.
 pub fn determinant<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    match lu_decompose(a) {
-        Ok(lu) => lu.try_determinant(),
-        Err(OverflowDetected::DivisionByZero) => Ok(Fixed::ZERO),
-        Err(e) => Err(e),
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    assert!(a.is_square(), "determinant: matrix must be square");
+    let n = a.rows();
+    let raws: Vec<S> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| a.get(i, j).raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Det { a: &raws, n }) {
+        Ok(v) => Ok(Fixed::from_raw(v[0])),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => match lu_decompose(a) {
+            Ok(lu) => lu.try_determinant(),
+            Err(OverflowDetected::DivisionByZero) => Ok(Fixed::ZERO),
+            Err(e) => Err(e),
+        },
     }
 }
 

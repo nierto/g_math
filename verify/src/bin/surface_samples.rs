@@ -106,7 +106,8 @@ macro_rules! suite {
                     emit(out, "cross", &[g(&a3), g(&b3)], caught(move || fa.cross(&fb).as_slice().to_vec()));
 
                     // square matrices of entries below about one, the diagonal raised
-                    let d = 1 + r.below(4) as usize;
+                    // mostly up to 4 x 4, one in eight up to 9 x 9
+                    let d = if r.below(8) == 0 { 5 + r.below(5) as usize } else { 1 + r.below(4) as usize };
                     let mut entries = vec_of(&mut r, d * d, unit.saturating_sub(1).max(1));
                     if int_bits >= 3 {
                         for i in 0..d { entries[i * d + i] = entries[i * d + i] + X::from_raw(<S as WideInt>::one().shl_bits(F)); }

@@ -1092,6 +1092,14 @@ impl<C: Cap> Mpf<C> {
             return match errt { Some(x) if x + fi > -2 => Err(MpfErr::Undecided), _ => Ok(S::ZERO) };
         }
         let mut mag = [0u64; 20];
+        // Beyond the word whatever the bound says: |v| >= 2^e, the bound below
+        // 2^(e - 1), so the exact value is at least 2^(e - 1), and that times
+        // 2^f already exceeds the word. (Without this a result far outside the
+        // format with a bound above one unit was `Undecided` at every capacity
+        // until the arithmetic became exact.)
+        if self.e - 1 + fi >= S::BITS as i64 && errt.map_or(true, |x| x <= self.e - 2) {
+            return Err(MpfErr::Overflow);
+        }
         if s <= 0 {
             if let Some(x) = errt { if x + fi > -1 { return Err(MpfErr::Undecided); } }
             if bitlen(self.m.as_ref()) - s > S::BITS as i64 { return Err(MpfErr::Overflow); }

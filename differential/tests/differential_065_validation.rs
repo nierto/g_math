@@ -1001,10 +1001,15 @@ fn decompositions_are_bit_identical_to_0_6_5() {
             &m,
         );
         lu.check(
-            fallible(|| -> Result<_, g_math_065::fixed_point::OverflowDetected> { Ok((old_raws(&ov::solve(&om, &ob)?), raw::old_raw(ov::determinant(&om)?), old_mraws(&ov::inverse(&om)?))) }),
-            fallible(|| -> Result<_, g_math::fixed_point::OverflowDetected> { Ok((new_raws(&nv::solve(&nm, &nb)?), raw::new_raw(nv::determinant(&nm)?), new_mraws(&nv::inverse(&nm)?))) }),
+            fallible(|| -> Result<_, g_math_065::fixed_point::OverflowDetected> { Ok((old_raws(&ov::solve(&om, &ob)?), old_mraws(&ov::inverse(&om)?))) }),
+            fallible(|| -> Result<_, g_math::fixed_point::OverflowDetected> { Ok((new_raws(&nv::solve(&nm, &nb)?), new_mraws(&nv::inverse(&nm)?))) }),
             &m,
         );
+        // the determinant is correctly rounded since 0.7.9 (and zero for a
+        // singular matrix, where 0.6.7 returned the factorisation's error):
+        // within a unit of the exact value (fraction-free elimination at 1088
+        // bits) and no farther than 0.6.7
+        lu.check_nearer(fallible(|| ov::determinant(&om).map(raw::old_raw)), fallible(|| nv::determinant(&nm).map(raw::new_raw)), || exact_determinant(&m), &m);
         if wide_coefficients {
             // the factors and the solve against the exact QR and the exact solution
             qr.check_closer_raws(
@@ -1439,6 +1444,29 @@ fn fused_and_compute_tier_are_bit_identical_to_0_6_5() {
 }
 
 use g_math::fixed_point::domains::binary_fixed::transcendental::mpf::{Mpf, MpfErr, C17};
+
+/// The determinant of the square matrix of raws `m` (row-major), by
+/// fraction-free elimination at 1088 bits.
+fn exact_determinant(m: &[Raw]) -> ExactValue {
+    let n = (1..).find(|k| k * k >= m.len()).unwrap();
+    assert_eq!(n * n, m.len());
+    let mut t: Vec<Mpf<C17>> = m.iter().map(|&r| Mpf::<C17>::from_raw(r, FRAC)).collect();
+    let (mut prev, mut negate) = (Mpf::<C17>::from_int(1), false);
+    for k in 0..n - 1 {
+        let Some(p) = (k..n).find(|&r| !t[r * n + k].is_zero()) else { return Ok(Mpf::<C17>::from_int(0)) };
+        if p != k {
+            for j in 0..n { t.swap(k * n + j, p * n + j); }
+            negate = !negate;
+        }
+        let pk = t[k * n + k];
+        for i in k + 1..n {
+            let f = t[i * n + k];
+            for j in k + 1..n { t[i * n + j] = t[i * n + j].mul(pk).sub(f.mul(t[k * n + j])).div(prev)?; }
+        }
+        prev = pk;
+    }
+    Ok(if negate { t[n * n - 1].neg() } else { t[n * n - 1] })
+}
 
 /// `||A||_1 * ||A^-1||_1` of the square matrix of raws `m` (row-major), by
 /// Gauss-Jordan elimination with partial pivoting at 1088 bits.

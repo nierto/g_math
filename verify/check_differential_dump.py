@@ -19,9 +19,11 @@ outcome) and this script decides whether it is a correction:
   the exact value and no farther from it than the 0.7.2 value;
 - `pow` on a zero or negative base: the contract of `Fixed::pow` (x^0 = 1,
   0^y, integer powers of a negative base exactly rounded, errors otherwise);
-- `derived::determinant` where 0.7.2 returned an error: the new value must be
-  within one unit of the exact determinant (a singular matrix has
-  determinant zero);
+- `derived::determinant`: the new outcome must be the nearest value to the
+  exact determinant (a singular matrix has determinant zero), or an error
+  where that does not fit;
+- the canonical `a ^ b`: the format's maximum (a saturated value) that
+  became `TierOverflow`, where the power really is beyond the format;
 - anything else: only a panic that became an `Err` is accepted.
 
 Exit 1 when a difference is none of these. Integers and mpmath only.
@@ -156,11 +158,25 @@ def judge(line):
         good = d_new <= 1 and d_new <= d_old
         return ("correction" if good else "REGRESSION"), where + f" | off by {mpmath.nstr(d_new, 4)} (was {mpmath.nstr(d_old, 4)})"
 
-    if what == "determinant" and o[0] == "err" and n[0] == "ok":
-        # a singular matrix has determinant zero (through 0.7.8 it was the
-        # factorisation's DivisionByZero): the new value must be within a unit
-        # of the exact determinant of the n x n matrix the gate builds from the
-        # first n * n values
+    if what == "div/mul/pow":
+        # canonical a / b, a * b, a ^ b on two literals. Through 0.7.8 a power
+        # far beyond the format came back as the format's maximum (the exact
+        # stage answered "undecided" and the saturated compute-tier value
+        # stood); since 0.7.9 it is TierOverflow. Only that component may
+        # differ, and only where a ^ b really is beyond the format.
+        olds, news = re.findall(r"Ok\(\"[^\"]*\"\)|Err\(\w+\)", old), re.findall(r"Ok\(\"[^\"]*\"\)|Err\(\w+\)", new)
+        lit = lambda t: mpf(int(t, 16)) if t.lower().startswith("0x") else mpf(t)
+        mp.prec = 400
+        a, b = lit(args[0]), lit(args[1])
+        beyond = a > 0 and b * mpmath.log(a) > (bits - f) * mpmath.log(2)
+        good = len(olds) == 3 and len(news) == 3 and olds[:2] == news[:2] and news[2] == "Err(TierOverflow)" and beyond
+        return ("correction" if good else "REGRESSION"), where + f" | a^b beyond the format: {beyond}"
+    if what == "determinant":
+        # correctly rounded since 0.7.9 (exact fraction-free elimination; a
+        # singular matrix has determinant zero, through 0.7.8 the
+        # factorisation's DivisionByZero): the new outcome must be the nearest
+        # value to the exact determinant of the n x n matrix the gate builds
+        # from the first n * n values, or an error where that does not fit
         raws = [signed(w, bits) for w in args[0]]
         size = max(k for k in range(1, 6) if k * k <= len(raws))
         m = [[Fraction(raws[i * size + j], 1 << f) for j in range(size)] for i in range(size)]
@@ -177,8 +193,11 @@ def judge(line):
             for r in range(c + 1, size):
                 k = m[r][c] / m[c][c]
                 m[r] = [v - k * w for v, w in zip(m[r], m[c])]
-        off = abs(det * (1 << f) - n[1][0])
-        return ("correction" if off <= 1 else "REGRESSION"), where + f" | off by {float(off):.3g}"
+        q = det * (1 << f)
+        want = (2 * q.numerator + q.denominator) // (2 * q.denominator)
+        top = 1 << (bits - 1)
+        good = (n == ("ok", [want])) if -top <= want < top else n[0] in ("err", "panic")
+        return ("correction" if good else "REGRESSION"), where + f" | exact {want}"
     if o == ("panic",) and n[0] == "err":
         return "correction", where
     return "REGRESSION", where

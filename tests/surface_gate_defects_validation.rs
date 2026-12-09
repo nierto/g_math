@@ -65,3 +65,39 @@ fn the_condition_number_is_the_nearest_value() {
     let s = FixedMatrix::from_slice(2, 2, &[R::from_int(1), R::from_int(2), R::from_int(2), R::from_int(4)]);
     assert!(derived::condition_number_1(&s).is_err());
 }
+
+#[test]
+fn the_determinant_is_the_nearest_value_ties_included() {
+    // [[0.25, 0.25], [0.25, 0.75]] at Q30.2: det = 0.125, exactly half a unit: ties go up
+    type Q = Fixed<i32, 2>;
+    let a = FixedMatrix::from_slice(2, 2, &[Q::from_raw(1), Q::from_raw(1), Q::from_raw(1), Q::from_raw(3)]);
+    assert_eq!(derived::determinant(&a).map(|d| d.raw()), Ok(1));
+    // its negative, -0.125: half a unit below zero, ties go up to 0
+    let b = FixedMatrix::from_slice(2, 2, &[Q::from_raw(1), Q::from_raw(3), Q::from_raw(1), Q::from_raw(1)]);
+    assert_eq!(derived::determinant(&b).map(|d| d.raw()), Ok(0));
+    // a 3 x 3 Hilbert-like matrix at Q16.16 with an exactly representable result:
+    // det [[2, 1, 0], [1, 2, 1], [0, 1, 2]] = 4
+    type R = Fixed<i32, 16>;
+    let e = [2, 1, 0, 1, 2, 1, 0, 1, 2].map(R::from_int);
+    assert_eq!(derived::determinant(&FixedMatrix::from_slice(3, 3, &e)), Ok(R::from_int(4)));
+    // a zero pivot that needs a row exchange: det [[0, 1], [1, 0]] = -1
+    let e = [0, 1, 1, 0].map(R::from_int);
+    assert_eq!(derived::determinant(&FixedMatrix::from_slice(2, 2, &e)), Ok(R::from_int(-1)));
+    // outside the format
+    let e = [200, 0, 0, 200].map(R::from_int);
+    assert!(derived::determinant(&FixedMatrix::from_slice(2, 2, &e)).is_err());
+}
+
+#[test]
+fn a_canonical_power_beyond_the_format_is_an_overflow_not_the_maximum() {
+    // 2^123456.789 at Q128.128: through 0.7.8 the exact stage answered
+    // "undecided" for a value this far out, and the saturated compute-tier
+    // value (the format's maximum, 1.7e38) was returned as the result
+    use g_math::canonical::{evaluate, gmath};
+    type Q = Fixed<g_math::fixed_point::I256, 128>;
+    let r = evaluate::<Q>(&gmath("2").pow(gmath("123456.789")));
+    assert!(r.is_err(), "{r:?}");
+    // a power that fits still evaluates
+    let ok = evaluate::<Q>(&gmath("2").pow(gmath("10")));
+    assert_eq!(ok.map(|v| v.to_string().starts_with("1024")), Ok(true));
+}
