@@ -21,22 +21,22 @@ The last column says what the item does when it cannot return a value: `error` (
 | Section | Exact | Correctly rounded | Enclosure | Bounded | Deterministic only | Structural | Type | Items |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Canonical (g_math::canonical) | 0 | 2 | 0 | 0 | 5 | 6 | 12 | 25 |
-| Fixed | 3 | 50 | 0 | 5 | 40 | 10 | 28 | 136 |
+| Fixed | 3 | 50 | 0 | 5 | 4 | 10 | 28 | 100 |
 | FixedVector | 0 | 13 | 0 | 0 | 2 | 10 | 0 | 25 |
 | FixedMatrix | 0 | 2 | 0 | 0 | 3 | 16 | 0 | 21 |
 | DecimalFixed | 8 | 59 | 0 | 0 | 39 | 31 | 8 | 145 |
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 2 | 1 | 0 | 17 | 52 | 0 | 4 | 76 |
-| Geometry | 0 | 70 | 0 | 20 | 92 | 79 | 5 | 266 |
+| Linear algebra | 2 | 1 | 0 | 17 | 15 | 0 | 4 | 39 |
+| Geometry | 0 | 70 | 0 | 20 | 83 | 79 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **47** | **251** | **22** | **74** | **266** | **210** | **87** | **957** |
+| **All** | **47** | **251** | **22** | **74** | **184** | **210** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -100,44 +100,6 @@ The last column says what the item does when it cannot return a value: `error` (
 | `DecimalTier` | Type |  |  |  |
 | `Dp` | Type |  |  |  |
 | `OverflowDetected` | Type |  |  |  |
-| `Fixed::from_raw_storage` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::raw_storage` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::upscale_to_compute` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::downscale_to_storage` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::downscale_to_storage_floor` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::downscale_to_storage_ceil` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::compute_ceiling` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::exp_sentinel_reached` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::compute_checked_multiply` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::compute_checked_divide` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::make_compute_int` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::compute_mul_div_int` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::compute_div_count` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::one_storage` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::truncated_raw` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::try_fixed_multiply` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::try_fixed_divide` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  | error |
-| `Fixed::try_from_int` | Deterministic only | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |  | error |
-| `Fixed::try_to_int` | Correctly rounded | floor | `narrowing_defects_validation.rs` | error |
-| `Fixed::float_bits` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::direct_exp` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::direct_ln` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::direct_sqrt` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::direct_sin` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::direct_cos` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::direct_atan` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::direct_atan2` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::compute_pi_half` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::exp_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::ln_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::sqrt_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::sin_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::cos_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::sincos_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::atan_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::atan2_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::pi_half_at_compute_tier` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
-| `Fixed::compute_subtract` | Deterministic only | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |  |  |
 | `Fixed::from_raw` | Structural |  |  |  |
 | `Fixed::raw` | Structural |  |  |  |
 | `Fixed::raw_slice` | Structural |  |  |  |
@@ -147,7 +109,9 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Fixed::ZERO` | Structural |  |  |  |
 | `Fixed::one` | Structural |  |  |  |
 | `Fixed::from_int` | Deterministic only | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |  | panics; `try_from_int` returns the error |
+| `Fixed::try_from_int` | Deterministic only | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |  | error |
 | `Fixed::to_int` | Correctly rounded | floor | `narrowing_defects_validation.rs` | panics; `try_to_int` returns the error |
+| `Fixed::try_to_int` | Correctly rounded | floor | `narrowing_defects_validation.rs` | error |
 | `Fixed::abs` | Deterministic only | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |  |  |
 | `Fixed::is_negative` | Structural |  |  |  |
 | `Fixed::is_zero` | Structural |  |  |  |
@@ -572,43 +536,6 @@ The last column says what the item does when it cannot return a value: `error` (
 | `QRDecomposition::solve` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |
 | `CholeskyDecomposition::solve` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |
 | `CholeskyDecomposition::determinant` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` |  |
-| `ComputeMatrix::identity` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::dim` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::copy` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::add` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::sub` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::halve` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::mat_mul` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::scalar_mul` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::fraction` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::is_zero` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::norm_1` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::frobenius_below` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::step_below` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::solve` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `ComputeMatrix::inverse` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::identity` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::dim` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::copy` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::add` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::sub` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::halve` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::mat_mul` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::scalar_mul` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::fraction` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::is_zero` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::norm_1` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::frobenius_below` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::step_below` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::solve` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `WideMatrix::inverse` | Deterministic only | working matrix of the matrix functions, public for the generic code; gated only through them |  |  |
-| `Fixed::exp` | Deterministic only | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |  | panics; `try_exp` returns the error |
-| `Fixed::sqrt` | Deterministic only | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |  | panics; `try_sqrt` returns the error |
-| `Fixed::log` | Deterministic only | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |  | error |
-| `Fixed::pow` | Deterministic only | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |  | panics; `try_pow` returns the error |
-| `Fixed::exp_compute` | Deterministic only | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |  | error |
-| `Fixed::sqrt_compute` | Deterministic only | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |  | error |
-| `Fixed::log_compute` | Deterministic only | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |  | error |
 
 ## Geometry
 
@@ -692,14 +619,6 @@ The last column says what the item does when it cannot return a value: `error` (
 | `ProductManifold::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `ProductManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
 | `ProductManifold::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `SphereDistance::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
-| `SphereLog::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
-| `SphereExp::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
-| `SphereTransport::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
-| `HypDistance::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
-| `HypLog::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
-| `HypExp::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
-| `HypTransport::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
 | `SO3::hat_so3` | Structural | places or reads entries |  |  |
 | `SO3::vee_so3` | Structural | places or reads entries |  |  |
 | `SO3::rodrigues_exp` | Bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | `lie_fiber_compute_tier_validation.rs` | error |
@@ -826,7 +745,6 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SLn::adjoint` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `Form::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  |  |
 | `EuclideanMetric::dimension` | Structural |  |  |  |
 | `EuclideanMetric::metric` | Structural | the identity |  |  |
 | `EuclideanMetric::metric_inverse` | Structural | the identity |  | error |

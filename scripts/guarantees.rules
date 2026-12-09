@@ -37,7 +37,6 @@ Canonical* | - | evaluate_sincos_in evaluate_sinhcosh_in | deterministic | no ga
 # Fixed
 # ---------------------------------------------------------------------------
 Fixed | - | * | type | |
-Fixed | Fixed | from_raw_storage raw_storage upscale_to_compute downscale_to_storage downscale_to_storage_floor downscale_to_storage_ceil compute_ceiling exp_sentinel_reached compute_checked_multiply compute_checked_divide make_compute_int compute_mul_div_int compute_div_count one_storage truncated_raw try_fixed_multiply try_fixed_divide float_bits direct_exp direct_ln direct_sqrt direct_sin direct_cos direct_atan direct_atan2 compute_pi_half exp_at_compute_tier ln_at_compute_tier sqrt_at_compute_tier sin_at_compute_tier cos_at_compute_tier sincos_at_compute_tier atan_at_compute_tier atan2_at_compute_tier pi_half_at_compute_tier compute_subtract | deterministic | kernel of the format (`FixedNum`), public for the generic code; gated only through the functions built on it |
 Fixed | Fixed | from_raw raw raw_slice from_raw_slice raw_slice_mut from_raw_slice_mut ZERO one is_negative is_zero | structural | |
 Fixed | Fixed | abs from_int try_from_int | deterministic | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |
 Fixed | Fixed | to_int try_to_int | rounded | floor | narrowing_defects_validation.rs
@@ -136,9 +135,6 @@ Linear* | LUDecomposition | try_determinant | bounded | as `determinant` (the sa
 Linear* | LUDecomposition | refine | deterministic | one case within 1 unit | decompose_validation.rs
 Linear* | QRDecomposition | solve | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 Linear* | CholeskyDecomposition | solve determinant | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
-Linear* | ComputeMatrix | * | deterministic | working matrix of the matrix functions, public for the generic code; gated only through them |
-Linear* | WideMatrix | * | deterministic | working matrix of the matrix functions, public for the generic code; gated only through them |
-Linear* | Fixed | * | deterministic | `MatrixFunctions` trait plumbing; gated only through `matrix_exp` / `matrix_sqrt` / `matrix_log` |
 
 # ---------------------------------------------------------------------------
 # Geometry

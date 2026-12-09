@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`rust-version = "1.84"`**, measured: 1.75 to 1.83 fail to compile the library (1.83 on integer `isqrt`), 1.84 builds it with default features, without features and with every optional feature.
 - **CI jobs:** `package` (tests the crate as packaged), `msrv`, `aarch64` (full suite on an arm64 runner) and `wasm32` (the `no_std` library builds for `wasm32-unknown-unknown`).
 
+### Changed
+
+- **Kernel plumbing is hidden from the documentation.** The methods and the two tuning constants of the sealed trait `FixedNum` (`upscale_to_compute`, `compute_multiply`, `direct_exp`, `exp_at_compute_tier`, ... 51 items) are `#[doc(hidden)]`. They exist for the crate's own generic code, the trait cannot be implemented outside the crate, and by CONTRACT.md hidden items are internal and may change between releases. Nothing was removed or renamed: code that calls them still compiles. `FixedNum` itself, its `Storage` type and `FRAC_BITS` stay documented as the bound of generic code.
+- **`PUBLIC_API.md` lists the surface rustdoc shows.** `scripts/gen-public-api.rs` listed the methods of a `#[doc(hidden)]` type, of a hidden trait's impls and of impls of private traits (the working matrices `ComputeMatrix` and `WideMatrix` of the matrix functions, the compute-tier `MatrixFunctionsCompute` methods on `Fixed`, private closed-form helpers of the manifolds). It now follows the same rule as rustdoc. 82 rows leave the index and the guarantee table: 875 items, of which 184 are "deterministic only" (was 957 and 266).
+
 ### Tests
 
 - **Tests that asserted less than they said, repaired** (the list from the guarantee-matrix reading; each new bound is a measurement at the six formats of the suite, 2026-12-09):

@@ -159,8 +159,92 @@ enum ImplKind {
 
 struct ImplCtx {
     type_name: String,
+    trait_name: Option<String>,
     kind: ImplKind,
     close_depth: i32,
+}
+
+/// What `#[doc(hidden)]` takes off the surface beyond the item it is written
+/// on: every method of a hidden type, every method of a hidden trait in each
+/// of its impls, and a trait method hidden in the trait definition in each
+/// impl of that trait. rustdoc hides all three; without this the index kept
+/// listing them (the 30 methods of the hidden `ComputeMatrix`).
+#[derive(Default)]
+struct Hidden {
+    types: Vec<String>,
+    trait_methods: Vec<(String, String)>,
+}
+
+impl Hidden {
+    fn hides(&self, top: &ImplCtx, method: &str) -> bool {
+        if self.types.iter().any(|t| *t == top.type_name) {
+            return true;
+        }
+        match &top.trait_name {
+            Some(tr) => self.types.iter().any(|t| t == tr) || self.trait_methods.iter().any(|(t, m)| t == tr && m == method),
+            None => false,
+        }
+    }
+}
+
+/// Collects the hidden types and hidden trait methods of one file.
+fn collect_hidden(src: &str, hidden: &mut Hidden) {
+    let mut pending = false;
+    let mut depth = 0i32;
+    let mut in_trait: Option<(String, i32)> = None;
+    for line in src.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            pending = false;
+            continue;
+        }
+        if t.starts_with("//") {
+            continue;
+        }
+        if t.starts_with("#[") {
+            if t.contains("doc(hidden)") {
+                pending = true;
+            }
+            continue;
+        }
+        if depth == 0 {
+            // a trait that is not `pub` is not on the surface, and neither are
+            // the methods of its impls (they were listed: `FnMatrix` on the
+            // working matrices of the matrix functions)
+            let private = t.strip_prefix("trait ").or_else(|| t.strip_prefix("pub(crate) trait ")).or_else(|| t.strip_prefix("pub(super) trait "));
+            if let Some(rest) = private {
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                if !name.is_empty() {
+                    hidden.types.push(name);
+                }
+            }
+            if let Some(rest) = t.strip_prefix("pub ") {
+                if let Some((name, kind)) = parse_free_item(rest.trim_start()) {
+                    let is_type = matches!(kind.as_str(), "struct" | "enum" | "trait" | "type");
+                    if pending && is_type {
+                        hidden.types.push(name.clone());
+                    }
+                    if kind == "trait" {
+                        in_trait = Some((name, depth));
+                    }
+                }
+            }
+        } else if let Some((name, d)) = &in_trait {
+            if depth == d + 1 && pending {
+                let item = extract_fn_name(t).or_else(|| kw_ident(t, "const")).or_else(|| kw_ident(t, "type"));
+                if let Some(m) = item {
+                    hidden.trait_methods.push((name.clone(), m));
+                }
+            }
+        }
+        pending = false;
+        depth += code_braces(t);
+        if let Some((_, d)) = &in_trait {
+            if depth <= *d && t.contains('}') {
+                in_trait = None;
+            }
+        }
+    }
 }
 
 fn main() {
@@ -169,6 +253,24 @@ fn main() {
     let mut reexports: Vec<ReExport> = Vec::new();
     let mut hidden_count: usize = 0;
     let mut missing: Vec<String> = Vec::new();
+
+    // every source file: a type hidden in one file has impls in others
+    let mut hidden = Hidden::default();
+    let mut dirs = vec![std::path::PathBuf::from("src")];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        let mut paths: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().map_or(false, |x| x == "rs") {
+                if let Ok(src) = fs::read_to_string(&path) {
+                    collect_hidden(&src, &mut hidden);
+                }
+            }
+        }
+    }
 
     for (path, _display, section, feature) in SURFACE {
         let src = match fs::read_to_string(path) {
@@ -186,6 +288,7 @@ fn main() {
             &mut methods,
             &mut reexports,
             &mut hidden_count,
+            &hidden,
         );
     }
 
@@ -217,6 +320,7 @@ fn scan_file(
     methods: &mut Vec<Method>,
     reexports: &mut Vec<ReExport>,
     hidden_count: &mut usize,
+    hidden: &Hidden,
 ) {
     let mut depth: i32 = 0;
     let mut skip_depth: Option<i32> = None; // inside a test module
@@ -291,9 +395,10 @@ fn scan_file(
                 impl_buf = Some(buf);
                 continue;
             }
-            let (type_name, kind) = parse_impl(&buf);
+            let (type_name, trait_name, kind) = parse_impl(&buf);
             impl_stack.push(ImplCtx {
                 type_name,
+                trait_name,
                 kind,
                 close_depth: depth,
             });
@@ -354,7 +459,7 @@ fn scan_file(
                         ImplKind::StdTrait => None,
                     };
                     if let Some(n) = found {
-                        if doc_hidden {
+                        if doc_hidden || hidden.hides(top, &n) {
                             *hidden_count += 1;
                         } else {
                             let _ = &feat;
@@ -542,7 +647,7 @@ fn parse_cfg_feature(t: &str) -> Option<String> {
 }
 
 // Parse an `impl ... {` header. Returns (type_name, kind).
-fn parse_impl(buf: &str) -> (String, ImplKind) {
+fn parse_impl(buf: &str) -> (String, Option<String>, ImplKind) {
     let head = match buf.find('{') {
         Some(i) => &buf[..i],
         None => buf,
@@ -578,9 +683,9 @@ fn parse_impl(buf: &str) -> (String, ImplKind) {
         } else {
             ImplKind::Trait
         };
-        (type_name, kind)
+        (type_name, Some(trait_name), kind)
     } else {
-        (last_segment(&first_type_token(s)), ImplKind::Inherent)
+        (last_segment(&first_type_token(s)), None, ImplKind::Inherent)
     }
 }
 

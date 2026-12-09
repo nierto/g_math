@@ -92,7 +92,12 @@ bounded row were added the same day with `LUDecomposition::try_determinant`.)
 Update 2026-12-09: the kernel sample gate (`verify/check_kernel_samples.py`)
 moved 27 of them to "correctly rounded" or "bounded" (dot products in
 every form, matrix-vector product, norms, distances, reciprocal norms,
-softmax and the softmax mix, SiLU, the RMS factor): 266 remain. `GUARANTEES.md`
+softmax and the softmax mix, SiLU, the RMS factor): 266 remained. The same day
+the kernel and plumbing group below left the surface: the methods of the
+sealed `FixedNum` trait are `#[doc(hidden)]`, and the index generator no
+longer lists methods of hidden types, of hidden traits or of impls of private
+traits (the working matrices were never public; the index had listed them).
+That removed 82 rows: 875 items, 184 "deterministic only". `GUARANTEES.md`
 has the current counts; the list below is the first table's.
 
 Where the 291 are:

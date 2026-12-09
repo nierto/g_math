@@ -99,130 +99,180 @@ pub type Compute<T> = <<T as FixedNum>::Storage as Storage>::Compute;
 pub trait FixedNum: Copy + sealed::Sealed {
     type Storage: Storage;
     /// The value with this raw storage word (`Fixed::from_raw` for generic code).
+    #[doc(hidden)]
     fn from_raw_storage(raw: Self::Storage) -> Self;
     /// The raw storage word.
+    #[doc(hidden)]
     fn raw_storage(self) -> Self::Storage;
     /// Fractional bits of a storage value.
     const FRAC_BITS: u32;
     /// The storage word's tier in the canonical layer's binary ladder.
+    #[doc(hidden)]
     const STORAGE_TIER: u8;
     /// The shift of a magnitude that gives the decompositions' convergence
     /// threshold (`linalg::convergence_threshold`): half the storage word's
     /// fractional bits at its standard split, fixed per word (8 on the
     /// 32-bit word at every split, as calibrated in 0.6.2).
+    #[doc(hidden)]
     const CONVERGENCE_SHIFT: u32;
 
     // ---- between the storage and compute tiers -------------------------
     /// A storage value at the compute tier (exact).
+    #[doc(hidden)]
     fn upscale_to_compute(val: Self::Storage) -> Compute<Self>;
     /// Nearest storage value, ties toward +infinity; `TierOverflow` beyond storage.
+    #[doc(hidden)]
     fn downscale_to_storage(val: Compute<Self>) -> Result<Self::Storage, OverflowDetected>;
     /// Largest storage value not above `val`.
+    #[doc(hidden)]
     fn downscale_to_storage_floor(val: Compute<Self>) -> Result<Self::Storage, OverflowDetected>;
     /// Smallest storage value not below `val`.
+    #[doc(hidden)]
     fn downscale_to_storage_ceil(val: Compute<Self>) -> Result<Self::Storage, OverflowDetected>;
 
     // ---- storage tier ---------------------------------------------------
     /// 1.0 as a storage raw.
+    #[doc(hidden)]
     fn one_storage() -> Self::Storage;
     /// The integer `v` as a storage raw; `TierOverflow` outside the range.
+    #[doc(hidden)]
     fn try_from_int(v: i32) -> Result<Self::Storage, OverflowDetected>;
     /// The integer part (floor); `TierOverflow` outside the i32 range.
+    #[doc(hidden)]
     fn try_to_int(raw: Self::Storage) -> Result<i32, OverflowDetected>;
     /// IEEE 754 bits of the value in a format with `fraction_bits` stored
     /// fraction bits and `exponent_bits` exponent bits (nearest, ties to even).
+    #[doc(hidden)]
     fn float_bits(raw: Self::Storage, fraction_bits: u32, exponent_bits: u32) -> u64;
     /// `mantissa x 2^shift` truncated toward zero, sign applied, range-checked.
+    #[doc(hidden)]
     fn truncated_raw(mantissa: u64, shift: i32, negative: bool) -> Result<Self::Storage, OverflowDetected>;
     /// The exact product rounded to nearest (ties toward +infinity), range-checked.
+    #[doc(hidden)]
     fn try_fixed_multiply(a: Self::Storage, b: Self::Storage) -> Result<Self::Storage, OverflowDetected>;
     /// The exact quotient rounded to nearest (ties toward +infinity), range-checked.
+    #[doc(hidden)]
     fn try_fixed_divide(a: Self::Storage, b: Self::Storage) -> Result<Self::Storage, OverflowDetected>;
 
     // ---- compute tier arithmetic ---------------------------------------
     /// The compute word's maximum.
+    #[doc(hidden)]
     fn compute_ceiling() -> Compute<Self>;
     /// True when an exp engine result sits at its overflow sentinel.
+    #[doc(hidden)]
     fn exp_sentinel_reached(v: &Compute<Self>) -> bool;
+    #[doc(hidden)]
     fn compute_checked_multiply(a: Compute<Self>, b: Compute<Self>) -> Result<Compute<Self>, OverflowDetected>;
+    #[doc(hidden)]
     fn compute_checked_divide(a: Compute<Self>, b: Compute<Self>) -> Result<Compute<Self>, OverflowDetected>;
     /// The integer `n` as a compute value.
+    #[doc(hidden)]
     fn make_compute_int(n: i64) -> Compute<Self>;
     /// `c * num / den` for integers, `den > 0`, one rounding.
+    #[doc(hidden)]
     fn compute_mul_div_int(c: Compute<Self>, num: i64, den: i64) -> Result<Compute<Self>, OverflowDetected>;
     /// `c / n` for a count `n > 0`, one rounding.
+    #[doc(hidden)]
     fn compute_div_count(c: Compute<Self>, n: usize) -> Result<Compute<Self>, OverflowDetected>;
 
     /// `a + b`, panics beyond the compute tier.
     #[inline]
+    #[doc(hidden)]
     fn compute_add(a: Compute<Self>, b: Compute<Self>) -> Compute<Self> {
         a.checked_add_wide(b).expect("compute tier: addition overflow")
     }
     #[inline]
+    #[doc(hidden)]
     fn compute_checked_add(a: Compute<Self>, b: Compute<Self>) -> Result<Compute<Self>, OverflowDetected> {
         a.checked_add_wide(b).ok_or(OverflowDetected::TierOverflow)
     }
     /// `a - b`, panics beyond the compute tier.
     #[inline]
+    #[doc(hidden)]
     fn compute_subtract(a: Compute<Self>, b: Compute<Self>) -> Compute<Self> {
         a.checked_sub_wide(b).expect("compute tier: subtraction overflow")
     }
     #[inline]
+    #[doc(hidden)]
     fn compute_checked_subtract(a: Compute<Self>, b: Compute<Self>) -> Result<Compute<Self>, OverflowDetected> {
         Self::compute_checked_add(a, Self::compute_checked_negate(b)?)
     }
     /// `-a`, panics for the compute word's minimum.
     #[inline]
+    #[doc(hidden)]
     fn compute_negate(a: Compute<Self>) -> Compute<Self> {
         a.checked_neg_wide().expect("compute tier: negation overflow")
     }
     #[inline]
+    #[doc(hidden)]
     fn compute_checked_negate(a: Compute<Self>) -> Result<Compute<Self>, OverflowDetected> {
         a.checked_neg_wide().ok_or(OverflowDetected::TierOverflow)
     }
     /// `a / 2`, floor.
     #[inline]
+    #[doc(hidden)]
     fn compute_halve(a: Compute<Self>) -> Compute<Self> {
         a.shr_bits(1)
     }
     #[inline]
+    #[doc(hidden)]
     fn compute_is_zero(a: &Compute<Self>) -> bool {
         *a == <Compute<Self> as WideInt>::zero()
     }
     #[inline]
+    #[doc(hidden)]
     fn compute_is_negative(a: &Compute<Self>) -> bool {
         a.is_negative()
     }
     #[inline]
+    #[doc(hidden)]
     fn compute_multiply(a: Compute<Self>, b: Compute<Self>) -> Compute<Self> {
         Self::compute_checked_multiply(a, b).expect("compute tier: multiplication overflow")
     }
     #[inline]
+    #[doc(hidden)]
     fn compute_divide(a: Compute<Self>, b: Compute<Self>) -> Result<Compute<Self>, OverflowDetected> {
         Self::compute_checked_divide(a, b)
     }
 
     // ---- engines as the imperative methods route them -------------------
+    #[doc(hidden)]
     fn direct_exp(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn direct_ln(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn direct_sqrt(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn direct_sin(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn direct_cos(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn direct_atan(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn direct_atan2(y: Compute<Self>, x: Compute<Self>) -> Compute<Self>;
     /// pi/2 as the imperative acos and asin use it.
+    #[doc(hidden)]
     fn compute_pi_half() -> Compute<Self>;
 
     // ---- engines as the canonical evaluator routes them -----------------
+    #[doc(hidden)]
     fn exp_at_compute_tier(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn ln_at_compute_tier(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn sqrt_at_compute_tier(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn sin_at_compute_tier(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn cos_at_compute_tier(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn sincos_at_compute_tier(x: Compute<Self>) -> (Compute<Self>, Compute<Self>);
+    #[doc(hidden)]
     fn atan_at_compute_tier(x: Compute<Self>) -> Compute<Self>;
+    #[doc(hidden)]
     fn atan2_at_compute_tier(y: Compute<Self>, x: Compute<Self>) -> Compute<Self>;
     /// pi/2 at the compute tier's full precision.
+    #[doc(hidden)]
     fn pi_half_at_compute_tier() -> Compute<Self>;
 
     /// Fused sinh and cosh from one shared pair `exp(x)`, `exp(-x)`.
@@ -232,6 +282,7 @@ pub trait FixedNum: Copy + sealed::Sealed {
     /// exceeds the storage tier there, so the caller's downscale reports
     /// `TierOverflow`.
     #[inline]
+    #[doc(hidden)]
     fn sinhcosh_at_compute_tier(x: Compute<Self>) -> (Compute<Self>, Compute<Self>) {
         let ep = Self::exp_at_compute_tier(x);
         // -x of the compute word's minimum does not exist; e^-x is then at

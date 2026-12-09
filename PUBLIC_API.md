@@ -87,44 +87,6 @@ A fixed-point number: the raw integer `raw` stands for `raw / 2^F`.
 
 | Method | Summary |
 | --- | --- |
-| `from_raw_storage` |  |
-| `raw_storage` |  |
-| `upscale_to_compute` |  |
-| `downscale_to_storage` |  |
-| `downscale_to_storage_floor` |  |
-| `downscale_to_storage_ceil` |  |
-| `compute_ceiling` |  |
-| `exp_sentinel_reached` |  |
-| `compute_checked_multiply` |  |
-| `compute_checked_divide` |  |
-| `make_compute_int` |  |
-| `compute_mul_div_int` |  |
-| `compute_div_count` |  |
-| `one_storage` |  |
-| `truncated_raw` |  |
-| `try_fixed_multiply` |  |
-| `try_fixed_divide` |  |
-| `try_from_int` |  |
-| `try_to_int` |  |
-| `float_bits` |  |
-| `direct_exp` |  |
-| `direct_ln` |  |
-| `direct_sqrt` |  |
-| `direct_sin` |  |
-| `direct_cos` |  |
-| `direct_atan` |  |
-| `direct_atan2` |  |
-| `compute_pi_half` |  |
-| `exp_at_compute_tier` |  |
-| `ln_at_compute_tier` |  |
-| `sqrt_at_compute_tier` |  |
-| `sin_at_compute_tier` |  |
-| `cos_at_compute_tier` |  |
-| `sincos_at_compute_tier` |  |
-| `atan_at_compute_tier` |  |
-| `atan2_at_compute_tier` |  |
-| `pi_half_at_compute_tier` |  |
-| `compute_subtract` |  |
 | `from_raw` | Create from raw Q-format storage. |
 | `raw` | Access the raw Q-format storage. |
 | `raw_slice` | View a slice of values as their raw storage integers, without copying. |
@@ -134,7 +96,9 @@ A fixed-point number: the raw integer `raw` stands for `raw / 2^F`.
 | `ZERO` | Zero constant. |
 | `one` | One (1.0) in Q-format. |
 | `from_int` | Create from an integer value. |
+| `try_from_int` | Create from an integer value, `Err(TierOverflow)` outside the range. |
 | `to_int` | Extract the integer part (floor toward negative infinity). |
+| `try_to_int` | The integer part (floor toward negative infinity), `Err(TierOverflow)` when it is outside the i32 range. |
 | `abs` | Absolute value. |
 | `is_negative` | Check if negative. |
 | `is_zero` | Check if zero. |
@@ -649,58 +613,6 @@ Result of Cholesky decomposition: A = LL^T.
 | `solve` | Solve Ax = b: forward (Ly = b), then back (L^T x = y), on the compute-tier factor with exact sums; the solution rounded once. |
 | `determinant` | Determinant: det(A) = product(L\[i\]\[i\])^2, formed at the compute tier and rounded once (before 0.6.4 a chain of storage products). |
 
-### ComputeMatrix
-
-| Method | Summary |
-| --- | --- |
-| `identity` |  |
-| `dim` |  |
-| `copy` |  |
-| `add` |  |
-| `sub` |  |
-| `halve` |  |
-| `mat_mul` |  |
-| `scalar_mul` |  |
-| `fraction` |  |
-| `is_zero` |  |
-| `norm_1` |  |
-| `frobenius_below` |  |
-| `step_below` |  |
-| `solve` |  |
-| `inverse` |  |
-
-### WideMatrix
-
-| Method | Summary |
-| --- | --- |
-| `identity` |  |
-| `dim` |  |
-| `copy` |  |
-| `add` |  |
-| `sub` |  |
-| `halve` |  |
-| `mat_mul` |  |
-| `scalar_mul` |  |
-| `fraction` |  |
-| `is_zero` |  |
-| `norm_1` |  |
-| `frobenius_below` |  |
-| `step_below` |  |
-| `solve` |  |
-| `inverse` |  |
-
-### Fixed
-
-| Method | Summary |
-| --- | --- |
-| `exp` |  |
-| `sqrt` |  |
-| `log` |  |
-| `pow` |  |
-| `exp_compute` |  |
-| `sqrt_compute` |  |
-| `log_compute` |  |
-
 ## Geometry
 
 Modules: g_math::fixed_point::imperative::manifold, g_math::fixed_point::imperative::lie_group, g_math::fixed_point::imperative::curvature, g_math::fixed_point::imperative::projective, g_math::fixed_point::imperative::fiber_bundle
@@ -834,54 +746,6 @@ Product manifold M₁ × M₂: the Cartesian product of two manifolds.
 | `log_map` |  |
 | `distance` |  |
 | `parallel_transport` |  |
-
-### SphereDistance
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
-
-### SphereLog
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
-
-### SphereExp
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
-
-### SphereTransport
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
-
-### HypDistance
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
-
-### HypLog
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
-
-### HypExp
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
-
-### HypTransport
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
 
 ### SO3
 
@@ -1050,12 +914,6 @@ SL(n): Special linear group: n×n matrices with det = 1.
 | `adjoint` | vee(project_traceless(g ξ^ g⁻¹)) with the inverse, both products and the projection at the compute tier, each component rounded once. |
 | `bracket` | vee(AB - BA), each component one rounding of its exact value. |
 | `act` |  |
-
-### Form
-
-| Method | Summary |
-| --- | --- |
-| `eval` |  |
 
 ### EuclideanMetric
 
