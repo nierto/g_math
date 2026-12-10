@@ -49,7 +49,7 @@ from mpmath import mp, mpf
 
 ALLOW_UNDECIDED = set()
 # maps reported but not held to the nearest value (their class is "within 1 unit")
-MEASURED_ONLY = ("spd_exp", "spd_log", "spd_distance", "spd_transport")
+MEASURED_ONLY = ("spd_exp", "spd_log", "spd_distance", "spd_transport", "son_")
 
 
 def twos(text):
@@ -256,9 +256,46 @@ def spd(name, groups, bits, f):
     return [mpmath.sqrt(sum(mpmath.re(lg[i, j]) ** 2 for i in range(n) for j in range(n)))]
 
 
+def son(name, groups, bits, f):
+    """SO(n) on the matrix exponential and logarithm: points and tangents are
+    the upper triangle of a skew matrix, row by row."""
+    n = int(groups[-1][1:])
+
+    def hat_n(v):
+        a = mpmath.matrix(n, n)
+        k = 0
+        for i in range(n):
+            for j in range(i + 1, n):
+                a[i, j], a[j, i] = v[k], -v[k]
+                k += 1
+        return a
+
+    def vee_skew(x):
+        return [mpmath.re(x[i, j] - x[j, i]) / 2 for i in range(n) for j in range(i + 1, n)]
+
+    a, b = [m(x) for x in vec(groups[0], f)], [m(x) for x in vec(groups[1], f)]
+    ea, eb = mpmath.expm(hat_n(a)), mpmath.expm(hat_n(b))
+    if name == "son_exp_map":
+        return vee_skew(mpmath.logm(ea * eb))
+    same = groups[0] == groups[1]
+    omega = [mpf(0)] * len(a) if same else vee_skew(mpmath.logm(ea.T * eb))
+    if name == "son_log_map":
+        return omega
+    if name == "son_distance":
+        return [mpmath.sqrt(sum(x * x for x in omega))]
+    c = [m(x) for x in vec(groups[2], f)]
+    if same:
+        return c
+    gh = mpmath.expm(hat_n([x / 2 for x in omega]))
+    out = gh * hat_n(c) * gh.T
+    return [mpmath.re(out[i, j]) for i in range(n) for j in range(i + 1, n)]
+
+
 def exact(name, groups, bits, f):
     """-> ("err",) | list of exact components (Fraction or mpf), in value units."""
     mp.prec = 6 * bits + 600
+    if name.startswith("son"):
+        return son(name, groups, bits, f)
     if name.startswith("spd"):
         return spd(name, groups, bits, f)
     if name.startswith(("so3", "se3")):

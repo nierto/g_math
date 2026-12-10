@@ -794,7 +794,7 @@ SE(3): Special Euclidean group of 3D rigid body motions.
 | `exp_map` | log(exp(base) exp(tangent)) entirely at the compute tier, rounded once. |
 | `log_map` | log(exp(base)⁻¹ exp(target)) entirely at the compute tier (the inverse [[Rᵀ, -Rᵀt], [0, 1]] included), rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: SE(3) has no bi-invariant metric and no transport is implemented here. |
+| `parallel_transport` | No parallel transport is defined here: SE(3) has no bi-invariant metric, so the transport depends on a choice this type does not make. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
@@ -821,7 +821,7 @@ SO(n): General special orthogonal group.
 | `exp_map` | log(exp(base) exp(tangent)): both matrix exps, the product, the matrix log and its skew part at the compute tier, rounded once. |
 | `log_map` | log(exp(base)ᵀ exp(target)) at the compute tier, rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
+| `parallel_transport` | Parallel transport along the geodesic from `base` to `target` for the bi-invariant metric: `vee(G c^ G^T)` with `G = exp(log_map / 2)`, the logarithm, the half-way rotation and the conjugation at the compute tier, each component rounded once (`SO3` is the closed form of the same map). |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
@@ -848,7 +848,7 @@ GL(n): General linear group of invertible n×n matrices.
 | `exp_map` | log(exp(base) exp(tangent)) with the exps, the product and the log at the compute tier, rounded once. |
 | `log_map` | log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse (the storage LU inverse carried O(κ) units into the log before 0.6.4), rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
+| `parallel_transport` | No parallel transport is defined here: GL(n) has no bi-invariant metric, so the transport depends on a choice this type does not make. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
@@ -873,7 +873,7 @@ O(n): Orthogonal group: matrices with QᵀQ = I, det = ±1.
 | `exp_map` |  |
 | `log_map` |  |
 | `distance` |  |
-| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
+| `parallel_transport` | The transport of `SOn` (the same algebra and metric). |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
@@ -901,7 +901,7 @@ SL(n): Special linear group: n×n matrices with det = 1.
 | `exp_map` | log(exp(base) exp(tangent)), projected traceless, at the compute tier; rounded once. |
 | `log_map` | log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse, projected traceless at the compute tier; rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
+| `parallel_transport` | No parallel transport is defined here: SL(n) has no bi-invariant metric, so the transport depends on a choice this type does not make. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |

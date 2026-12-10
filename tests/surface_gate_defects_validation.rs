@@ -167,3 +167,37 @@ fn the_spd_inner_product_and_norm_are_the_nearest_values() {
     let off = FixedVector::from_slice(&[R::ZERO, R::from_int(1), R::ZERO]);
     assert_eq!(spd.inner_product(&p, &id, &off).raw(), -26214);
 }
+
+#[test]
+fn transports_on_the_matrix_groups() {
+    // Through 0.7.8 every one of these returned the tangent unchanged.
+    use g_math::fixed_point::imperative::lie_group::{GLn, On, SLn, SOn, SE3};
+    use g_math::fixed_point::imperative::manifold::Manifold;
+    use g_math::fixed_point::OverflowDetected;
+    type R = Fixed<i128, 64>;
+    let half = R::one() / R::from_int(2);
+    // SO(3) as SOn: base the identity (0), target a quarter turn in the (0, 1)
+    // plane (pi/2 in the first coordinate is not representable; use 1 radian),
+    // tangent in the (0, 2) plane. With hat(e_01) = [[0, 1], [-1, 0]],
+    // G = exp(hat / 2) = [[cos, sin, 0], [-sin, cos, 0], [0, 0, 1]] at 1/2 radian, and
+    // G c^ G^T has (0, 2) entry cos(1/2) and (1, 2) entry -sin(1/2).
+    let son = SOn { n: 3 };
+    let zero = FixedVector::from_slice(&[R::ZERO; 3]);
+    let target = FixedVector::from_slice(&[R::one(), R::ZERO, R::ZERO]);
+    let c = FixedVector::from_slice(&[R::ZERO, R::one(), R::ZERO]);
+    let t = Manifold::<R>::parallel_transport(&son, &zero, &target, &c).expect("transport");
+    let near = |x: R, y: R| (x - y).raw().unsigned_abs() <= 2;
+    assert!(near(t[0], R::ZERO) && near(t[1], half.cos()) && near(t[2], -half.sin()), "{t:?}");
+    assert_eq!(Manifold::<R>::parallel_transport(&On { n: 3 }, &zero, &target, &c).expect("O(n)").as_slice(), t.as_slice());
+    // the same point: the tangent itself, on every group
+    assert_eq!(Manifold::<R>::parallel_transport(&son, &target, &target, &c).expect("same").as_slice(), c.as_slice());
+    // groups without a bi-invariant metric refuse two distinct points
+    let (x6, y6) = (FixedVector::from_slice(&[R::ZERO; 6]), FixedVector::from_slice(&[R::one(), R::ZERO, R::ZERO, R::ZERO, R::ZERO, R::ZERO]));
+    assert_eq!(Manifold::<R>::parallel_transport(&SE3, &x6, &y6, &x6), Err(OverflowDetected::DomainError));
+    assert_eq!(Manifold::<R>::parallel_transport(&SE3, &y6, &y6, &y6).expect("same").as_slice(), y6.as_slice());
+    let (x4, y4) = (FixedVector::from_slice(&[R::ZERO; 4]), FixedVector::from_slice(&[half, R::ZERO, R::ZERO, R::ZERO]));
+    assert_eq!(Manifold::<R>::parallel_transport(&GLn { n: 2 }, &x4, &y4, &x4), Err(OverflowDetected::DomainError));
+    let sl = SLn { n: 2 };
+    let (xs, ys) = (FixedVector::from_slice(&[R::ZERO; 3]), FixedVector::from_slice(&[half, R::ZERO, R::ZERO]));
+    assert_eq!(Manifold::<R>::parallel_transport(&sl, &xs, &ys, &xs), Err(OverflowDetected::DomainError));
+}

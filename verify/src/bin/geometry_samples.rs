@@ -11,7 +11,7 @@
 //! rounded), and one case in four is degenerate: the same point twice, the
 //! antipode, a zero tangent.
 
-use g_math::fixed_point::imperative::lie_group::{SE3, SO3};
+use g_math::fixed_point::imperative::lie_group::{SOn, SE3, SO3};
 use g_math::fixed_point::imperative::manifold::{HyperbolicSpace, Manifold, SPDManifold, Sphere};
 use g_math::fixed_point::imperative::verify_hook;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
@@ -163,6 +163,21 @@ macro_rules! suite {
                     emit(out, &mut stages, "se3_exp_map", &[g(&xa), g(&xb)], res(Manifold::<X>::exp_map(&SE3, &xa, &xb)));
                     emit(out, &mut stages, "se3_log_map", &[g(&xa), g(&xb)], res(Manifold::<X>::log_map(&SE3, &xa, &xb)));
                     emit(out, &mut stages, "se3_distance", &[g(&xa), g(&xb)], res(Manifold::<X>::distance(&SE3, &xa, &xb).map(|d| V::from_slice(&[d]))));
+                }
+                // SO(n), n = 3 or 4: points and tangents as the upper triangle of a
+                // skew matrix, row by row; these run on the matrix exponential and logarithm
+                for _ in 0..cases {
+                    let _ = verify_hook::take_exact();
+                    let n = 3 + r.below(2) as usize;
+                    let son = SOn { n };
+                    let dim = n * (n - 1) / 2;
+                    let (a, c) = (vec_of(&mut r, dim, comp), vec_of(&mut r, dim, comp));
+                    let b = if r.below(8) == 0 { a.clone() } else { vec_of(&mut r, dim, comp) };
+                    let nn = format!("#{n}");
+                    emit(out, &mut stages, "son_exp_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::exp_map(&son, &a, &b)));
+                    emit(out, &mut stages, "son_log_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::log_map(&son, &a, &b)));
+                    emit(out, &mut stages, "son_distance", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::distance(&son, &a, &b).map(|d| V::from_slice(&[d]))));
+                    emit(out, &mut stages, "son_transport", &[g(&a), g(&b), g(&c), nn.clone()], res(Manifold::<X>::parallel_transport(&son, &a, &b, &c)));
                 }
                 // symmetric positive definite matrices B B^T + I, packed as the upper
                 // triangle row by row; tangents are symmetric matrices

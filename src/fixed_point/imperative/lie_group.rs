@@ -777,12 +777,13 @@ where
         norm_to_storage(&se3_log_map_compute(p, q)?)
     }
 
-    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
-    /// the two points are: SE(3) has no bi-invariant metric and no transport
-    /// is implemented here. The value is only right between a point and
-    /// itself.
-    fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(tangent.clone())
+    /// No parallel transport is defined here: SE(3) has no bi-invariant metric, so
+    /// the transport depends on a choice this type does not make.
+    /// Between a point and itself the tangent is returned; for two distinct
+    /// points this is `Err(DomainError)`. (Through 0.7.8 it returned the
+    /// tangent unchanged for any two points.)
+    fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if vraws(base) == vraws(target) { Ok(tangent.clone()) } else { Err(OverflowDetected::DomainError) }
     }
 }
 
@@ -992,11 +993,29 @@ where
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
 
-    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
-    /// the two points are: no transport is implemented for this group. The
-    /// value is only right between a point and itself.
-    fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(tangent.clone())
+    /// Parallel transport along the geodesic from `base` to `target` for the
+    /// bi-invariant metric: `vee(G c^ G^T)` with `G = exp(log_map / 2)`, the
+    /// logarithm, the half-way rotation and the conjugation at the compute
+    /// tier, each component rounded once (`SO3` is the closed form of the
+    /// same map). Between a point and itself the tangent is returned.
+    /// (Through 0.7.8 this returned the tangent unchanged for any two points.)
+    fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if vraws(base) == vraws(target) { return Ok(tangent.clone()); }
+        let omega = self.log_map_compute(base, target)?;
+        let n = self.n;
+        let mut half = ComputeMatrix::<Fixed<S, F>>::new(n, n);
+        let mut k = 0;
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let h = Fixed::<S, F>::compute_halve(omega[k]);
+                half.set(i, j, h);
+                half.set(j, i, Fixed::<S, F>::compute_checked_negate(h)?);
+                k += 1;
+            }
+        }
+        let g = matrix_exp_compute(&half)?;
+        let c = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&self.try_hat_son(tangent)?);
+        self.vee_son_compute(&g.try_mat_mul(&c)?.try_mat_mul(&g.transpose())?)
     }
 }
 
@@ -1133,11 +1152,13 @@ where
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
 
-    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
-    /// the two points are: no transport is implemented for this group. The
-    /// value is only right between a point and itself.
-    fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        Ok(tangent.clone())
+    /// No parallel transport is defined here: GL(n) has no bi-invariant metric, so the
+    /// transport depends on a choice this type does not make.
+    /// Between a point and itself the tangent is returned; for two distinct
+    /// points this is `Err(DomainError)`. (Through 0.7.8 it returned the
+    /// tangent unchanged for any two points.)
+    fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if vraws(base) == vraws(target) { Ok(tangent.clone()) } else { Err(OverflowDetected::DomainError) }
     }
 }
 
@@ -1197,10 +1218,8 @@ where
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.exp_map(base, tangent) }
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.log_map(base, target) }
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> { self.log_map(p, q)?.try_length() }
-    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
-    /// the two points are: no transport is implemented for this group. The
-    /// value is only right between a point and itself.
-    fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { Ok(tangent.clone()) }
+    /// The transport of `SOn` (the same algebra and metric).
+    fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.parallel_transport(base, target, tangent) }
 }
 
 impl<S: Storage, const F: u32> LieGroup<Fixed<S, F>> for On
@@ -1382,10 +1401,14 @@ where
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
-    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
-    /// the two points are: no transport is implemented for this group. The
-    /// value is only right between a point and itself.
-    fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { Ok(tangent.clone()) }
+    /// No parallel transport is defined here: SL(n) has no bi-invariant metric, so the
+    /// transport depends on a choice this type does not make.
+    /// Between a point and itself the tangent is returned; for two distinct
+    /// points this is `Err(DomainError)`. (Through 0.7.8 it returned the
+    /// tangent unchanged for any two points.)
+    fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if vraws(base) == vraws(target) { Ok(tangent.clone()) } else { Err(OverflowDetected::DomainError) }
+    }
 }
 
 impl<S: Storage, const F: u32> LieGroup<Fixed<S, F>> for SLn

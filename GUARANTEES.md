@@ -29,14 +29,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 5 | 0 | 17 | 9 | 0 | 4 | 39 |
-| Geometry | 0 | 72 | 0 | 20 | 81 | 79 | 5 | 257 |
+| Geometry | 0 | 72 | 0 | 22 | 76 | 82 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **257** | **22** | **74** | **175** | **210** | **87** | **875** |
+| **All** | **50** | **257** | **22** | **76** | **170** | **213** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -653,7 +653,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SE3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
-| `SE3::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport on SE(3) is implemented |  | error |
+| `SE3::parallel_transport` | Structural | no transport is defined (no bi-invariant metric): the tangent between a point and itself, `DomainError` otherwise |  | error |
 | `SE3::algebra_dim` | Structural |  |  |  |
 | `SE3::matrix_dim` | Structural |  |  |  |
 | `SE3::identity_element` | Structural | places or reads entries |  |  |
@@ -670,10 +670,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SOn::vee_son` | Structural | places or reads entries |  |  |
 | `SOn::dimension` | Structural |  |  |  |
 | `SOn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SOn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `SOn::log_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `SOn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `SOn::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
+| `SOn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SOn::log_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SOn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SOn::parallel_transport` | Bounded | within 1 unit (the conjugation by exp(log_map / 2), measured against mpmath) | `verify/src/bin/geometry_samples.rs` | error |
 | `SOn::algebra_dim` | Structural |  |  |  |
 | `SOn::matrix_dim` | Structural |  |  |  |
 | `SOn::identity_element` | Structural | places or reads entries |  |  |
@@ -693,7 +693,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GLn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
-| `GLn::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
+| `GLn::parallel_transport` | Structural | no transport is defined (no bi-invariant metric): the tangent between a point and itself, `DomainError` otherwise |  | error |
 | `GLn::algebra_dim` | Structural |  |  |  |
 | `GLn::matrix_dim` | Structural |  |  |  |
 | `GLn::identity_element` | Structural | places or reads entries |  |  |
@@ -711,7 +711,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `On::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::distance` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
+| `On::parallel_transport` | Bounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
 | `On::algebra_dim` | Structural |  |  |  |
 | `On::matrix_dim` | Structural |  |  |  |
 | `On::identity_element` | Structural | places or reads entries |  |  |
@@ -732,7 +732,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SLn::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `SLn::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
+| `SLn::parallel_transport` | Structural | no transport is defined (no bi-invariant metric): the tangent between a point and itself, `DomainError` otherwise |  | error |
 | `SLn::algebra_dim` | Structural |  |  |  |
 | `SLn::matrix_dim` | Structural |  |  |  |
 | `SLn::identity_element` | Structural | places or reads entries |  |  |
