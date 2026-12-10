@@ -144,6 +144,10 @@ impl<T: FixedNum> Num<T> for Fast<T> {
 
     fn working_bits() -> i64 { Self::cf() }
 
+    fn mag_log2(&self) -> Option<i64> { top(sum(self.vb(), self.err)) }
+
+    fn is_exact(&self) -> bool { self.err.is_none() }
+
     fn half(self) -> Self {
         // exact unless the low bit is set: then half a unit
         let odd = self.v.bit(0);

@@ -206,7 +206,10 @@ pub(crate) mod exact_forms {
             m.extend_from_slice(&rhs[i * k..(i + 1) * k]);
         }
         let mut out = Vec::with_capacity(n * k);
-        if B::exact_arithmetic() {
+        // fraction-free only on exact entries: on values that carry a bound
+        // (a later step of a matrix function) its minors multiply the bounds
+        // up, and nothing is decided until several precisions later
+        if B::exact_arithmetic() && m.iter().all(|x| x.is_exact()) {
             let mut prev = B::int(1)?;
             for c in 0..n {
                 let p = pivot_row::<T, B>(&m, n, w, c, c)?;

@@ -85,6 +85,8 @@ macro_rules! suite {
             pub fn run(out: &mut impl Write, seed: u64, cases: usize) {
                 let mut r = Rng(seed ^ (<S as WideInt>::BITS as u64) << 8 ^ F as u64 ^ 0x5F5F);
                 let mut exp_tally = [0u64; 3];
+                let mut sqrt_tally = [0u64; 3];
+                let mut log_tally = [0u64; 3];
                 let int_bits = <S as WideInt>::BITS - 1 - F;
                 // entries of magnitude below 2^k with a few integer bits to spare
                 let small = F + int_bits.saturating_sub(1).min(3);
@@ -160,16 +162,16 @@ macro_rules! suite {
                         let b = FixedMatrix::from_slice(k, k, &vec_of(&mut r, k * k, F + 1));
                         let spd = &(&b * &b.transpose()) + &FixedMatrix::identity(k);
                         let sin = [g(&mat_out(&spd)), format!("#{k}")];
-                        emit(out, "matrix_sqrt_spd", &sin, res(matrix_sqrt(&spd).map(|m| mat_out(&m))));
-                        emit(out, "matrix_log_spd", &sin, res(matrix_log(&spd).map(|m| mat_out(&m))));
+                        emit(out, "matrix_sqrt_spd", &sin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_sqrt(&spd).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { sqrt_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { sqrt_tally[0] += 1 } else { sqrt_tally[1] += 1 } res(rr) } });
+                        emit(out, "matrix_log_spd", &sin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_log(&spd).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
                     }
                     if int_bits >= 2 {
                         let nm = FixedMatrix::from_slice(k, k, &near_one);
                         let nin = [g(&near_one), format!("#{k}")];
-                        emit(out, "matrix_log", &nin, res(matrix_log(&nm).map(|m| mat_out(&m))));
-                        emit(out, "matrix_sqrt", &nin, res(matrix_sqrt(&nm).map(|m| mat_out(&m))));
+                        emit(out, "matrix_log", &nin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_log(&nm).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
+                        emit(out, "matrix_sqrt", &nin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_sqrt(&nm).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { sqrt_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { sqrt_tally[0] += 1 } else { sqrt_tally[1] += 1 } res(rr) } });
                         let pw = X::from_raw(bounded::<S>(&mut r, unit));
-                        emit(out, "matrix_pow", &[nin[0].clone(), nin[1].clone(), w(pw)], res(matrix_pow(&nm, pw).map(|m| mat_out(&m))));
+                        emit(out, "matrix_pow", &[nin[0].clone(), nin[1].clone(), w(pw)], { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_pow(&nm, pw).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
                     }
 
                     // Moebius maps of the line and the cross ratio
@@ -185,6 +187,8 @@ macro_rules! suite {
                     let p4 = vec_of(&mut r, 4, small);
                     emit(out, "cross_ratio_1d", &[g(&p4)], res(cross_ratio_1d(p4[0], p4[1], p4[2], p4[3]).map(|v| vec![v])));
                 }
+                eprintln!("matrix_log+pow at {} bits, F = {}: {} compute tier, {} higher precision, {} undecided", <S as WideInt>::BITS, F, log_tally[0], log_tally[1], log_tally[2]);
+                eprintln!("matrix_sqrt at {} bits, F = {}: {} compute tier, {} higher precision, {} undecided", <S as WideInt>::BITS, F, sqrt_tally[0], sqrt_tally[1], sqrt_tally[2]);
                 eprintln!("matrix_exp at {} bits, F = {}: {} compute tier, {} higher precision, {} undecided", <S as WideInt>::BITS, F, exp_tally[0], exp_tally[1], exp_tally[2]);
             }
         }

@@ -33,8 +33,8 @@ BOUND = {
     "moebius_determinant": 0, "moebius_compose": 0, "moebius_apply": 0, "cross_ratio_1d": 0,
     "sigmoid_mul": 0, "entropy": 0, "normalized": 0,
     "condition_number_1": 0, "determinant": 0, "inverse": 0, "solve": 0,
-    "matrix_exp": 0, "matrix_log": None, "matrix_sqrt": None, "matrix_pow": None,
-    "matrix_exp_wide": 0, "matrix_sqrt_spd": None, "matrix_log_spd": None,
+    "matrix_exp": 0, "matrix_log": 0, "matrix_sqrt": 0, "matrix_pow": 0,
+    "matrix_exp_wide": 0, "matrix_sqrt_spd": 0, "matrix_log_spd": 0,
 }
 # may return an error although the exact value exists and fits
 REFUSAL_OK = set()

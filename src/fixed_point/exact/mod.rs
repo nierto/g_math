@@ -55,6 +55,11 @@ pub(crate) trait Num<T: FixedNum>: Copy + Sized {
     /// The bits the backend resolves below one: the compute tier's fraction
     /// bits, or the mantissa of `Mpf`. A formula sizes its truncations by it.
     fn working_bits() -> i64;
+    /// A certain `k` with `|x| < 2^k` for the exact value this stands for
+    /// (its bound included); `None` for an exact zero.
+    fn mag_log2(&self) -> Option<i64>;
+    /// Whether the value carries no error.
+    fn is_exact(&self) -> bool;
     /// `self / d` for a small positive count.
     fn div_small(self, d: u64) -> R<Self> { self.div(Self::int(d as i128)?) }
     fn round(&self, tie: bool) -> R<T::Storage>;
@@ -139,6 +144,8 @@ impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
     fn widen(self, log2: i64) -> Self { let e = sum(self.err(), p2(log2)); self.with_err(e) }
     fn working_bits() -> i64 { Mpf::<C>::P }
     fn div_small(self, d: u64) -> R<Self> { Ok(self.div_u64(d)) }
+    fn mag_log2(&self) -> Option<i64> { Mpf::mag_log2(self) }
+    fn is_exact(&self) -> bool { Mpf::is_exact(self) }
     fn round(&self, tie: bool) -> R<T::Storage> { self.round_to_raw::<T::Storage>(T::FRAC_BITS, tie) }
     fn round_int_even(&self, tie: bool) -> R<T::Storage> { self.round_to_raw_mode::<T::Storage>(0, tie, true) }
     fn atan(self) -> R<Self> { Mpf::atan(self) }

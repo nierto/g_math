@@ -28,7 +28,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 4 | 6 | 0 | 16 | 9 | 0 | 4 | 39 |
+| Linear algebra | 4 | 9 | 0 | 13 | 9 | 0 | 4 | 39 |
 | Geometry | 0 | 72 | 0 | 22 | 76 | 82 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
@@ -36,7 +36,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **258** | **22** | **75** | **170** | **213** | **87** | **875** |
+| **All** | **50** | **261** | **22** | **72** | **170** | **213** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -522,10 +522,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `condition_number_2` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `nullspace` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `MatrixFunctions` | Type |  |  |  |
-| `matrix_exp` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (Taylor polynomial with a bounded remainder through the exact tree evaluation; the Pade form, within 1 unit, where no precision decides: not observed) | `verify/src/bin/surface_samples.rs`, `surface_gate_defects_validation.rs` | error |
-| `matrix_sqrt` | Bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | `verify/src/bin/surface_samples.rs` | error |
-| `matrix_log` | Bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | `verify/src/bin/surface_samples.rs` | error |
-| `matrix_pow` | Bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | `verify/src/bin/surface_samples.rs` | error |
+| `matrix_exp` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate: an eigenvalue on the closed negative axis, otherwise not observed) | `verify/src/bin/surface_samples.rs`, `surface_gate_defects_validation.rs` | error |
+| `matrix_sqrt` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate: an eigenvalue on the closed negative axis, otherwise not observed) | `verify/src/bin/surface_samples.rs`, `surface_gate_defects_validation.rs` | error |
+| `matrix_log` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate: an eigenvalue on the closed negative axis, otherwise not observed) | `verify/src/bin/surface_samples.rs`, `surface_gate_defects_validation.rs` | error |
+| `matrix_pow` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate: an eigenvalue on the closed negative axis, otherwise not observed) | `verify/src/bin/surface_samples.rs`, `surface_gate_defects_validation.rs` | error |
 | `walsh_hadamard_in_place` | Exact | or `TierOverflow` with the input unchanged | `hadamard_validation.rs` | error |
 | `walsh_hadamard_blocks_in_place` | Exact | or `TierOverflow` with the input unchanged | `hadamard_validation.rs` | error |
 | `LUDecomposition::solve` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |

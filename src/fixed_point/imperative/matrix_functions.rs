@@ -15,7 +15,6 @@
 #[cfg(not(feature = "std"))]
 use crate::alloc_prelude::*;
 use super::compute_matrix::ComputeMatrix;
-use super::decompose::lu_decompose;
 use super::kernels;
 use super::wide_matrix::WideMatrix;
 use super::FixedMatrix;
@@ -382,12 +381,18 @@ pub(crate) mod exact_forms {
     impl<'a, T: FixedNum> Formula<T> for Exp<'a, T::Storage> {
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let n = self.n;
-            let (zero, one) = (B::int(0)?, B::int(1)?);
-            let identity: Vec<B> = (0..n * n).map(|i| if i / n == i % n { one } else { zero }).collect();
             let mag = self.a.iter().map(|w| w.magnitude_bit_length() as i64).max().unwrap_or(0);
-            if mag == 0 { return Ok(identity); }
+            if mag == 0 { return identity::<T, B>(n); }
             // ||A||_1 < n * 2^(mag - F) <= 2^l
             let l = mag + (usize::BITS - (n.max(1) - 1).leading_zeros()) as i64 - T::FRAC_BITS as i64;
+            exp_num::<T, B>(words::<T, B>(self.a)?, n, l)
+        }
+    }
+
+    /// `exp(A)` for a matrix of backend values with `||A||_1 < 2^l` certain.
+    fn exp_num<T: FixedNum, B: Num<T>>(mut b: Vec<B>, n: usize, l: i64) -> R<Vec<B>> {
+        {
+            let identity = identity::<T, B>(n)?;
             let p = B::working_bits();
             // k near sqrt(p) balances the degree against the squarings (measured:
             // verify/src/bin/exact_cost.rs)
@@ -402,7 +407,6 @@ pub(crate) mod exact_forms {
             }
             let remainder = 1 - kk * (m + 1) - lg_fact;
 
-            let mut b = words::<T, B>(self.a)?;
             for _ in 0..s { for x in b.iter_mut() { *x = x.half(); } }
             let mut term = b.clone();
             let mut total: Vec<B> = Vec::with_capacity(n * n);
@@ -417,6 +421,154 @@ pub(crate) mod exact_forms {
             if !ended { for x in total.iter_mut() { *x = x.widen(remainder); } }
             for _ in 0..s { total = mat_mul::<T, B>(&total, &total, n)?; }
             Ok(total)
+        }
+    }
+    fn identity<T: FixedNum, B: Num<T>>(n: usize) -> R<Vec<B>> {
+        let (zero, one) = (B::int(0)?, B::int(1)?);
+        Ok((0..n * n).map(|i| if i / n == i % n { one } else { zero }).collect())
+    }
+
+    /// A certain `q` with `||M||_1 < 2^-q` (`None` for an exact zero matrix).
+    fn norm_below<T: FixedNum, B: Num<T>>(m: &[B], n: usize) -> Option<i64> {
+        let top = m.iter().filter_map(|x| x.mag_log2()).max()?;
+        Some(-(top + (usize::BITS - (n.max(1) - 1).leading_zeros()) as i64))
+    }
+
+    /// The principal square root, row-major.
+    ///
+    /// `Z_K`, the K-th iterate of `Z <- (Z + (C Z)^-1) / 2` from `Z_0 = I`
+    /// (the inverse-root half of the Denman-Beavers iteration), is a rational
+    /// function of `C`, so it commutes with `C`, and on every eigenvalue
+    /// `lambda` off the closed negative axis `w = lambda^(1/2) Z_K(lambda)`
+    /// keeps a positive real part (the Newton sign iteration does). Hence,
+    /// for every K at which `Y = Z^2 C - I` has `||Y|| < 1`,
+    ///
+    /// `C^(1/2) = C Z (I + Y)^(-1/2)`,
+    ///
+    /// with the inverse root by its binomial series, whose coefficients are
+    /// at most 1 in magnitude: the terms beyond degree `m` sum to at most
+    /// `||Y||^(m+1) / (1 - ||Y||) <= 2^(1 - q(m+1))` for `||Y||_1 < 2^-q`,
+    /// `q >= 1`. `q` is read from the evaluated `Y` with its bound, so it is
+    /// certain; the iteration only has to reach it, and a matrix for which
+    /// it does not (an eigenvalue on the negative axis, or zero) is left
+    /// undecided. `C = A / 4^t` with `sqrt(A) = 2^t sqrt(C)` brings the norm
+    /// near 1.
+    pub(crate) struct Sqrt<'a, S> { pub a: &'a [S], pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Sqrt<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            let n = self.n;
+            let mag = self.a.iter().map(|w| w.magnitude_bit_length() as i64).max().unwrap_or(0);
+            if mag == 0 { return (0..n * n).map(|_| B::int(0)).collect(); }
+            let l = mag + (usize::BITS - (n.max(1) - 1).leading_zeros()) as i64 - T::FRAC_BITS as i64;
+            sqrt_num::<T, B>(words::<T, B>(self.a)?, n, l)
+        }
+    }
+
+    /// The principal square root of a matrix of backend values with
+    /// `||A||_1 < 2^l` certain (`Sqrt` has the derivation).
+    fn sqrt_num<T: FixedNum, B: Num<T>>(mut c: Vec<B>, n: usize, l: i64) -> R<Vec<B>> {
+        {
+            use crate::fixed_point::imperative::derived::exact_forms::solve;
+            let t = l.div_euclid(2);
+            for _ in 0..2 * t.max(0) { for x in c.iter_mut() { *x = x.half(); } }
+            for _ in 0..2 * (-t).max(0) { for x in c.iter_mut() { *x = x.add(*x)?; } }
+            let id = identity::<T, B>(n)?;
+            let p = B::working_bits();
+            let want = ((p as u64).isqrt() as i64).max(2);
+            let mut z = id.clone();
+            let mut best: Option<(i64, Vec<B>, Vec<B>)> = None; // q, Z, Y
+            for _ in 0..64 {
+                let cz = mat_mul::<T, B>(&c, &z, n)?;
+                let inv = solve::<T, B>(&cz, &id, n, n)?;
+                for i in 0..n * n { z[i] = z[i].add(inv[i])?.half(); }
+                let mut y = mat_mul::<T, B>(&mat_mul::<T, B>(&z, &z, n)?, &c, n)?;
+                for i in 0..n { y[i * n + i] = y[i * n + i].sub(id[i * n + i])?; }
+                let q = match norm_below::<T, B>(&y, n) { Some(q) => q, None => i64::MAX };
+                let improved = best.as_ref().map_or(true, |b| q > b.0);
+                if improved { best = Some((q, z.clone(), y)); }
+                if q >= want || (!improved && best.as_ref().map_or(false, |b| b.0 >= 1)) { break; }
+            }
+            let (q, z, y) = best.ok_or(MpfErr::Undecided)?;
+            if q < 1 { return Err(MpfErr::Undecided); }
+            let mut total = id.clone();
+            if q != i64::MAX {
+                let m = (p + 3 + q - 1) / q; // 1 - q (m + 1) <= -(p + 2)
+                let mut term = id.clone();
+                for k in 1..=m {
+                    term = mat_mul::<T, B>(&term, &y, n)?;
+                    let num = B::int(2 * k as i128 - 1)?;
+                    for x in term.iter_mut() { *x = x.mul(num)?.div_small(2 * k as u64)?.neg(); }
+                    for i in 0..n * n { total[i] = total[i].add(term[i])?; }
+                }
+                for x in total.iter_mut() { *x = x.widen(1 - q * (m + 1)); }
+            }
+            let mut root = mat_mul::<T, B>(&mat_mul::<T, B>(&c, &z, n)?, &total, n)?;
+            for _ in 0..t.max(0) { for x in root.iter_mut() { *x = x.add(*x)?; } }
+            for _ in 0..(-t).max(0) { for x in root.iter_mut() { *x = x.half(); } }
+            Ok(root)
+        }
+    }
+
+    /// The principal logarithm of a matrix of backend values.
+    ///
+    /// `log A = 2^j log(A^(1/2^j))` with `j` certified square roots, taken
+    /// until `Y = A^(1/2^j) - I` has `||Y||_1 < 2^-q` (read from `Y` with its
+    /// bound, so certain), then `log(I + Y) = sum (-1)^(k+1) Y^k / k`, whose
+    /// terms beyond degree `m` sum to at most
+    /// `||Y||^(m+1) / ((m+1)(1 - ||Y||)) <= 2^(1 - q(m+1))`.
+    fn log_num<T: FixedNum, B: Num<T>>(a: Vec<B>, n: usize) -> R<Vec<B>> {
+        let id = identity::<T, B>(n)?;
+        let p = B::working_bits();
+        let want = ((p as u64).isqrt() as i64 / 3).max(2);
+        let mut r = a;
+        let mut j = 0i64;
+        let (q, y) = loop {
+            let mut y = r.clone();
+            for i in 0..n { y[i * n + i] = y[i * n + i].sub(id[i * n + i])?; }
+            match norm_below::<T, B>(&y, n) {
+                None => return (0..n * n).map(|_| B::int(0)).collect(), // A = I exactly
+                Some(q) if q >= want => break (q, y),
+                _ => {}
+            }
+            if j >= 4 * 64 { return Err(MpfErr::Undecided); }
+            // ||R||_1 < 2^l from its entries
+            let l = -norm_below::<T, B>(&r, n).ok_or(MpfErr::Undecided)?;
+            r = sqrt_num::<T, B>(r, n, l)?;
+            j += 1;
+        };
+        let m = (p + 3 + j + q - 1) / q; // 1 - q (m + 1) <= -(p + 2 + j)
+        let mut term = y.clone();
+        let mut total = y.clone();
+        for k in 2..=m {
+            term = mat_mul::<T, B>(&term, &y, n)?;
+            for i in 0..n * n {
+                let t = term[i].div_small(k as u64)?;
+                total[i] = if k % 2 == 0 { total[i].sub(t)? } else { total[i].add(t)? };
+            }
+        }
+        for x in total.iter_mut() { *x = x.widen(1 - q * (m + 1)); }
+        for _ in 0..j { for x in total.iter_mut() { *x = x.add(*x)?; } }
+        Ok(total)
+    }
+
+    /// The principal logarithm, row-major.
+    pub(crate) struct Log<'a, S> { pub a: &'a [S], pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Log<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> { log_num::<T, B>(words::<T, B>(self.a)?, self.n) }
+    }
+
+    /// `A^p = exp(p log A)`, row-major.
+    pub(crate) struct Pow<'a, S> { pub a: &'a [S], pub p: S, pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Pow<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            let n = self.n;
+            let p = B::from_word(self.p, T::FRAC_BITS)?;
+            let mut l = log_num::<T, B>(words::<T, B>(self.a)?, n)?;
+            for x in l.iter_mut() { *x = x.mul(p)?; }
+            match norm_below::<T, B>(&l, n) {
+                None => identity::<T, B>(n),
+                Some(q) => exp_num::<T, B>(l, n, -q),
+            }
         }
     }
 }
@@ -471,8 +623,21 @@ pub(crate) fn matrix_sqrt_compute<T: MatrixFunctionsCompute>(a: &ComputeMatrix<T
     T::sqrt_compute(a)
 }
 
-/// Principal matrix square root by the Denman-Beavers iteration on the
-/// working matrix of the format, rounded once.
+/// Principal matrix square root, every entry correctly rounded (nearest,
+/// ties toward +infinity) for the matrix as given.
+///
+/// A fixed number of inverse-root Denman-Beavers steps gives a rational
+/// function `Z` of the matrix; `sqrt(A) = A Z (Z^2 A)^(-1/2)` then holds
+/// exactly, with the last factor by a binomial series whose remainder is
+/// bounded by a norm the evaluation certifies (`exact_forms::Sqrt`). It runs
+/// with a carried error bound at the compute tier first and at higher
+/// precision where an entry lands too close to a rounding boundary. Where the
+/// certificate is not reached at any precision (an eigenvalue on the closed
+/// negative axis; otherwise not observed), the iteration on the working matrix
+/// answers as before, within 1 unit or with its error.
+///
+/// # Errors
+/// - `TierOverflow`: an entry of the result is outside the format.
 ///
 /// # Panics
 /// Panics if the matrix is not square.
@@ -480,8 +645,15 @@ pub fn matrix_sqrt<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Re
 where
     Fixed<S, F>: MatrixFunctions<Storage = S>,
 {
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
     assert!(a.is_square(), "matrix_sqrt: matrix must be square");
-    <Fixed<S, F> as MatrixFunctions>::sqrt(a)
+    let n = a.rows();
+    let raws: Vec<S> = (0..n * n).map(|i| a.get(i / n, i % n).raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Sqrt { a: &raws, n }) {
+        Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => <Fixed<S, F> as MatrixFunctions>::sqrt(a),
+    }
 }
 
 fn log_wide<S: Storage, const F: u32, M: FnMatrix<S, F>>(a: &M) -> Result<M, OverflowDetected>
@@ -543,8 +715,18 @@ pub(crate) fn matrix_log_compute<T: MatrixFunctionsCompute>(a: &ComputeMatrix<T>
     T::log_compute(a)
 }
 
-/// Principal matrix logarithm by inverse scaling and squaring on the
-/// working matrix of the format, rounded once.
+/// Principal matrix logarithm, every entry correctly rounded (nearest, ties
+/// toward +infinity) for the matrix as given.
+///
+/// `log A = 2^j log(A^(1/2^j))` on certified square roots (see
+/// [`matrix_sqrt`]), then the series of `log(I + Y)` with its remainder
+/// bounded by a certified norm (`exact_forms::log_num`). Where the
+/// certificate is not reached at any precision (an eigenvalue on the closed
+/// negative axis; otherwise not observed), the iteration on the working matrix
+/// answers as before, within 1 unit or with its error.
+///
+/// # Errors
+/// - `TierOverflow`: an entry of the result is outside the format.
 ///
 /// # Panics
 /// Panics if the matrix is not square.
@@ -552,12 +734,25 @@ pub fn matrix_log<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Res
 where
     Fixed<S, F>: MatrixFunctions<Storage = S>,
 {
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
     assert!(a.is_square(), "matrix_log: matrix must be square");
-    <Fixed<S, F> as MatrixFunctions>::log(a)
+    let n = a.rows();
+    let raws: Vec<S> = (0..n * n).map(|i| a.get(i / n, i % n).raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Log { a: &raws, n }) {
+        Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => <Fixed<S, F> as MatrixFunctions>::log(a),
+    }
 }
 
-/// `A^p = exp(p log A)`; `p` of 0, 1 and -1 are the identity, `A` and the
-/// inverse without the logarithm.
+/// `A^p = exp(p log A)`, every entry correctly rounded (nearest, ties toward
+/// +infinity) for the matrix and exponent as given: the certified logarithm,
+/// the product and the certified exponential are one evaluation with one
+/// rounding. `p` of 0, 1 and -1 are the identity, `A` and
+/// [`derived::inverse`](super::derived::inverse). Where the
+/// certificate is not reached at any precision (an eigenvalue on the closed
+/// negative axis; otherwise not observed), the iteration on the working matrix
+/// answers as before, within 1 unit or with its error.
 ///
 /// # Panics
 /// Panics if the matrix is not square.
@@ -574,7 +769,13 @@ where
         return Ok(a.clone());
     }
     if p == -Fixed::<S, F>::one() {
-        return lu_decompose(a)?.inverse();
+        return crate::fixed_point::imperative::derived::inverse(a);
     }
-    <Fixed<S, F> as MatrixFunctions>::pow(a, p)
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    let raws: Vec<S> = (0..n * n).map(|i| a.get(i / n, i % n).raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Pow { a: &raws, p: p.raw(), n }) {
+        Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => <Fixed<S, F> as MatrixFunctions>::pow(a, p),
+    }
 }

@@ -1151,6 +1151,9 @@ fn matrix_functions_are_bit_identical_to_0_6_5() {
     silence_panics();
     let n = count(120);
     let mut rng = Rng(0xF00D_0001);
+    // The four matrix functions are correctly rounded since 0.7.9 (0.6.7: within
+    // one unit), so a result may move by up to NEAR_UNITS; that the new value is the
+    // nearest one is the surface gate's job (verify/check_surface_samples.py, mpmath).
     let mut exp = Tally::new("matrix_exp");
     let mut sqrt = Tally::new("matrix_sqrt");
     let mut log = Tally::new("matrix_log");
@@ -1162,11 +1165,11 @@ fn matrix_functions_are_bit_identical_to_0_6_5() {
         let (om, nm) = (old_mat(d, d, &m), new_mat(d, d, &m));
         // I + M for the square root and the logarithm (near the identity)
         let (oi, ni) = (&OldMatrix::identity(d) + &om, &NewMatrix::<New>::identity(d) + &nm);
-        exp.check(fallible(|| of::matrix_exp(&om).map(|x| old_mraws(&x))), fallible(|| nf::matrix_exp(&nm).map(|x| new_mraws(&x))), &m);
-        sqrt.check(fallible(|| of::matrix_sqrt(&oi).map(|x| old_mraws(&x))), fallible(|| nf::matrix_sqrt(&ni).map(|x| new_mraws(&x))), &m);
-        log.check(fallible(|| of::matrix_log(&oi).map(|x| old_mraws(&x))), fallible(|| nf::matrix_log(&ni).map(|x| new_mraws(&x))), &m);
+        exp.check_near(fallible(|| of::matrix_exp(&om).map(|x| old_mraws(&x))), fallible(|| nf::matrix_exp(&nm).map(|x| new_mraws(&x))), &m);
+        sqrt.check_near(fallible(|| of::matrix_sqrt(&oi).map(|x| old_mraws(&x))), fallible(|| nf::matrix_sqrt(&ni).map(|x| new_mraws(&x))), &m);
+        log.check_near(fallible(|| of::matrix_log(&oi).map(|x| old_mraws(&x))), fallible(|| nf::matrix_log(&ni).map(|x| new_mraws(&x))), &m);
         let p = rng.raw(FRAC + 1);
-        pow.check(fallible(|| of::matrix_pow(&oi, raw::old(p)).map(|x| old_mraws(&x))), fallible(|| nf::matrix_pow(&ni, raw::new(p)).map(|x| new_mraws(&x))), &(&m, p));
+        pow.check_near(fallible(|| of::matrix_pow(&oi, raw::old(p)).map(|x| old_mraws(&x))), fallible(|| nf::matrix_pow(&ni, raw::new(p)).map(|x| new_mraws(&x))), &(&m, p));
     }
     for t in [&exp, &sqrt, &log, &pow] {
         t.report();

@@ -333,6 +333,10 @@ impl<C: Cap> Mpf<C> {
 
     pub fn is_exact(&self) -> bool { self.err.is_none() }
 
+    /// A certain `k` with `|x| < 2^k` for the exact value this stands for;
+    /// `None` for an exact zero.
+    pub fn mag_log2(&self) -> Option<i64> { top(sum(self.vb(), self.err)) }
+
     pub fn is_negative(&self) -> bool { self.neg && !self.is_zero() }
 
     pub fn err(&self) -> E { self.err }

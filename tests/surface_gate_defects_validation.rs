@@ -223,3 +223,46 @@ fn the_matrix_exponential_is_decided_on_ties_and_reports_overflow() {
     // e^20 is beyond Q16.16
     assert_eq!(matrix_exp(&FixedMatrix::from_slice(1, 1, &[R::from_int(20)])).err(), Some(OverflowDetected::TierOverflow));
 }
+
+#[test]
+fn the_matrix_square_root_is_the_nearest_value() {
+    use g_math::fixed_point::imperative::matrix_functions::matrix_sqrt;
+    type R = Fixed<i32, 16>;
+    let u = R::from_raw(1);
+    // sqrt([[4, 0], [0, 9]]) is exact
+    let d = FixedMatrix::from_slice(2, 2, &[R::from_int(4), R::ZERO, R::ZERO, R::from_int(9)]);
+    let r = matrix_sqrt(&d).expect("sqrt");
+    assert_eq!([r.get(0, 0).raw(), r.get(0, 1).raw(), r.get(1, 0).raw(), r.get(1, 1).raw()], [R::from_int(2).raw(), 0, 0, R::from_int(3).raw()]);
+    // sqrt([[1, u], [0, 1]]) = [[1, u / 2], [0, 1]]: exactly half a unit, ties toward +infinity
+    let t = FixedMatrix::from_slice(2, 2, &[R::one(), u, R::ZERO, R::one()]);
+    let r = matrix_sqrt(&t).expect("sqrt");
+    assert_eq!([r.get(0, 0).raw(), r.get(0, 1).raw(), r.get(1, 0).raw(), r.get(1, 1).raw()], [R::one().raw(), 1, 0, R::one().raw()]);
+    let t = FixedMatrix::from_slice(2, 2, &[R::one(), -u, R::ZERO, R::one()]);
+    assert_eq!(matrix_sqrt(&t).expect("sqrt").get(0, 1).raw(), 0);
+    // one entry: the scalar square root
+    let x = R::from_raw(123457);
+    assert_eq!(matrix_sqrt(&FixedMatrix::from_slice(1, 1, &[x])).expect("sqrt").get(0, 0).raw(), x.sqrt().raw());
+}
+
+#[test]
+fn the_matrix_logarithm_and_power_are_the_nearest_values() {
+    use g_math::fixed_point::imperative::matrix_functions::{matrix_log, matrix_pow};
+    type R = Fixed<i128, 64>;
+    // one entry: the scalar functions
+    let x = R::from_int(3) / R::from_int(2);
+    let m = FixedMatrix::from_slice(1, 1, &[x]);
+    assert_eq!(matrix_log(&m).expect("log").get(0, 0).raw(), x.ln().raw());
+    let third = R::one() / R::from_int(3);
+    assert_eq!(matrix_pow(&m, third).expect("pow").get(0, 0).raw(), x.pow(third).raw());
+    // log of the identity is exactly zero; log([[1, 1], [0, 1]]) = [[0, 1], [0, 0]]
+    let id = FixedMatrix::<R>::identity(3);
+    let l = matrix_log(&id).expect("log I");
+    for i in 0..9 { assert_eq!(l.get(i / 3, i % 3).raw(), 0); }
+    let j = FixedMatrix::from_slice(2, 2, &[R::one(), R::one(), R::ZERO, R::one()]);
+    let l = matrix_log(&j).expect("log");
+    assert_eq!([l.get(0, 0).raw(), l.get(0, 1).raw(), l.get(1, 0).raw(), l.get(1, 1).raw()], [0, R::one().raw(), 0, 0]);
+    // diag(4, 9)^(1/2) = diag(2, 3)
+    let d = FixedMatrix::from_slice(2, 2, &[R::from_int(4), R::ZERO, R::ZERO, R::from_int(9)]);
+    let r = matrix_pow(&d, R::one() / R::from_int(2)).expect("pow");
+    assert_eq!([r.get(0, 0).raw(), r.get(0, 1).raw(), r.get(1, 0).raw(), r.get(1, 1).raw()], [R::from_int(2).raw(), 0, 0, R::from_int(3).raw()]);
+}

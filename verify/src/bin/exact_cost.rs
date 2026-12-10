@@ -6,7 +6,7 @@
 //!
 //! Usage: `exact_cost`
 
-use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, MatrixFunctions};
+use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, matrix_log, matrix_pow, matrix_sqrt, MatrixFunctions};
 use g_math::fixed_point::imperative::{decompose, derived};
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, I256};
 use std::time::Instant;
@@ -62,6 +62,30 @@ macro_rules! suite {
                         let (pade, _) = time(|| <X as MatrixFunctions>::exp(&a).is_ok());
                         let (exact, ok) = time(|| matrix_exp(&a).is_ok());
                         println!("{:<9} exp {:<8} n={:<3} pade {:>10} certified {:>11} {} x{}", $label, kind, n, pade, exact, if ok { "ok " } else { "err" }, exact / pade.max(1));
+                    }
+                }
+                // the matrix square root beside the Denman-Beavers form it replaced:
+                // B B^T + I (positive definite) and I + B / 4 (not symmetric)
+                for n in [2usize, 3, 4, 8, 16] {
+                    let bm: Vec<X> = (0..n * n).map(|_| X::from_int((next() % 255) as i32 - 127) / X::from_int(256)).collect();
+                    let b = FixedMatrix::from_slice(n, n, &bm);
+                    let spd = &(&b * &b.transpose()) + &FixedMatrix::identity(n);
+                    let near = &FixedMatrix::identity(n) + &FixedMatrix::from_slice(n, n, &bm.iter().map(|x| *x / X::from_int(4)).collect::<Vec<_>>());
+                    for (kind, a) in [("spd", &spd), ("near I", &near)] {
+                        let (db, _) = time(|| <X as MatrixFunctions>::sqrt(a).is_ok());
+                        let (exact, ok) = time(|| matrix_sqrt(a).is_ok());
+                        println!("{:<9} sqrt {:<8} n={:<3} iter {:>10} certified {:>11} {} x{}", $label, kind, n, db, exact, if ok { "ok " } else { "err" }, exact / db.max(1));
+                        let (old, _) = time(|| <X as MatrixFunctions>::log(a).is_ok());
+                        let _ = g_math::fixed_point::imperative::verify_hook::take_exact();
+                        let t0 = Instant::now();
+                        let ok = matrix_log(a).is_ok();
+                        let exact = t0.elapsed().as_nanos();
+                        let st = g_math::fixed_point::imperative::verify_hook::take_exact();
+                        println!("{:<9} log  {:<8} n={:<3} iter {:>10} certified {:>11} {} x{} stage {:?}", $label, kind, n, old, exact, if ok { "ok " } else { "err" }, exact / old.max(1), st);
+                        let third = X::from_int(1) / X::from_int(3);
+                        let (old, _) = time(|| <X as MatrixFunctions>::pow(a, third).is_ok());
+                        let (exact, ok) = time(|| matrix_pow(a, third).is_ok());
+                        println!("{:<9} pow  {:<8} n={:<3} iter {:>10} certified {:>11} {} x{}", $label, kind, n, old, exact, if ok { "ok " } else { "err" }, exact / old.max(1));
                     }
                 }
                 for n in [2usize, 4, 6, 8, 10, 12] {
