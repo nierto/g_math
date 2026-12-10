@@ -151,26 +151,35 @@ pub(crate) trait Formula<T: FixedNum> {
 /// `Mpf` at growing capacities while any output is undecided. `Domain` and
 /// `Overflow` come from `Mpf` only.
 pub(crate) fn settle<T: FixedNum, G: Formula<T>>(g: &G) -> R<Vec<T::Storage>> {
+    let (r, _stage) = settle_staged::<T, G>(g);
+    #[cfg(gmath_verify)]
+    crate::fixed_point::imperative::verify_hook::record_exact(_stage);
+    r
+}
+
+/// `settle` and the stage that answered: 0 the compute tier, 1 to 7 the `Mpf`
+/// capacities in order, -1 none (undecided), -2 a domain or overflow answer.
+fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) {
     fn all<T: FixedNum, B: Num<T>>(v: R<Vec<B>>, tie: bool) -> R<Vec<T::Storage>> {
         v?.iter().map(|x| x.round(tie)).collect()
     }
-    if let Ok(r) = all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false) { return Ok(r); }
+    if let Ok(r) = all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false) { return (Ok(r), 0); }
     let bits = <T::Storage as WideInt>::BITS;
     macro_rules! attempt {
-        ($C:ty, $tie:expr) => {
+        ($C:ty, $tie:expr, $stage:expr) => {
             match all::<T, Mpf<$C>>(g.eval::<Mpf<$C>>(), $tie) {
-                Ok(r) => return Ok(r),
+                Ok(r) => return (Ok(r), $stage),
                 Err(MpfErr::Undecided) | Err(MpfErr::NearTie) => {}
-                Err(x) => return Err(x),
+                Err(x) => return (Err(x), -2),
             }
         };
     }
-    if bits <= 64 { attempt!(C2, false); }
-    if bits <= 128 { attempt!(C3, false); }
-    if bits <= 256 { attempt!(C5, false); }
-    attempt!(C9, false);
-    attempt!(C17, false);
-    attempt!(C33, false);
-    attempt!(C65, true);
-    Err(MpfErr::Undecided)
+    if bits <= 64 { attempt!(C2, false, 1); }
+    if bits <= 128 { attempt!(C3, false, 2); }
+    if bits <= 256 { attempt!(C5, false, 3); }
+    attempt!(C9, false, 4);
+    attempt!(C17, false, 5);
+    attempt!(C33, false, 6);
+    attempt!(C65, true, 7);
+    (Err(MpfErr::Undecided), -1)
 }

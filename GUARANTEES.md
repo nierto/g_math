@@ -579,17 +579,17 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Sphere::dimension` | Structural |  |  |  |
 | `Sphere::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `Sphere::norm` | Correctly rounded | nearest, ties toward +infinity | `manifold_compute_tier_validation.rs` |  |
-| `Sphere::exp_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
-| `Sphere::log_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
-| `Sphere::distance` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
-| `Sphere::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
+| `Sphere::exp_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `Sphere::log_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `Sphere::distance` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `Sphere::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `HyperbolicSpace::dimension` | Structural |  |  |  |
 | `HyperbolicSpace::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `HyperbolicSpace::norm` | Bounded | within 1 unit | `one_rounding_validation.rs` |  |
-| `HyperbolicSpace::exp_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
-| `HyperbolicSpace::log_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
-| `HyperbolicSpace::distance` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
-| `HyperbolicSpace::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs` | error |
+| `HyperbolicSpace::exp_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `HyperbolicSpace::log_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `HyperbolicSpace::distance` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `HyperbolicSpace::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SPDManifold::dimension` | Structural |  |  |  |
 | `SPDManifold::inner_product` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | panics (documented), no fallible form |
 | `SPDManifold::norm` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` |  |

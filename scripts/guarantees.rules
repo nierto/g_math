@@ -151,9 +151,9 @@ Geometry | - | projective_transform_homogeneous | deterministic | one case at 0 
 Geometry | - | cross_ratio_1d stereo_project stereo_unproject | rounded | nearest, ties toward +infinity | geometry_correct_rounding_validation.rs verify/src/bin/surface_samples.rs#cross_ratio_1d(
 Geometry | - | vector_bundle_curvature | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | lie_fiber_compute_tier_validation.rs
 Geometry | EuclideanSpace | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
-Geometry | Sphere | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs
+Geometry | Sphere | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#.exp_map(
 Geometry | Sphere | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
-Geometry | HyperbolicSpace | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs
+Geometry | HyperbolicSpace | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#.exp_map(
 Geometry | HyperbolicSpace | norm | bounded | within 1 unit | one_rounding_validation.rs
 Geometry | SPDManifold | inner_product norm exp_map parallel_transport | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | manifold_compute_tier_validation.rs
 Geometry | SPDManifold | log_map distance | bounded | within 1 unit | manifold_compute_tier_validation.rs

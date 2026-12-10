@@ -214,3 +214,25 @@ square root). `BOUND` gives each function's class as in the kernel gate;
 `None` means measured and printed only (the solvers and the condition
 number, whose error depends on the matrix). An error is accepted only where
 the exact result does not exist or does not fit, except for `REFUSAL_OK`.
+
+## Geometry samples
+
+```sh
+cd verify
+cargo build --release --bin geometry_samples
+target/release/geometry_samples 20261210 300 > /tmp/geometry.tsv
+python3 check_geometry_samples.py /tmp/geometry.tsv 4
+```
+
+The closed-form maps of `Sphere` and `HyperbolicSpace` (`distance`,
+`log_map`, `exp_map`, `parallel_transport`) at nine formats, on points near
+the manifold and on the degenerate inputs (the same point twice, the
+antipode, a zero tangent). The checker header lists the formula of each map;
+every component must be the nearest value.
+
+These maps round once through the exact tree evaluation and return the
+compute-tier result if no stage of it decides. The dump records which stage
+answered each call (`verify_hook::take_exact`, compiled only under
+`--cfg gmath_verify`), and the checker fails if any call was undecided: the
+fallback has to stay unused.
+

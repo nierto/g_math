@@ -36,3 +36,19 @@ pub(crate) fn record<C: WideInt>(c: C, shift: u32, decided: bool) {
 pub fn take() -> Vec<Settled> {
     CALLS.with(|v| core::mem::take(&mut *v.borrow_mut()))
 }
+
+thread_local! {
+    static EXACT: RefCell<Vec<i8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// One call of `exact::settle`: 0 when the compute tier decided, 1 to 7 for
+/// the `Mpf` capacity that did, -1 when no stage decided (the caller's
+/// fallback or error follows), -2 for a domain or overflow answer.
+pub(crate) fn record_exact(stage: i8) {
+    EXACT.with(|v| v.borrow_mut().push(stage));
+}
+
+/// The stages recorded on this thread since the last `take_exact`.
+pub fn take_exact() -> Vec<i8> {
+    EXACT.with(|v| core::mem::take(&mut *v.borrow_mut()))
+}
