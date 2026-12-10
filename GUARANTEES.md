@@ -29,14 +29,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 9 | 0 | 13 | 9 | 0 | 4 | 39 |
-| Geometry | 0 | 72 | 0 | 22 | 76 | 82 | 5 | 257 |
+| Geometry | 0 | 76 | 0 | 18 | 76 | 82 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **261** | **22** | **72** | **170** | **213** | **87** | **875** |
+| **All** | **50** | **265** | **22** | **68** | **170** | **213** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -593,10 +593,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SPDManifold::dimension` | Structural |  |  |  |
 | `SPDManifold::inner_product` | Correctly rounded | nearest, ties toward +infinity (the exact tree evaluation: elimination and products with a carried bound) | `verify/src/bin/geometry_samples.rs` | panics (documented), no fallible form |
 | `SPDManifold::norm` | Correctly rounded | nearest, ties toward +infinity (the exact tree evaluation: elimination and products with a carried bound) | `verify/src/bin/geometry_samples.rs` |  |
-| `SPDManifold::exp_map` | Bounded | within 1 unit (measured: about 2 components in 1,000 are not the nearest value; the matrix square root and exponential carry no certified bound) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
-| `SPDManifold::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
-| `SPDManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
-| `SPDManifold::parallel_transport` | Bounded | within 1 unit (measured: about 2 components in 1,000 are not the nearest value; the matrix square root and exponential carry no certified bound) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `SPDManifold::exp_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SPDManifold::log_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SPDManifold::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SPDManifold::parallel_transport` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `Grassmannian::dimension` | Structural |  |  |  |
 | `Grassmannian::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `Grassmannian::norm` | Correctly rounded | nearest, ties toward +infinity (gated inputs) | `manifold_compute_tier_validation.rs` |  |

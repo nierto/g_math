@@ -148,6 +148,8 @@ impl<T: FixedNum> Num<T> for Fast<T> {
 
     fn is_exact(&self) -> bool { self.err.is_none() }
 
+    fn err_log2(&self) -> Option<i64> { top(self.err) }
+
     fn half(self) -> Self {
         // exact unless the low bit is set: then half a unit
         let odd = self.v.bit(0);

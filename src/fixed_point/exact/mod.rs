@@ -58,6 +58,8 @@ pub(crate) trait Num<T: FixedNum>: Copy + Sized {
     /// A certain `k` with `|x| < 2^k` for the exact value this stands for
     /// (its bound included); `None` for an exact zero.
     fn mag_log2(&self) -> Option<i64>;
+    /// A certain `k` with the carried bound below `2^k`; `None` when exact.
+    fn err_log2(&self) -> Option<i64>;
     /// Whether the value carries no error.
     fn is_exact(&self) -> bool;
     /// `self / d` for a small positive count.
@@ -146,6 +148,7 @@ impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
     fn div_small(self, d: u64) -> R<Self> { Ok(self.div_u64(d)) }
     fn mag_log2(&self) -> Option<i64> { Mpf::mag_log2(self) }
     fn is_exact(&self) -> bool { Mpf::is_exact(self) }
+    fn err_log2(&self) -> Option<i64> { Mpf::err_log2(self) }
     fn round(&self, tie: bool) -> R<T::Storage> { self.round_to_raw::<T::Storage>(T::FRAC_BITS, tie) }
     fn round_int_even(&self, tie: bool) -> R<T::Storage> { self.round_to_raw_mode::<T::Storage>(0, tie, true) }
     fn atan(self) -> R<Self> { Mpf::atan(self) }

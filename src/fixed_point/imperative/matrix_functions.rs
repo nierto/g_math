@@ -354,7 +354,7 @@ pub(crate) mod exact_forms {
 
     type R<X> = Result<X, MpfErr>;
 
-    fn mat_mul<T: FixedNum, B: Num<T>>(a: &[B], b: &[B], n: usize) -> R<Vec<B>> {
+    pub(crate) fn mat_mul<T: FixedNum, B: Num<T>>(a: &[B], b: &[B], n: usize) -> R<Vec<B>> {
         let mut out = Vec::with_capacity(n * n);
         for i in 0..n {
             for j in 0..n {
@@ -390,7 +390,7 @@ pub(crate) mod exact_forms {
     }
 
     /// `exp(A)` for a matrix of backend values with `||A||_1 < 2^l` certain.
-    fn exp_num<T: FixedNum, B: Num<T>>(mut b: Vec<B>, n: usize, l: i64) -> R<Vec<B>> {
+    pub(crate) fn exp_num<T: FixedNum, B: Num<T>>(mut b: Vec<B>, n: usize, l: i64) -> R<Vec<B>> {
         {
             let identity = identity::<T, B>(n)?;
             let p = B::working_bits();
@@ -423,13 +423,13 @@ pub(crate) mod exact_forms {
             Ok(total)
         }
     }
-    fn identity<T: FixedNum, B: Num<T>>(n: usize) -> R<Vec<B>> {
+    pub(crate) fn identity<T: FixedNum, B: Num<T>>(n: usize) -> R<Vec<B>> {
         let (zero, one) = (B::int(0)?, B::int(1)?);
         Ok((0..n * n).map(|i| if i / n == i % n { one } else { zero }).collect())
     }
 
     /// A certain `q` with `||M||_1 < 2^-q` (`None` for an exact zero matrix).
-    fn norm_below<T: FixedNum, B: Num<T>>(m: &[B], n: usize) -> Option<i64> {
+    pub(crate) fn norm_below<T: FixedNum, B: Num<T>>(m: &[B], n: usize) -> Option<i64> {
         let top = m.iter().filter_map(|x| x.mag_log2()).max()?;
         Some(-(top + (usize::BITS - (n.max(1) - 1).leading_zeros()) as i64))
     }
@@ -466,7 +466,7 @@ pub(crate) mod exact_forms {
 
     /// The principal square root of a matrix of backend values with
     /// `||A||_1 < 2^l` certain (`Sqrt` has the derivation).
-    fn sqrt_num<T: FixedNum, B: Num<T>>(mut c: Vec<B>, n: usize, l: i64) -> R<Vec<B>> {
+    pub(crate) fn sqrt_num<T: FixedNum, B: Num<T>>(mut c: Vec<B>, n: usize, l: i64) -> R<Vec<B>> {
         {
             use crate::fixed_point::imperative::derived::exact_forms::solve;
             let t = l.div_euclid(2);
@@ -477,6 +477,7 @@ pub(crate) mod exact_forms {
             let want = ((p as u64).isqrt() as i64).max(2);
             let mut z = id.clone();
             let mut best: Option<(i64, Vec<B>, Vec<B>)> = None; // q, Z, Y
+            let mut stalled = 0;
             for _ in 0..64 {
                 let cz = mat_mul::<T, B>(&c, &z, n)?;
                 let inv = solve::<T, B>(&cz, &id, n, n)?;
@@ -485,6 +486,15 @@ pub(crate) mod exact_forms {
                 for i in 0..n { y[i * n + i] = y[i * n + i].sub(id[i * n + i])?; }
                 let q = match norm_below::<T, B>(&y, n) { Some(q) => q, None => i64::MAX };
                 let improved = best.as_ref().map_or(true, |b| q > b.0);
+                // ||Y|| not below 1 while Y is known to a small bound, twenty
+                // steps running: the iteration is not converging (an eigenvalue
+                // on the negative axis), and more precision will not change it
+                if q < 1 && y.iter().all(|x| x.err_log2().map_or(true, |e| e < -8)) {
+                    stalled += 1;
+                    if stalled >= 20 { return Err(MpfErr::Unsupported); }
+                } else {
+                    stalled = 0;
+                }
                 if improved { best = Some((q, z.clone(), y)); }
                 if q >= want || (!improved && best.as_ref().map_or(false, |b| b.0 >= 1)) { break; }
             }
@@ -516,7 +526,7 @@ pub(crate) mod exact_forms {
     /// bound, so certain), then `log(I + Y) = sum (-1)^(k+1) Y^k / k`, whose
     /// terms beyond degree `m` sum to at most
     /// `||Y||^(m+1) / ((m+1)(1 - ||Y||)) <= 2^(1 - q(m+1))`.
-    fn log_num<T: FixedNum, B: Num<T>>(a: Vec<B>, n: usize) -> R<Vec<B>> {
+    pub(crate) fn log_num<T: FixedNum, B: Num<T>>(a: Vec<B>, n: usize) -> R<Vec<B>> {
         let id = identity::<T, B>(n)?;
         let p = B::working_bits();
         let want = ((p as u64).isqrt() as i64 / 3).max(2);

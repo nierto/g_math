@@ -49,7 +49,7 @@ from mpmath import mp, mpf
 
 ALLOW_UNDECIDED = set()
 # maps reported but not held to the nearest value (their class is "within 1 unit")
-MEASURED_ONLY = ("spd_exp", "spd_log", "spd_distance", "spd_transport", "son_")
+MEASURED_ONLY = ("son_",)
 
 
 def twos(text):
@@ -387,7 +387,8 @@ def check(line):
             slack = mpmath.ldexp(abs(u) + 1, -(mp.prec - 64))
             targets.append(None if (t - n < slack or n + 1 - t < slack) else n)
             units.append(u)
-    fits = all(t is None or lo <= t <= hi for t in targets)
+    # a value far beyond the word has no target (its slack exceeds a unit): judge it by magnitude
+    fits = all(t is None or lo <= t <= hi for t in targets) and all(lo - 1 < u < hi + 1 for u in units)
     if refused:
         return key, ("ok" if not fits else "wrong"), ("" if not fits else f"{where}: {result} where the value fits"), 0, 0, 0
     if not fits:

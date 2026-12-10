@@ -187,9 +187,18 @@ macro_rules! suite {
                         let n = 2 + r.below(2) as usize;
                         let spd = SPDManifold { n };
                         let pack = |m: &FixedMatrix<X>| -> V { V::from_slice(&(0..n).flat_map(|i| (i..n).map(move |j| (i, j))).map(|(i, j)| m.get(i, j)).collect::<Vec<_>>()) };
+                        // one case in three is ill-conditioned: the last row of B and the
+                        // last diagonal unit scaled down (condition number to about 4^j)
+                        let ill = if r.below(3) == 0 && F >= 10 { 1 + r.below(((F / 2 - 3) as u64).min(12)) as u32 } else { 0 };
                         let point = |r: &mut Rng| -> V {
-                            let b = FixedMatrix::from_slice(n, n, vec_of(r, n * n, F).as_slice());
-                            pack(&(&(&b * &b.transpose()) + &FixedMatrix::identity(n)))
+                            let mut e = vec_of(r, n * n, F);
+                            let mut d = FixedMatrix::<X>::identity(n);
+                            if ill > 0 {
+                                for j in 0..n { e.as_mut_slice()[(n - 1) * n + j] = X::from_raw(e[(n - 1) * n + j].raw().shr_bits(ill)); }
+                                d.set(n - 1, n - 1, X::from_raw(X::one().raw().shr_bits(2 * ill)));
+                            }
+                            let b = FixedMatrix::from_slice(n, n, e.as_slice());
+                            pack(&(&(&b * &b.transpose()) + &d))
                         };
                         let (p, q) = (point(&mut r), point(&mut r));
                         let dim = n * (n + 1) / 2;

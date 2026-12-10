@@ -849,53 +849,77 @@ where
             .expect("SPDManifold::norm exceeds the storage range")
     }
 
-    /// `P^1/2 expm(P^-1/2 V P^-1/2) P^1/2`: square root, inverse, products
-    /// and exponential all at the compute tier, one rounding per entry.
-    /// (Before 0.6.4 P^1/2 and its inverse were rounded to storage, and the
-    /// products and expm rounded in between: about six matrix roundings.)
+    /// `P^1/2 expm(P^-1/2 V P^-1/2) P^1/2`, correctly rounded per entry (nearest, ties
+    /// toward +infinity): one evaluation on the certified matrix functions
+    /// through the exact tree evaluation (`exact_forms::Spd`). Where no
+    /// precision reaches the certificate (not observed) the compute-tier form
+    /// answers, within 1 unit. (Through 0.7.8: the compute-tier form.)
     fn exp_map(
         &self,
         base: &FixedVector<Fixed<S, F>>,
         tangent: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        let (sqrt_p, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(base, self.n))?;
-        let v = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(tangent, self.n));
-        let inner = inv_sqrt_p.try_mat_mul(&v)?.try_mat_mul(&inv_sqrt_p)?;
-        let result = sqrt_p.try_mat_mul(&matrix_exp_compute(&inner)?)?.try_mat_mul(&sqrt_p)?;
-        Ok(sym_to_vec(&down_matrix(&result)?))
+        cholesky_decompose(&vec_to_sym(base, self.n))?;
+        exact_forms::spd_map(self.n, exact_forms::SpdMap::Exp, base, tangent, None, || {
+            let (sqrt_p, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(base, self.n))?;
+            let v = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(tangent, self.n));
+            let inner = inv_sqrt_p.try_mat_mul(&v)?.try_mat_mul(&inv_sqrt_p)?;
+            let result = sqrt_p.try_mat_mul(&matrix_exp_compute(&inner)?)?.try_mat_mul(&sqrt_p)?;
+            Ok(sym_to_vec(&down_matrix(&result)?))
+        })
     }
 
-    /// `P^1/2 logm(P^-1/2 Q P^-1/2) P^1/2`, all at the compute tier, one
-    /// rounding per entry.
+    /// `P^1/2 logm(P^-1/2 Q P^-1/2) P^1/2`, correctly rounded per entry (nearest, ties
+    /// toward +infinity): one evaluation on the certified matrix functions
+    /// through the exact tree evaluation (`exact_forms::Spd`). Where no
+    /// precision reaches the certificate (not observed) the compute-tier form
+    /// answers, within 1 unit. (Through 0.7.8: the compute-tier form.)
     fn log_map(
         &self,
         base: &FixedVector<Fixed<S, F>>,
         target: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        let (sqrt_p, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(base, self.n))?;
-        let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(target, self.n));
-        let inner = inv_sqrt_p.try_mat_mul(&q)?.try_mat_mul(&inv_sqrt_p)?;
-        let result = sqrt_p.try_mat_mul(&matrix_log_compute(&inner)?)?.try_mat_mul(&sqrt_p)?;
-        Ok(sym_to_vec(&down_matrix(&result)?))
+        cholesky_decompose(&vec_to_sym(base, self.n))?;
+        if base.as_slice().iter().zip(target.as_slice()).all(|(a, b)| a.raw() == b.raw()) && base.len() == target.len() {
+            return Ok(FixedVector::new(base.len()));
+        }
+        exact_forms::spd_map(self.n, exact_forms::SpdMap::Log, base, target, None, || {
+            let (sqrt_p, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(base, self.n))?;
+            let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(target, self.n));
+            let inner = inv_sqrt_p.try_mat_mul(&q)?.try_mat_mul(&inv_sqrt_p)?;
+            let result = sqrt_p.try_mat_mul(&matrix_log_compute(&inner)?)?.try_mat_mul(&sqrt_p)?;
+            Ok(sym_to_vec(&down_matrix(&result)?))
+        })
     }
 
-    /// `||logm(P^-1/2 Q P^-1/2)||_F` (= `||log_P(Q)||_P`): the matrix log at
-    /// the compute tier, its sum of squares exact, the root at the compute
-    /// tier, one rounding. (Before 0.6.4 it rounded log_P(Q), P⁻¹ and the
-    /// trace to storage before the root.)
+    /// `||logm(P^-1/2 Q P^-1/2)||_F` (= `||log_P(Q)||_P`), correctly rounded (nearest, ties
+    /// toward +infinity): one evaluation on the certified matrix functions
+    /// through the exact tree evaluation (`exact_forms::Spd`). Where no
+    /// precision reaches the certificate (not observed) the compute-tier form
+    /// answers, within 1 unit. (Through 0.7.8: the compute-tier form.)
     fn distance(
         &self,
         p: &FixedVector<Fixed<S, F>>,
         q: &FixedVector<Fixed<S, F>>,
     ) -> Result<Fixed<S, F>, OverflowDetected> {
-        let (_, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(p, self.n))?;
-        let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(q, self.n));
-        let log_inner = matrix_log_compute(&inv_sqrt_p.try_mat_mul(&q)?.try_mat_mul(&inv_sqrt_p)?)?;
-        down(sqrt_c(frobenius_sq_c(&log_inner)?))
+        cholesky_decompose(&vec_to_sym(p, self.n))?;
+        if p.len() == q.len() && p.as_slice().iter().zip(q.as_slice()).all(|(a, b)| a.raw() == b.raw()) {
+            return Ok(Fixed::ZERO);
+        }
+        let d = exact_forms::spd_map(self.n, exact_forms::SpdMap::Distance, p, q, None, || {
+            let (_, inv_sqrt_p) = Self::sqrt_and_inv_sqrt(&vec_to_sym(p, self.n))?;
+            let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(q, self.n));
+            let log_inner = matrix_log_compute(&inv_sqrt_p.try_mat_mul(&q)?.try_mat_mul(&inv_sqrt_p)?)?;
+            Ok(FixedVector::from_slice(&[down(sqrt_c(frobenius_sq_c(&log_inner)?))?]))
+        })?;
+        Ok(d[0])
     }
 
-    /// `E V Eᵀ` with `E = (Q P⁻¹)^1/2`: inverse, product, square root and
-    /// transport at the compute tier, one rounding per entry.
+    /// `E V Eᵀ` with `E = (Q P⁻¹)^1/2`, correctly rounded per entry (nearest, ties
+    /// toward +infinity): one evaluation on the certified matrix functions
+    /// through the exact tree evaluation (`exact_forms::Spd`). Where no
+    /// precision reaches the certificate (not observed) the compute-tier form
+    /// answers, within 1 unit. (Through 0.7.8: the compute-tier form.)
     fn parallel_transport(
         &self,
         base: &FixedVector<Fixed<S, F>>,
@@ -904,11 +928,13 @@ where
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         let p = vec_to_sym(base, self.n);
         cholesky_decompose(&p)?;
-        let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(target, self.n));
-        let v = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(tangent, self.n));
-        let e = matrix_sqrt_compute(&q.try_mat_mul(&Self::inverse_compute(&p)?)?)?;
-        let result = e.try_mat_mul(&v)?.try_mat_mul(&e.transpose())?;
-        Ok(sym_to_vec(&down_matrix(&result)?))
+        exact_forms::spd_map(self.n, exact_forms::SpdMap::Transport, base, target, Some(tangent), || {
+            let q = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(target, self.n));
+            let v = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(tangent, self.n));
+            let e = matrix_sqrt_compute(&q.try_mat_mul(&Self::inverse_compute(&p)?)?)?;
+            let result = e.try_mat_mul(&v)?.try_mat_mul(&e.transpose())?;
+            Ok(sym_to_vec(&down_matrix(&result)?))
+        })
     }
 }
 
@@ -1653,6 +1679,78 @@ mod exact_forms {
             Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
             Err(_) => None,
         }
+    }
+
+    /// The SPD maps on the certified matrix functions (`matrix_functions::
+    /// exact_forms`), each one evaluation with one rounding. `p`, `x`, `v` are
+    /// full `n x n` matrices, row-major; the output is the upper triangle row
+    /// by row (the distance: one value).
+    ///
+    /// - `Exp`: `R expm(R^-1 X R^-1) R` with `R = P^(1/2)`
+    /// - `Log`: `R logm(R^-1 X R^-1) R`
+    /// - `Distance`: `||logm(R^-1 X R^-1)||_F`
+    /// - `Transport`: `E V E^T` with `E = (X P^-1)^(1/2)`
+    #[derive(Clone, Copy, PartialEq)]
+    pub(super) enum SpdMap { Exp, Log, Distance, Transport }
+    pub(super) struct Spd<'a, S> { pub p: &'a [S], pub x: &'a [S], pub v: &'a [S], pub n: usize, pub map: SpdMap }
+    impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for Spd<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
+            use crate::fixed_point::imperative::derived::exact_forms::{solve, words as matrix_words};
+            use crate::fixed_point::imperative::matrix_functions::exact_forms::{exp_num, identity, log_num, mat_mul, norm_below, sqrt_num};
+            let n = self.n;
+            let p = matrix_words::<Fixed<S, F>, B>(self.p)?;
+            let x = matrix_words::<Fixed<S, F>, B>(self.x)?;
+            let id = identity::<Fixed<S, F>, B>(n)?;
+            let mul = |a: &[B], b: &[B]| mat_mul::<Fixed<S, F>, B>(a, b, n);
+            let upper = |m: Vec<B>| -> Vec<B> { (0..n).flat_map(|i| (i..n).map(move |j| (i, j))).map(|(i, j)| m[i * n + j]).collect() };
+            if self.map == SpdMap::Transport {
+                // X P^-1 = (P^-1 X)^T for symmetric P and X
+                let pix = solve::<Fixed<S, F>, B>(&p, &x, n, n)?;
+                let m: Vec<B> = (0..n * n).map(|k| pix[(k % n) * n + k / n]).collect();
+                let l = -norm_below::<Fixed<S, F>, B>(&m, n).ok_or(MpfErr::Undecided)?;
+                let e = sqrt_num::<Fixed<S, F>, B>(m, n, l)?;
+                let et: Vec<B> = (0..n * n).map(|k| e[(k % n) * n + k / n]).collect();
+                let v = matrix_words::<Fixed<S, F>, B>(self.v)?;
+                return Ok(upper(mul(&mul(&e, &v)?, &et)?));
+            }
+            let l = -norm_below::<Fixed<S, F>, B>(&p, n).ok_or(MpfErr::Undecided)?;
+            let r = sqrt_num::<Fixed<S, F>, B>(p, n, l)?;
+            let ri = solve::<Fixed<S, F>, B>(&r, &id, n, n)?;
+            let inner = mul(&mul(&ri, &x)?, &ri)?;
+            match self.map {
+                SpdMap::Exp => {
+                    let e = match norm_below::<Fixed<S, F>, B>(&inner, n) {
+                        None => id,
+                        Some(q) => exp_num::<Fixed<S, F>, B>(inner, n, -q)?,
+                    };
+                    Ok(upper(mul(&mul(&r, &e)?, &r)?))
+                }
+                SpdMap::Log => {
+                    let lg = log_num::<Fixed<S, F>, B>(inner, n)?;
+                    Ok(upper(mul(&mul(&r, &lg)?, &r)?))
+                }
+                _ => {
+                    let lg = log_num::<Fixed<S, F>, B>(inner, n)?;
+                    Ok(vec![dot::<S, F, B>(&lg, &lg)?.sqrt()?])
+                }
+            }
+        }
+    }
+
+    /// An SPD map through the exact evaluation, `fallback` where it did not
+    /// decide.
+    pub(super) fn spd_map<S: Storage, const F: u32>(
+        n: usize, map: SpdMap, base: &FixedVector<Fixed<S, F>>, x: &FixedVector<Fixed<S, F>>, v: Option<&FixedVector<Fixed<S, F>>>,
+        fallback: impl FnOnce() -> Result<FixedVector<Fixed<S, F>>, OverflowDetected>,
+    ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected>
+    where Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions {
+        let full = |x: &FixedVector<Fixed<S, F>>| -> Vec<S> {
+            let m = vec_to_sym(x, n);
+            (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| m.get(i, j).raw()).collect()
+        };
+        let (p, xw) = (full(base), full(x));
+        let vw = v.map(full).unwrap_or_default();
+        settled(&Spd { p: &p, x: &xw, v: &vw, n, map }, fallback)
     }
 
     /// Sphere: the angle `atan2(sqrt(pp qq - c^2), c)`.

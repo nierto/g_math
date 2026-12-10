@@ -337,6 +337,9 @@ impl<C: Cap> Mpf<C> {
     /// `None` for an exact zero.
     pub fn mag_log2(&self) -> Option<i64> { top(sum(self.vb(), self.err)) }
 
+    /// A certain `k` with the error bound below `2^k`; `None` when exact.
+    pub fn err_log2(&self) -> Option<i64> { top(self.err) }
+
     pub fn is_negative(&self) -> bool { self.neg && !self.is_zero() }
 
     pub fn err(&self) -> E { self.err }

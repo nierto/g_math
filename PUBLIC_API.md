@@ -699,10 +699,10 @@ The manifold of n×n symmetric positive-definite matrices.
 | `dimension` |  |
 | `inner_product` | `tr(P⁻¹ U P⁻¹ V)`, correctly rounded (nearest, ties toward +infinity): the value is rational in the entries, evaluated through the exact tree evaluation (elimination and products with a carried bound, growing precision near a rounding boundary). |
 | `norm` | `sqrt(tr((P⁻¹ V)^2))`, correctly rounded through the exact tree evaluation, as [`inner_product`](Manifold::inner_product). |
-| `exp_map` | `P^1/2 expm(P^-1/2 V P^-1/2) P^1/2`: square root, inverse, products and exponential all at the compute tier, one rounding per entry. |
-| `log_map` | `P^1/2 logm(P^-1/2 Q P^-1/2) P^1/2`, all at the compute tier, one rounding per entry. |
-| `distance` | `\|\|logm(P^-1/2 Q P^-1/2)\|\|_F` (= `\|\|log_P(Q)\|\|_P`): the matrix log at the compute tier, its sum of squares exact, the root at the compute tier, one rounding. |
-| `parallel_transport` | `E V Eᵀ` with `E = (Q P⁻¹)^1/2`: inverse, product, square root and transport at the compute tier, one rounding per entry. |
+| `exp_map` | `P^1/2 expm(P^-1/2 V P^-1/2) P^1/2`, correctly rounded per entry (nearest, ties toward +infinity): one evaluation on the certified matrix functions through the exact tree evaluation (`exact_forms::Spd`). |
+| `log_map` | `P^1/2 logm(P^-1/2 Q P^-1/2) P^1/2`, correctly rounded per entry (nearest, ties toward +infinity): one evaluation on the certified matrix functions through the exact tree evaluation (`exact_forms::Spd`). |
+| `distance` | `\|\|logm(P^-1/2 Q P^-1/2)\|\|_F` (= `\|\|log_P(Q)\|\|_P`), correctly rounded (nearest, ties toward +infinity): one evaluation on the certified matrix functions through the exact tree evaluation (`exact_forms::Spd`). |
+| `parallel_transport` | `E V Eᵀ` with `E = (Q P⁻¹)^1/2`, correctly rounded per entry (nearest, ties toward +infinity): one evaluation on the certified matrix functions through the exact tree evaluation (`exact_forms::Spd`). |
 
 ### Grassmannian
 

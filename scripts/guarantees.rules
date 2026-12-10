@@ -156,8 +156,7 @@ Geometry | Sphere | norm | rounded | nearest, ties toward +infinity | manifold_c
 Geometry | HyperbolicSpace | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#.exp_map(
 Geometry | HyperbolicSpace | norm | bounded | within 1 unit | one_rounding_validation.rs
 Geometry | SPDManifold | inner_product norm | rounded | nearest, ties toward +infinity (the exact tree evaluation: elimination and products with a carried bound) | verify/src/bin/geometry_samples.rs#SPDManifold
-Geometry | SPDManifold | exp_map parallel_transport | bounded | within 1 unit (measured: about 2 components in 1,000 are not the nearest value; the matrix square root and exponential carry no certified bound) | verify/src/bin/geometry_samples.rs#SPDManifold manifold_compute_tier_validation.rs
-Geometry | SPDManifold | log_map distance | bounded | within 1 unit | manifold_compute_tier_validation.rs verify/src/bin/geometry_samples.rs#SPDManifold
+Geometry | SPDManifold | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | verify/src/bin/geometry_samples.rs#SPDManifold
 Geometry | Grassmannian | norm distance | rounded | nearest, ties toward +infinity (gated inputs) | manifold_compute_tier_validation.rs
 Geometry | Grassmannian | exp_map log_map parallel_transport | bounded | within 1 unit | manifold_compute_tier_validation.rs
 Geometry | StiefelManifold | norm log_map distance | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | manifold_compute_tier_validation.rs

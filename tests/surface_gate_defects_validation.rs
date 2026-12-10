@@ -266,3 +266,58 @@ fn the_matrix_logarithm_and_power_are_the_nearest_values() {
     let r = matrix_pow(&d, R::one() / R::from_int(2)).expect("pow");
     assert_eq!([r.get(0, 0).raw(), r.get(0, 1).raw(), r.get(1, 0).raw(), r.get(1, 1).raw()], [R::from_int(2).raw(), 0, 0, R::from_int(3).raw()]);
 }
+
+#[test]
+fn a_matrix_with_an_eigenvalue_on_the_negative_axis_is_answered_as_before() {
+    // no principal root or logarithm: the certificate is never reached, the
+    // evaluation gives up after twenty steps (it took 180 ms at order 8 before
+    // that test) and the previous iteration's error is returned
+    use g_math::fixed_point::imperative::matrix_functions::{matrix_log, matrix_sqrt};
+    type R = Fixed<i128, 64>;
+    let n = 8;
+    let mut e = vec![R::ZERO; n * n];
+    for i in 0..n { e[i * n + i] = if i == 0 { -R::one() } else { R::from_int(2) }; if i + 1 < n { e[i * n + i + 1] = R::one() / R::from_int(4); } }
+    let m = FixedMatrix::from_slice(n, n, &e);
+    let t = std::time::Instant::now();
+    assert!(matrix_sqrt(&m).is_err());
+    assert!(matrix_log(&m).is_err());
+    assert!(t.elapsed().as_millis() < 2000, "a non-converging input must be given up early");
+}
+
+#[test]
+fn the_spd_maps_on_commuting_points_are_the_nearest_values() {
+    // diagonal points: the maps act entry by entry, so the scalar functions give the values
+    use g_math::fixed_point::imperative::manifold::{Manifold, SPDManifold};
+    type R = Fixed<i128, 64>;
+    let spd = SPDManifold { n: 2 };
+    let p = FixedVector::from_slice(&[R::from_int(4), R::ZERO, R::from_int(9)]);
+    let q = FixedVector::from_slice(&[R::from_int(1), R::ZERO, R::from_int(9)]);
+    // log_P(Q) = diag(4 ln(1/4), 0); distance = |ln(1/4)| = 2 ln 2
+    let l = spd.log_map(&p, &q).expect("log");
+    let quarter = R::one() / R::from_int(4);
+    let want = FixedVector::from_slice(&[quarter.ln(), R::ZERO, R::ZERO]);
+    assert!((l[0] - R::from_int(4) * want[0]).raw().unsigned_abs() <= 4, "{l:?}");
+    assert_eq!([l[1].raw(), l[2].raw()], [0, 0]);
+    let d = spd.distance(&p, &q).expect("distance");
+    assert!((d - R::from_int(2) * R::from_int(2).ln()).raw().unsigned_abs() <= 2, "{d:?}");
+    // exp_P(0) = P, exactly; a point and itself
+    let zero = FixedVector::from_slice(&[R::ZERO; 3]);
+    assert_eq!(spd.exp_map(&p, &zero).expect("exp").as_slice(), p.as_slice());
+    assert_eq!(spd.distance(&p, &p).expect("distance").raw(), 0);
+    assert_eq!(spd.log_map(&p, &p).expect("log").as_slice(), zero.as_slice());
+    // transport from P to Q of V = diag(1, 1): E = diag(1/2, 1), E V E = diag(1/4, 1), exact
+    let v = FixedVector::from_slice(&[R::one(), R::ZERO, R::one()]);
+    let t = spd.parallel_transport(&p, &q, &v).expect("transport");
+    assert_eq!([t[0].raw(), t[1].raw(), t[2].raw()], [quarter.raw(), 0, R::one().raw()]);
+}
+
+#[test]
+fn the_spd_exponential_on_an_ill_conditioned_point() {
+    // through 0.7.8: [3271310, 3270113, 3270064], 1,096 units from the exact
+    // value (mpmath: 3270216.374, 3269017.372, 3269017.372)
+    use g_math::fixed_point::imperative::manifold::{Manifold, SPDManifold};
+    type R = Fixed<i32, 10>;
+    let v = |r: [i32; 3]| FixedVector::from_slice(&[R::from_raw(r[0]), R::from_raw(r[1]), R::from_raw(r[2])]);
+    let e = SPDManifold { n: 2 }.exp_map(&v([1202, 1, 1]), &v([13, 15, 15])).expect("exp");
+    assert_eq!([e[0].raw(), e[1].raw(), e[2].raw()], [3270216, 3269017, 3269017]);
+}
