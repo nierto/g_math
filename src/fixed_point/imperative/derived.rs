@@ -126,14 +126,13 @@ pub fn condition_number_1<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    use super::compute_matrix::{compute_lu_decompose, ComputeMatrix};
     use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
     assert!(a.is_square(), "condition_number_1: matrix must be square");
-    // singular at the compute tier: the answer of 0.7.8, without the exact stage
-    compute_lu_decompose(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(a))?;
+    // (No compute-tier factorisation first: on a coarse format it reported
+    // matrices as singular that are not; the exact stage sees a singular
+    // matrix as a column of exact zeros.)
     let n = a.rows();
-    let raws: Vec<S> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| a.get(i, j).raw()).collect();
-    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Cond1 { a: &raws, n }) {
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Cond1 { a: &square_raws(a), n }) {
         Ok(v) => Ok(Fixed::from_raw(v[0])),
         Err(MpfErr::Domain) => Err(OverflowDetected::DivisionByZero),
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
@@ -168,49 +167,111 @@ mod exact_forms {
         Ok(best)
     }
 
-    /// The inverse by Gauss-Jordan elimination. The pivot of a column is an
-    /// entry whose sign is certain (so it is not zero), the largest of those
-    /// that can be compared; a column with none is `Domain` when every entry
-    /// is exactly zero and `Undecided` otherwise.
-    fn inverse<T: FixedNum, B: Num<T>>(a: &[B], n: usize) -> R<Vec<B>> {
-        let (zero, one) = (B::int(0)?, B::int(1)?);
-        let w = 2 * n;
+    /// The row of a pivot for column `c` among rows `from..n` of the `n`-row
+    /// matrix `m` of width `w`: an entry whose sign is certain (so it is not
+    /// zero), the largest of those that can be compared. A column with none is
+    /// `Domain` when every entry is exactly zero and `Undecided` otherwise.
+    fn pivot_row<T: FixedNum, B: Num<T>>(m: &[B], n: usize, w: usize, c: usize, from: usize) -> R<usize> {
+        let mut pivot: Option<usize> = None;
+        let mut all_zero = true;
+        for r in from..n {
+            let x = m[r * w + c];
+            if !x.is_exact_zero() { all_zero = false; }
+            if !x.sign_certain() || x.is_exact_zero() { continue; }
+            pivot = Some(match pivot {
+                None => r,
+                Some(p) => {
+                    let d = x.abs().sub(m[p * w + c].abs())?;
+                    if d.sign_certain() && !d.is_negative() { r } else { p }
+                }
+            });
+        }
+        pivot.ok_or(if all_zero { MpfErr::Domain } else { MpfErr::Undecided })
+    }
+
+    /// `X` with `A X = R` for an `n x n` matrix `a` and `k` right-hand
+    /// columns `rhs` (both row-major), returned row-major `n x k`.
+    ///
+    /// A backend with exact arithmetic runs fraction-free (Bareiss-Jordan)
+    /// elimination: every intermediate is a minor of `[A | R]`, the diagonal
+    /// ends as the determinant, and each unknown is one quotient, exact when
+    /// the unknown is a binary fraction, so a solution on a rounding boundary
+    /// is decided. The compute tier runs ordinary Gauss-Jordan elimination,
+    /// whose intermediates stay of the size of the solution.
+    fn solve<T: FixedNum, B: Num<T>>(a: &[B], rhs: &[B], n: usize, k: usize) -> R<Vec<B>> {
+        let w = n + k;
         let mut m: Vec<B> = Vec::with_capacity(n * w);
         for i in 0..n {
             m.extend_from_slice(&a[i * n..(i + 1) * n]);
-            for j in 0..n { m.push(if i == j { one } else { zero }); }
+            m.extend_from_slice(&rhs[i * k..(i + 1) * k]);
         }
-        for c in 0..n {
-            let mut pivot: Option<usize> = None;
-            let mut all_zero = true;
-            for r in c..n {
-                let x = m[r * w + c];
-                if !x.is_exact_zero() { all_zero = false; }
-                if !x.sign_certain() || x.is_exact_zero() { continue; }
-                pivot = Some(match pivot {
-                    None => r,
-                    Some(p) => {
-                        let d = x.abs().sub(m[p * w + c].abs())?;
-                        if d.sign_certain() && !d.is_negative() { r } else { p }
+        let mut out = Vec::with_capacity(n * k);
+        if B::exact_arithmetic() {
+            let mut prev = B::int(1)?;
+            for c in 0..n {
+                let p = pivot_row::<T, B>(&m, n, w, c, c)?;
+                if p != c {
+                    for j in 0..w { m.swap(c * w + j, p * w + j); }
+                }
+                let pc = m[c * w + c];
+                for r in 0..n {
+                    if r == c { continue; }
+                    let f = m[r * w + c];
+                    for j in 0..w {
+                        if j == c { continue; }
+                        m[r * w + j] = m[r * w + j].mul(pc)?.sub(f.mul(m[c * w + j])?)?.div(prev)?;
                     }
-                });
+                    m[r * w + c] = B::int(0)?;
+                }
+                prev = pc;
             }
-            let Some(p) = pivot else { return Err(if all_zero { MpfErr::Domain } else { MpfErr::Undecided }) };
-            if p != c {
-                for k in 0..w { m.swap(c * w + k, p * w + k); }
+            for i in 0..n {
+                for j in 0..k { out.push(m[i * w + n + j].div(m[i * w + i])?); }
             }
-            let inv = one.div(m[c * w + c])?;
-            for k in 0..w { m[c * w + k] = m[c * w + k].mul(inv)?; }
-            for r in 0..n {
-                if r == c { continue; }
-                let f = m[r * w + c];
-                if f.is_exact_zero() { continue; }
-                for k in 0..w { m[r * w + k] = m[r * w + k].sub(f.mul(m[c * w + k])?)?; }
+        } else {
+            let one = B::int(1)?;
+            for c in 0..n {
+                let p = pivot_row::<T, B>(&m, n, w, c, c)?;
+                if p != c {
+                    for j in 0..w { m.swap(c * w + j, p * w + j); }
+                }
+                let inv = one.div(m[c * w + c])?;
+                for j in 0..w { m[c * w + j] = m[c * w + j].mul(inv)?; }
+                for r in 0..n {
+                    if r == c { continue; }
+                    let f = m[r * w + c];
+                    if f.is_exact_zero() { continue; }
+                    for j in 0..w { m[r * w + j] = m[r * w + j].sub(f.mul(m[c * w + j])?)?; }
+                }
             }
+            for i in 0..n { out.extend_from_slice(&m[i * w + n..(i + 1) * w]); }
         }
-        let mut out = Vec::with_capacity(n * n);
-        for i in 0..n { out.extend_from_slice(&m[i * w + n..(i + 1) * w]); }
         Ok(out)
+    }
+
+    fn identity<T: FixedNum, B: Num<T>>(n: usize) -> R<Vec<B>> {
+        let (zero, one) = (B::int(0)?, B::int(1)?);
+        Ok((0..n * n).map(|i| if i / n == i % n { one } else { zero }).collect())
+    }
+
+    fn words<T: FixedNum, B: Num<T>>(raws: &[T::Storage]) -> R<Vec<B>> {
+        raws.iter().map(|&x| B::from_word(x, T::FRAC_BITS)).collect()
+    }
+
+    /// `x` with `A x = b`.
+    pub(super) struct Solve<'a, S> { pub a: &'a [S], pub b: &'a [S], pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Solve<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            solve::<T, B>(&words::<T, B>(self.a)?, &words::<T, B>(self.b)?, self.n, 1)
+        }
+    }
+
+    /// `A^-1`, row-major.
+    pub(super) struct Inverse<'a, S> { pub a: &'a [S], pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Inverse<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            solve::<T, B>(&words::<T, B>(self.a)?, &identity::<T, B>(self.n)?, self.n, self.n)
+        }
     }
 
     /// The determinant by fraction-free (Bareiss) elimination: every entry of
@@ -258,8 +319,8 @@ mod exact_forms {
     pub(super) struct Cond1<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Cond1<'a, T::Storage> {
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
-            let a: Vec<B> = self.a.iter().map(|&x| B::from_word(x, T::FRAC_BITS)).collect::<R<_>>()?;
-            let inv = inverse::<T, B>(&a, self.n)?;
+            let a = words::<T, B>(self.a)?;
+            let inv = solve::<T, B>(&a, &identity::<T, B>(self.n)?, self.n, self.n)?;
             Ok(vec![norm_1::<T, B>(&a, self.n)?.mul(norm_1::<T, B>(&inv, self.n)?)?])
         }
     }
@@ -269,13 +330,52 @@ mod exact_forms {
 // Solve variants (convenience wrappers)
 // ============================================================================
 
-/// Solve Ax = b using LU decomposition.
+/// The matrix entries of a square matrix, row-major, as raw words.
+fn square_raws<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Vec<S>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let n = a.rows();
+    (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| a.get(i, j).raw()).collect()
+}
+
+/// Solve `A x = b`, every component correctly rounded (nearest, ties toward
+/// +infinity) for the system as given.
+///
+/// The solution is evaluated with a carried error bound at the compute tier
+/// and, where a component lands too close to a rounding boundary, at growing
+/// precision (fraction-free elimination there, which is exact for a solution
+/// of binary fractions). A well-conditioned system is decided at the first
+/// stage; an ill-conditioned one, and the 32-bit formats beyond about 8
+/// unknowns, cost more. Measured against `LUDecomposition::solve`: 1 to 3
+/// times on well-conditioned systems (11 times at 32 unknowns on Q16.16), 5
+/// to 20 times on Hilbert matrices.
+/// [`LUDecomposition::solve`](super::decompose::LUDecomposition::solve) keeps
+/// the factorisation's result (within a unit on well-conditioned systems, an
+/// error growing with the condition number) for callers that need the speed.
+/// (Through 0.7.8 this function returned that result.)
+///
+/// Where the exact stage cannot decide (a solution on a rounding boundary
+/// whose minors exceed about 4,000 bits) the factorisation's result is
+/// returned.
+///
+/// # Errors
+/// - `DivisionByZero`: the matrix is singular.
+/// - `TierOverflow`: a component is outside the format.
 pub fn solve<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let lu = lu_decompose(a)?;
-    lu.solve(b)
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    assert!(a.is_square(), "solve: matrix must be square");
+    assert_eq!(a.rows(), b.len(), "solve: dimension mismatch");
+    let rhs: Vec<S> = b.as_slice().iter().map(|v| v.raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Solve { a: &square_raws(a), b: &rhs, n: a.rows() }) {
+        Ok(v) => Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+        Err(MpfErr::Domain) => Err(OverflowDetected::DivisionByZero),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => lu_decompose(a)?.solve(b),
+    }
 }
 
 /// Solve Ax = b for SPD matrix using Cholesky.
@@ -311,8 +411,7 @@ where
     use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
     assert!(a.is_square(), "determinant: matrix must be square");
     let n = a.rows();
-    let raws: Vec<S> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| a.get(i, j).raw()).collect();
-    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Det { a: &raws, n }) {
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Det { a: &square_raws(a), n }) {
         Ok(v) => Ok(Fixed::from_raw(v[0])),
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
         Err(_) => match lu_decompose(a) {
@@ -323,13 +422,32 @@ where
     }
 }
 
-/// Matrix inverse via LU decomposition.
+/// Matrix inverse, every entry correctly rounded (nearest, ties toward
+/// +infinity) for the matrix as given.
+///
+/// Evaluated like [`solve`] with the identity on the right: a carried error
+/// bound at the compute tier, growing precision where an entry lands too
+/// close to a rounding boundary. The cost and the fallback are those of
+/// `solve`; [`LUDecomposition::inverse`](super::decompose::LUDecomposition::inverse)
+/// keeps the factorisation's result. (Through 0.7.8 this function returned
+/// that result: at Q30.2 it was up to 73 units off on 9 x 9 matrices.)
+///
+/// # Errors
+/// - `DivisionByZero`: the matrix is singular.
+/// - `TierOverflow`: an entry is outside the format.
 pub fn inverse<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let lu = lu_decompose(a)?;
-    lu.inverse()
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    assert!(a.is_square(), "inverse: matrix must be square");
+    let n = a.rows();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Inverse { a: &square_raws(a), n }) {
+        Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+        Err(MpfErr::Domain) => Err(OverflowDetected::DivisionByZero),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => lu_decompose(a)?.inverse(),
+    }
 }
 
 // ============================================================================

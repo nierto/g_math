@@ -567,10 +567,10 @@ Modules: g_math::fixed_point::imperative::decompose, g_math::fixed_point::impera
 | `least_squares` | fn | Least-squares solve: min \|\|Ax - b\|\|_2 via QR decomposition. |
 | `inverse_spd` | fn | Inverse of a symmetric positive-definite matrix via Cholesky. |
 | `condition_number_1` | fn | 1-norm condition number `kappa_1(A) = \|\|A\|\|_1 * \|\|A^-1\|\|_1`, correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
-| `solve` | fn | Solve Ax = b using LU decomposition. |
+| `solve` | fn | Solve `A x = b`, every component correctly rounded (nearest, ties toward +infinity) for the system as given. |
 | `solve_spd` | fn | Solve Ax = b for SPD matrix using Cholesky. |
 | `determinant` | fn | Determinant, correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
-| `inverse` | fn | Matrix inverse via LU decomposition. |
+| `inverse` | fn | Matrix inverse, every entry correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
 | `pseudoinverse` | fn | Moore-Penrose pseudoinverse: A⁺ = V Σ⁺ Uᵀ. |
 | `pseudoinverse_with_threshold` | fn | Pseudoinverse with a user-specified threshold. |
 | `rank` | fn | Numerical rank: count of singular values above threshold. |

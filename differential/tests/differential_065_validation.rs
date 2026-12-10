@@ -355,6 +355,28 @@ impl Tally {
         self.values += 1;
     }
 
+    /// `check_nearer` for a vector of outputs.
+    fn check_nearer_raws(&mut self, old: Outcome<Vec<Raw>>, new: Outcome<Vec<Raw>>, exact: impl FnOnce() -> Result<Vec<Mpf<C17>>, MpfErr>, input: &dyn std::fmt::Debug) {
+        if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
+        let Outcome::Value(n) = &new else {
+            panic!("{} differs from 0.6.7 on input {:?} in kind: old {:?}, new {:?}", self.name, input, old, new);
+        };
+        let e = exact().unwrap_or_else(|_| panic!("{}: no exact value for input {:?} (old {:?}, new {:?})", self.name, input, old, new));
+        assert_eq!(e.len(), n.len(), "{}: component counts", self.name);
+        let unit = Mpf::<C17>::from_raw(<Raw as WideInt>::one(), FRAC);
+        for (i, (nw, ev)) in n.iter().zip(&e).enumerate() {
+            let dist = |w: Raw| Mpf::<C17>::from_raw(w, FRAC).sub(*ev).abs();
+            assert!(!unit.sub(dist(*nw)).is_negative(), "{} differs from 0.6.7 on input {:?}: component {i} is more than a unit from the exact value: old {:?}, new {:?}", self.name, input, old, new);
+            if let Outcome::Value(o) = &old {
+                assert!(!dist(o[i]).sub(dist(*nw)).is_negative(), "{} differs from 0.6.7 on input {:?}: component {i} is farther from the exact value: old {:?}, new {:?}", self.name, input, old, new);
+                self.worst = self.worst.max(o[i].units(nw));
+            }
+        }
+        self.cases += 1;
+        self.corrected += 1;
+        self.values += 1;
+    }
+
     fn check_oracle<T: PartialEq + std::fmt::Debug + Units>(&mut self, old: Outcome<T>, new: Outcome<T>, oracle: impl FnOnce() -> Option<T>, input: &dyn std::fmt::Debug) {
         if old == new || matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) { return self.check(old, new, input); }
         let want = oracle();
@@ -1000,11 +1022,12 @@ fn decompositions_are_bit_identical_to_0_6_5() {
             fallible(|| nd::lu_decompose(&nm).and_then(|f| Ok((new_mraws(&f.l), new_mraws(&f.u), f.perm.clone(), f.num_swaps, new_raws(&f.solve(&nb)?), raw::new_raw(f.determinant()), new_mraws(&f.inverse()?))))),
             &m,
         );
-        lu.check(
-            fallible(|| -> Result<_, g_math_065::fixed_point::OverflowDetected> { Ok((old_raws(&ov::solve(&om, &ob)?), old_mraws(&ov::inverse(&om)?))) }),
-            fallible(|| -> Result<_, g_math::fixed_point::OverflowDetected> { Ok((new_raws(&nv::solve(&nm, &nb)?), new_mraws(&nv::inverse(&nm)?))) }),
-            &m,
-        );
+        // solve and inverse are correctly rounded since 0.7.9: every component
+        // within a unit of the exact value (elimination at 1088 bits) and no
+        // farther than 0.6.7
+        lu.check_nearer_raws(fallible(|| ov::solve(&om, &ob).map(|x| old_raws(&x))), fallible(|| nv::solve(&nm, &nb).map(|x| new_raws(&x))), || exact_solve(&m, &b, 1), &(&m, &b));
+        lu.check_nearer_raws(fallible(|| ov::inverse(&om).map(|x| old_mraws(&x))), fallible(|| nv::inverse(&nm).map(|x| new_mraws(&x))), || exact_solve(&m, &[], 0), &m);
+
         // the determinant is correctly rounded since 0.7.9 (and zero for a
         // singular matrix, where 0.6.7 returned the factorisation's error):
         // within a unit of the exact value (fraction-free elimination at 1088
@@ -1444,6 +1467,41 @@ fn fused_and_compute_tier_are_bit_identical_to_0_6_5() {
 }
 
 use g_math::fixed_point::domains::binary_fixed::transcendental::mpf::{Mpf, MpfErr, C17};
+
+/// `X` with `A X = R` by Gauss-Jordan elimination with partial pivoting at
+/// 1088 bits: `m` the square matrix (row-major raws), `rhs` the `k` right-hand
+/// columns row-major (`k = 0`: the identity, so the inverse), returned
+/// row-major.
+fn exact_solve(m: &[Raw], rhs: &[Raw], k: usize) -> Result<Vec<Mpf<C17>>, MpfErr> {
+    let n = (1..).find(|d| d * d >= m.len()).unwrap();
+    assert_eq!(n * n, m.len());
+    let (zero, one) = (Mpf::<C17>::from_int(0), Mpf::<C17>::from_int(1));
+    let k = if k == 0 { n } else { k };
+    let w = n + k;
+    let mut t: Vec<Mpf<C17>> = Vec::new();
+    for i in 0..n {
+        t.extend(m[i * n..(i + 1) * n].iter().map(|&r| Mpf::<C17>::from_raw(r, FRAC)));
+        for j in 0..k {
+            t.push(if rhs.is_empty() { if i == j { one } else { zero } } else { Mpf::<C17>::from_raw(rhs[i * k + j], FRAC) });
+        }
+    }
+    for c in 0..n {
+        let mut p = c;
+        for r in c + 1..n {
+            if t[p * w + c].abs().sub(t[r * w + c].abs()).is_negative() { p = r; }
+        }
+        if t[p * w + c].is_zero() { return Err(MpfErr::Domain); }
+        for j in 0..w { t.swap(c * w + j, p * w + j); }
+        let inv = one.div(t[c * w + c])?;
+        for j in 0..w { t[c * w + j] = t[c * w + j].mul(inv); }
+        for r in 0..n {
+            if r == c { continue; }
+            let f = t[r * w + c];
+            for j in 0..w { t[r * w + j] = t[r * w + j].sub(f.mul(t[c * w + j])); }
+        }
+    }
+    Ok((0..n).flat_map(|i| t[i * w + n..(i + 1) * w].to_vec()).collect())
+}
 
 /// The determinant of the square matrix of raws `m` (row-major), by
 /// fraction-free elimination at 1088 bits.

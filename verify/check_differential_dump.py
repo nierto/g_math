@@ -22,6 +22,8 @@ outcome) and this script decides whether it is a correction:
 - `derived::determinant`: the new outcome must be the nearest value to the
   exact determinant (a singular matrix has determinant zero), or an error
   where that does not fit;
+- `derived::inverse`: every entry the nearest value to the exact inverse, or
+  an error where the matrix is singular or an entry does not fit;
 - the canonical `a ^ b`: the format's maximum (a saturated value) that
   became `TierOverflow`, where the power really is beyond the format;
 - anything else: only a panic that became an `Err` is accepted.
@@ -171,6 +173,38 @@ def judge(line):
         beyond = a > 0 and b * mpmath.log(a) > (bits - f) * mpmath.log(2)
         good = len(olds) == 3 and len(news) == 3 and olds[:2] == news[:2] and news[2] == "Err(TierOverflow)" and beyond
         return ("correction" if good else "REGRESSION"), where + f" | a^b beyond the format: {beyond}"
+    if what == "inverse":
+        # correctly rounded since 0.7.9: every entry must be the nearest value
+        # to the exact inverse of the n x n matrix the gate builds from the
+        # first n * n values; an error where the matrix is singular or an
+        # entry does not fit
+        raws = [signed(w, bits) for w in args[0]]
+        size = max(k for k in range(1, 6) if k * k <= len(raws))
+        m = [[Fraction(raws[i * size + j], 1 << f) for j in range(size)] + [Fraction(int(i == j)) for j in range(size)] for i in range(size)]
+        singular = False
+        for c in range(size):
+            pivot = next((r for r in range(c, size) if m[r][c] != 0), None)
+            if pivot is None:
+                singular = True
+                break
+            m[c], m[pivot] = m[pivot], m[c]
+            inv = 1 / m[c][c]
+            m[c] = [v * inv for v in m[c]]
+            for r in range(size):
+                if r != c and m[r][c] != 0:
+                    k = m[r][c]
+                    m[r] = [v - k * w for v, w in zip(m[r], m[c])]
+        top = 1 << (bits - 1)
+        if singular:
+            good, want = n[0] in ("err", "panic"), "singular"
+        else:
+            want = []
+            for i in range(size):
+                for j in range(size):
+                    q = m[i][size + j] * (1 << f)
+                    want.append((2 * q.numerator + q.denominator) // (2 * q.denominator))
+            good = (n == ("ok", want)) if all(-top <= v < top for v in want) else n[0] in ("err", "panic")
+        return ("correction" if good else "REGRESSION"), where + f" | exact {str(want)[:60]}"
     if what == "determinant":
         # correctly rounded since 0.7.9 (exact fraction-free elimination; a
         # singular matrix has determinant zero, through 0.7.8 the

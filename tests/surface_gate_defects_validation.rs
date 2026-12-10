@@ -101,3 +101,34 @@ fn a_canonical_power_beyond_the_format_is_an_overflow_not_the_maximum() {
     let ok = evaluate::<Q>(&gmath("2").pow(gmath("10")));
     assert_eq!(ok.map(|v| v.to_string().starts_with("1024")), Ok(true));
 }
+
+#[test]
+fn solve_and_inverse_are_the_nearest_values() {
+    type R = Fixed<i32, 16>;
+    // [[3, 1], [1, 2]] x = (1, 0): x = (0.4, -0.2), 26214.4 and -13107.2 units
+    let a = FixedMatrix::from_slice(2, 2, &[3, 1, 1, 2].map(R::from_int));
+    let b = FixedVector::from_slice(&[R::from_int(1), R::ZERO]);
+    let x: Vec<i32> = derived::solve(&a, &b).expect("solve").as_slice().iter().map(|c| c.raw()).collect();
+    assert_eq!(x, [26214, -13107]);
+    // its inverse [[0.4, -0.2], [-0.2, 0.6]]
+    let inv = derived::inverse(&a).expect("inverse");
+    let e: Vec<i32> = (0..4).map(|k| inv.get(k / 2, k % 2).raw()).collect();
+    assert_eq!(e, [26214, -13107, -13107, 39322]);
+    // a solution exactly half way between two values: 2 x = one unit, ties go up;
+    // 2 x = minus one unit rounds up to zero
+    let two = FixedMatrix::from_slice(1, 1, &[R::from_int(2)]);
+    assert_eq!(derived::solve(&two, &FixedVector::from_slice(&[R::from_raw(1)])).expect("tie")[0].raw(), 1);
+    assert_eq!(derived::solve(&two, &FixedVector::from_slice(&[R::from_raw(-1)])).expect("tie")[0].raw(), 0);
+    // singular, and outside the format
+    let s = FixedMatrix::from_slice(2, 2, &[1, 2, 2, 4].map(R::from_int));
+    assert!(derived::solve(&s, &b).is_err() && derived::inverse(&s).is_err());
+    let tiny = FixedMatrix::from_slice(1, 1, &[R::from_raw(1)]);
+    assert!(derived::inverse(&tiny).is_err());
+    // a matrix a coarse factorisation read as singular: at Q30.2 this one is not
+    type Q = Fixed<i32, 2>;
+    let m = FixedMatrix::from_slice(2, 2, &[Q::from_raw(3), Q::from_raw(1), Q::from_raw(1), Q::from_raw(1)]);
+    // [[0.75, 0.25], [0.25, 0.25]]: det = 0.125, inverse = [[2, -2], [-2, 6]]
+    let inv = derived::inverse(&m).expect("inverse");
+    let e: Vec<i32> = (0..4).map(|k| inv.get(k / 2, k % 2).raw()).collect();
+    assert_eq!(e, [8, -8, -8, 24]);
+}

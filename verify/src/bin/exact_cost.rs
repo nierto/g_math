@@ -7,7 +7,7 @@
 //! Usage: `exact_cost`
 
 use g_math::fixed_point::imperative::{decompose, derived};
-use g_math::fixed_point::{Fixed, FixedMatrix, I256};
+use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, I256};
 use std::time::Instant;
 
 macro_rules! suite {
@@ -26,13 +26,18 @@ macro_rules! suite {
                 (best, ok)
             }
             fn report(kind: &str, n: usize, a: &FixedMatrix<X>) {
+                let b = FixedVector::from_slice(&(0..n).map(|i| X::from_int(1 + (i % 3) as i32) / X::from_int(4)).collect::<Vec<_>>());
+                let (lu_inv, _) = time(|| decompose::lu_decompose(a).and_then(|d| d.inverse()).is_ok());
                 let (inv, inv_ok) = time(|| derived::inverse(a).is_ok());
+                let (lu_solve, _) = time(|| decompose::lu_decompose(a).and_then(|d| d.solve(&b)).is_ok());
+                let (solve, solve_ok) = time(|| derived::solve(a, &b).is_ok());
                 let (cond, cond_ok) = time(|| derived::condition_number_1(a).is_ok());
-                let (lu, _) = time(|| decompose::lu_decompose(a).and_then(|d| d.try_determinant()).is_ok());
+                let (lu_det, _) = time(|| decompose::lu_decompose(a).and_then(|d| d.try_determinant()).is_ok());
                 let (det, det_ok) = time(|| derived::determinant(a).is_ok());
-                println!("{:<9} {:<14} n={:<3} inverse {:>10} {}  cond_1 {:>11} {} x{:<3}  lu-det {:>10}  determinant {:>11} {} x{}",
-                    $label, kind, n, inv, if inv_ok { "ok " } else { "err" }, cond, if cond_ok { "ok " } else { "err" }, cond / inv.max(1),
-                    lu, det, if det_ok { "ok " } else { "err" }, det / lu.max(1));
+                let ok = |b: bool| if b { "ok " } else { "err" };
+                println!("{:<9} {:<14} n={:<3} lu-solve {:>9} solve {:>10} {} x{:<3} | lu-inv {:>9} inverse {:>10} {} x{:<3} | cond_1 {:>10} {} | lu-det {:>9} det {:>10} {} x{}",
+                    $label, kind, n, lu_solve, solve, ok(solve_ok), solve / lu_solve.max(1), lu_inv, inv, ok(inv_ok), inv / lu_inv.max(1),
+                    cond, ok(cond_ok), lu_det, det, ok(det_ok), det / lu_det.max(1));
             }
             pub fn run() {
                 let mut seed = 0x9E3779B97F4A7C15u64;

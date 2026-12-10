@@ -28,7 +28,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 4 | 3 | 0 | 16 | 12 | 0 | 4 | 39 |
+| Linear algebra | 4 | 5 | 0 | 16 | 10 | 0 | 4 | 39 |
 | Geometry | 0 | 70 | 0 | 20 | 83 | 79 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
@@ -36,7 +36,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **253** | **22** | **73** | **180** | **210** | **87** | **875** |
+| **All** | **50** | **255** | **22** | **73** | **178** | **210** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -512,10 +512,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `least_squares` | Deterministic only | one case at 0 units | `api_gaps_validation.rs` | error |
 | `inverse_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `condition_number_1` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (evaluated with a carried error bound, at growing precision where needed) | `verify/src/bin/surface_samples.rs` | error |
-| `solve` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
+| `solve` | Correctly rounded | nearest, ties toward +infinity, per component, for the system as given (a carried error bound, then exact fraction-free elimination; a component on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
 | `solve_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `determinant` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given, zero for a singular one (exact fraction-free elimination; a determinant on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
-| `inverse` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
+| `inverse` | Correctly rounded | nearest, ties toward +infinity, per component, for the system as given (a carried error bound, then exact fraction-free elimination; a component on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
 | `pseudoinverse` | Deterministic only | checked within the SVD contract only | `projective_tensor_compute_tier_validation.rs` | error |
 | `pseudoinverse_with_threshold` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `rank` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |

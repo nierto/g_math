@@ -44,6 +44,11 @@ pub(crate) trait Num<T: FixedNum>: Copy + Sized {
     fn sign_certain(&self) -> bool;
     fn is_negative(&self) -> bool;
     fn is_exact_zero(&self) -> bool;
+    /// Whether sums, products and exact quotients of exact values stay exact
+    /// (up to the backend's capacity). A formula can then choose a
+    /// fraction-free scheme, which decides a result lying exactly on a
+    /// rounding boundary; on the compute tier that scheme only overflows.
+    fn exact_arithmetic() -> bool { false }
     fn round(&self, tie: bool) -> R<T::Storage>;
     /// The nearest integer, ties to even, as a storage word (the decimal
     /// domain's rounding of a value already scaled by 10^dp).
@@ -122,6 +127,7 @@ impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
     fn sign_certain(&self) -> bool { Mpf::sign_certain(self) }
     fn is_negative(&self) -> bool { Mpf::is_negative(self) }
     fn is_exact_zero(&self) -> bool { self.is_zero() && self.is_exact() }
+    fn exact_arithmetic() -> bool { true }
     fn round(&self, tie: bool) -> R<T::Storage> { self.round_to_raw::<T::Storage>(T::FRAC_BITS, tie) }
     fn round_int_even(&self, tie: bool) -> R<T::Storage> { self.round_to_raw_mode::<T::Storage>(0, tie, true) }
     fn atan(self) -> R<Self> { Mpf::atan(self) }
