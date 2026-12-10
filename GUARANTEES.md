@@ -28,15 +28,15 @@ The last column says what the item does when it cannot return a value: `error` (
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 4 | 5 | 0 | 16 | 10 | 0 | 4 | 39 |
-| Geometry | 0 | 74 | 0 | 18 | 81 | 79 | 5 | 257 |
+| Linear algebra | 4 | 5 | 0 | 17 | 9 | 0 | 4 | 39 |
+| Geometry | 0 | 72 | 0 | 20 | 81 | 79 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **259** | **22** | **71** | **176** | **210** | **87** | **875** |
+| **All** | **50** | **257** | **22** | **74** | **175** | **210** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -522,10 +522,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `condition_number_2` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `nullspace` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
 | `MatrixFunctions` | Type |  |  |  |
-| `matrix_exp` | Bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | `one_rounding_validation.rs` | error |
-| `matrix_sqrt` | Bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | `one_rounding_validation.rs` | error |
-| `matrix_log` | Bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | `one_rounding_validation.rs` | error |
-| `matrix_pow` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
+| `matrix_exp` | Bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: exp and log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | `verify/src/bin/surface_samples.rs` | error |
+| `matrix_sqrt` | Bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: exp and log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | `verify/src/bin/surface_samples.rs` | error |
+| `matrix_log` | Bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: exp and log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | `verify/src/bin/surface_samples.rs` | error |
+| `matrix_pow` | Bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: exp and log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | `verify/src/bin/surface_samples.rs` | error |
 | `walsh_hadamard_in_place` | Exact | or `TierOverflow` with the input unchanged | `hadamard_validation.rs` | error |
 | `walsh_hadamard_blocks_in_place` | Exact | or `TierOverflow` with the input unchanged | `hadamard_validation.rs` | error |
 | `LUDecomposition::solve` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |
@@ -591,12 +591,12 @@ The last column says what the item does when it cannot return a value: `error` (
 | `HyperbolicSpace::distance` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `HyperbolicSpace::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SPDManifold::dimension` | Structural |  |  |  |
-| `SPDManifold::inner_product` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | panics (documented), no fallible form |
-| `SPDManifold::norm` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` |  |
-| `SPDManifold::exp_map` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
-| `SPDManifold::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
-| `SPDManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
-| `SPDManifold::parallel_transport` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
+| `SPDManifold::inner_product` | Correctly rounded | nearest, ties toward +infinity (the exact tree evaluation: elimination and products with a carried bound) | `verify/src/bin/geometry_samples.rs` | panics (documented), no fallible form |
+| `SPDManifold::norm` | Correctly rounded | nearest, ties toward +infinity (the exact tree evaluation: elimination and products with a carried bound) | `verify/src/bin/geometry_samples.rs` |  |
+| `SPDManifold::exp_map` | Bounded | within 1 unit (measured: about 2 components in 1,000 are not the nearest value; the matrix square root and exponential carry no certified bound) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `SPDManifold::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SPDManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SPDManifold::parallel_transport` | Bounded | within 1 unit (measured: about 2 components in 1,000 are not the nearest value; the matrix square root and exponential carry no certified bound) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `Grassmannian::dimension` | Structural |  |  |  |
 | `Grassmannian::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `Grassmannian::norm` | Correctly rounded | nearest, ties toward +infinity (gated inputs) | `manifold_compute_tier_validation.rs` |  |
@@ -673,7 +673,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SOn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::log_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `SOn::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SOn::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
 | `SOn::algebra_dim` | Structural |  |  |  |
 | `SOn::matrix_dim` | Structural |  |  |  |
 | `SOn::identity_element` | Structural | places or reads entries |  |  |
@@ -693,7 +693,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GLn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
-| `GLn::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `GLn::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
 | `GLn::algebra_dim` | Structural |  |  |  |
 | `GLn::matrix_dim` | Structural |  |  |  |
 | `GLn::identity_element` | Structural | places or reads entries |  |  |
@@ -711,7 +711,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `On::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::distance` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `On::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
 | `On::algebra_dim` | Structural |  |  |  |
 | `On::matrix_dim` | Structural |  |  |  |
 | `On::identity_element` | Structural | places or reads entries |  |  |
@@ -732,7 +732,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SLn::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `SLn::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SLn::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport is implemented for this group |  | error |
 | `SLn::algebra_dim` | Structural |  |  |  |
 | `SLn::matrix_dim` | Structural |  |  |  |
 | `SLn::identity_element` | Structural | places or reads entries |  |  |

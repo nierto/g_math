@@ -806,15 +806,25 @@ where
         self.n * (self.n + 1) / 2
     }
 
-    /// `tr(P⁻¹ U P⁻¹ V)`: the inverse and both products at the compute tier,
-    /// the trace exact, one rounding. Panics if P is singular (it fell back
-    /// to the identity metric silently before 0.6.4).
+    /// `tr(P⁻¹ U P⁻¹ V)`, correctly rounded (nearest, ties toward +infinity):
+    /// the value is rational in the entries, evaluated through the exact tree
+    /// evaluation (elimination and products with a carried bound, growing
+    /// precision near a rounding boundary). Panics if P is singular (it fell
+    /// back to the identity metric silently before 0.6.4). (Through 0.7.8 the
+    /// inverse was rounded to the compute tier first: about 4 results in
+    /// 1,000 were not the nearest value.)
     fn inner_product(
         &self,
         base: &FixedVector<Fixed<S, F>>,
         u: &FixedVector<Fixed<S, F>>,
         v: &FixedVector<Fixed<S, F>>,
     ) -> Fixed<S, F> {
+        match exact_forms::spd_form(self.n, base, u, v, false) {
+            Some(Ok(x)) => return x,
+            Some(Err(OverflowDetected::DivisionByZero)) => panic!("SPDManifold::inner_product: base point is singular"),
+            Some(Err(_)) => panic!("SPDManifold::inner_product exceeds the storage range"),
+            None => {}
+        }
         let p_inv = Self::inverse_compute(&vec_to_sym(base, self.n))
             .expect("SPDManifold::inner_product: base point is singular");
         let a = p_inv.mat_mul(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(u, self.n)));
@@ -823,8 +833,15 @@ where
             .expect("SPDManifold::inner_product exceeds the storage range")
     }
 
-    /// `sqrt(tr((P⁻¹ V)^2))` at the compute tier, one rounding.
+    /// `sqrt(tr((P⁻¹ V)^2))`, correctly rounded through the exact tree
+    /// evaluation, as [`inner_product`](Manifold::inner_product).
     fn norm(&self, base: &FixedVector<Fixed<S, F>>, v: &FixedVector<Fixed<S, F>>) -> Fixed<S, F> {
+        match exact_forms::spd_form(self.n, base, v, v, true) {
+            Some(Ok(x)) => return x,
+            Some(Err(OverflowDetected::DivisionByZero)) => panic!("SPDManifold::norm: base point is singular"),
+            Some(Err(_)) => panic!("SPDManifold::norm exceeds the storage range"),
+            None => {}
+        }
         let p_inv = Self::inverse_compute(&vec_to_sym(base, self.n))
             .expect("SPDManifold::norm: base point is singular");
         let a = p_inv.mat_mul(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&vec_to_sym(v, self.n)));
@@ -1601,6 +1618,40 @@ mod exact_forms {
             Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
             Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
             Err(_) => fallback(),
+        }
+    }
+
+    /// `tr(P^-1 U P^-1 V)`, or its square root: `p`, `u`, `v` full `n x n`
+    /// matrices, row-major.
+    struct SpdTrace<'a, S> { p: &'a [S], u: &'a [S], v: &'a [S], n: usize, root: bool }
+    impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for SpdTrace<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
+            use crate::fixed_point::imperative::derived::exact_forms::{solve, words as matrix_words};
+            let n = self.n;
+            let p = matrix_words::<Fixed<S, F>, B>(self.p)?;
+            let a = solve::<Fixed<S, F>, B>(&p, &matrix_words::<Fixed<S, F>, B>(self.u)?, n, n)?;
+            let b = solve::<Fixed<S, F>, B>(&p, &matrix_words::<Fixed<S, F>, B>(self.v)?, n, n)?;
+            let mut tr = B::int(0)?;
+            for i in 0..n { for j in 0..n { tr = tr.add(a[i * n + j].mul(b[j * n + i])?)?; } }
+            Ok(vec![if self.root { tr.sqrt()? } else { tr }])
+        }
+    }
+
+    /// The SPD inner product (or the norm, with `u = v` and `root`): `None`
+    /// where the exact stage did not decide (the caller's compute-tier result
+    /// stands), `DivisionByZero` for a singular base point, `TierOverflow`
+    /// outside the format.
+    pub(super) fn spd_form<S: Storage, const F: u32>(n: usize, base: &FixedVector<Fixed<S, F>>, u: &FixedVector<Fixed<S, F>>, v: &FixedVector<Fixed<S, F>>, root: bool) -> Option<Result<Fixed<S, F>, OverflowDetected>>
+    where Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions {
+        let full = |x: &FixedVector<Fixed<S, F>>| -> Vec<S> {
+            let m = vec_to_sym(x, n);
+            (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| m.get(i, j).raw()).collect()
+        };
+        match settle::<Fixed<S, F>, _>(&SpdTrace { p: &full(base), u: &full(u), v: &full(v), n, root }) {
+            Ok(x) => Some(Ok(Fixed::from_raw(x[0]))),
+            Err(MpfErr::Domain) => Some(Err(OverflowDetected::DivisionByZero)),
+            Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
+            Err(_) => None,
         }
     }
 

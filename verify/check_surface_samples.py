@@ -33,6 +33,8 @@ BOUND = {
     "moebius_determinant": 0, "moebius_compose": 0, "moebius_apply": 0, "cross_ratio_1d": 0,
     "sigmoid_mul": 0, "entropy": 0, "normalized": 0,
     "condition_number_1": 0, "determinant": 0, "inverse": 0, "solve": 0,
+    "matrix_exp": None, "matrix_log": None, "matrix_sqrt": None, "matrix_pow": None,
+    "matrix_exp_wide": None, "matrix_sqrt_spd": None, "matrix_log_spd": None,
 }
 # may return an error although the exact value exists and fits
 REFUSAL_OK = set()
@@ -140,6 +142,21 @@ def exact(name, groups, bits, f):
 
     mp.prec = 3 * bits + 4 * f + 400
     real = lambda r: mpmath.ldexp(mpf(r), -f)
+    if name.startswith("matrix_"):
+        raw, d = words(groups[0]), int(groups[1][1:])
+        a = mpmath.matrix(d, d)
+        for i in range(d):
+            for j in range(d):
+                a[i, j] = real(raw[i * d + j])
+        if name in ("matrix_exp", "matrix_exp_wide"):
+            out = mpmath.expm(a)
+        elif name in ("matrix_log", "matrix_log_spd"):
+            out = mpmath.logm(a)
+        elif name in ("matrix_sqrt", "matrix_sqrt_spd"):
+            out = mpmath.sqrtm(a)
+        else:
+            out = mpmath.expm(real(twos(groups[2])) * mpmath.logm(a))
+        return [mpmath.ldexp(mpmath.re(out[i, j]), f) for i in range(d) for j in range(d)]
     if name == "entropy":
         ws = words(groups[0])
         if any(v < 0 for v in ws):

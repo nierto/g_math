@@ -697,8 +697,8 @@ The manifold of n×n symmetric positive-definite matrices.
 | Method | Summary |
 | --- | --- |
 | `dimension` |  |
-| `inner_product` | `tr(P⁻¹ U P⁻¹ V)`: the inverse and both products at the compute tier, the trace exact, one rounding. |
-| `norm` | `sqrt(tr((P⁻¹ V)^2))` at the compute tier, one rounding. |
+| `inner_product` | `tr(P⁻¹ U P⁻¹ V)`, correctly rounded (nearest, ties toward +infinity): the value is rational in the entries, evaluated through the exact tree evaluation (elimination and products with a carried bound, growing precision near a rounding boundary). |
+| `norm` | `sqrt(tr((P⁻¹ V)^2))`, correctly rounded through the exact tree evaluation, as [`inner_product`](Manifold::inner_product). |
 | `exp_map` | `P^1/2 expm(P^-1/2 V P^-1/2) P^1/2`: square root, inverse, products and exponential all at the compute tier, one rounding per entry. |
 | `log_map` | `P^1/2 logm(P^-1/2 Q P^-1/2) P^1/2`, all at the compute tier, one rounding per entry. |
 | `distance` | `\|\|logm(P^-1/2 Q P^-1/2)\|\|_F` (= `\|\|log_P(Q)\|\|_P`): the matrix log at the compute tier, its sum of squares exact, the root at the compute tier, one rounding. |
@@ -821,7 +821,7 @@ SO(n): General special orthogonal group.
 | `exp_map` | log(exp(base) exp(tangent)): both matrix exps, the product, the matrix log and its skew part at the compute tier, rounded once. |
 | `log_map` | log(exp(base)ᵀ exp(target)) at the compute tier, rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` |  |
+| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
@@ -848,7 +848,7 @@ GL(n): General linear group of invertible n×n matrices.
 | `exp_map` | log(exp(base) exp(tangent)) with the exps, the product and the log at the compute tier, rounded once. |
 | `log_map` | log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse (the storage LU inverse carried O(κ) units into the log before 0.6.4), rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` |  |
+| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
@@ -873,7 +873,7 @@ O(n): Orthogonal group: matrices with QᵀQ = I, det = ±1.
 | `exp_map` |  |
 | `log_map` |  |
 | `distance` |  |
-| `parallel_transport` |  |
+| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
@@ -901,7 +901,7 @@ SL(n): Special linear group: n×n matrices with det = 1.
 | `exp_map` | log(exp(base) exp(tangent)), projected traceless, at the compute tier; rounded once. |
 | `log_map` | log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse, projected traceless at the compute tier; rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` |  |
+| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: no transport is implemented for this group. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |

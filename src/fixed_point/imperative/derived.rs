@@ -141,7 +141,7 @@ where
 }
 
 /// Formulas for the exact tree evaluation (`fixed_point::exact`).
-mod exact_forms {
+pub(crate) mod exact_forms {
     #[cfg(not(feature = "std"))]
     use crate::alloc_prelude::*;
     use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
@@ -198,7 +198,7 @@ mod exact_forms {
     /// the unknown is a binary fraction, so a solution on a rounding boundary
     /// is decided. The compute tier runs ordinary Gauss-Jordan elimination,
     /// whose intermediates stay of the size of the solution.
-    fn solve<T: FixedNum, B: Num<T>>(a: &[B], rhs: &[B], n: usize, k: usize) -> R<Vec<B>> {
+    pub(crate) fn solve<T: FixedNum, B: Num<T>>(a: &[B], rhs: &[B], n: usize, k: usize) -> R<Vec<B>> {
         let w = n + k;
         let mut m: Vec<B> = Vec::with_capacity(n * w);
         for i in 0..n {
@@ -254,7 +254,7 @@ mod exact_forms {
         Ok((0..n * n).map(|i| if i / n == i % n { one } else { zero }).collect())
     }
 
-    fn words<T: FixedNum, B: Num<T>>(raws: &[T::Storage]) -> R<Vec<B>> {
+    pub(crate) fn words<T: FixedNum, B: Num<T>>(raws: &[T::Storage]) -> R<Vec<B>> {
         raws.iter().map(|&x| B::from_word(x, T::FRAC_BITS)).collect()
     }
 

@@ -13,6 +13,7 @@
 //! where decimal test literals are not representable and only raw words can
 //! say what a function does.
 
+use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, matrix_log, matrix_pow, matrix_sqrt};
 use g_math::fixed_point::imperative::{derived, fused};
 use g_math::fixed_point::imperative::projective::{cross_ratio_1d, Moebius};
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
@@ -123,6 +124,36 @@ macro_rules! suite {
                     emit(out, "condition_number_1", &min, res(derived::condition_number_1(&m).map(|v| vec![v])));
                     let rhs = vec_of(&mut r, d, unit);
                     emit(out, "solve", &[min[0].clone(), min[1].clone(), g(&rhs)], res(derived::solve(&m, &FixedVector::from_slice(&rhs)).map(|x| x.as_slice().to_vec())));
+
+                    // matrix functions: exp of a matrix of entries below a half; log,
+                    // sqrt and a power of the identity plus a quarter of such a matrix
+                    let k = 1 + r.below(4) as usize;
+                    let small_m = vec_of(&mut r, k * k, unit.saturating_sub(1).max(1));
+                    let near_one: Vec<X> = (0..k * k).map(|i| {
+                        let q = X::from_raw(small_m[i].raw().shr_bits(2));
+                        if i / k == i % k { q + X::one() } else { q }
+                    }).collect();
+                    let fin = [g(&small_m), format!("#{k}")];
+                    emit(out, "matrix_exp", &fin, res(matrix_exp(&FixedMatrix::from_slice(k, k, &small_m)).map(|m| mat_out(&m))));
+                    if int_bits >= 8 {
+                        // entries up to 4: norms up to 16, through scaling and squaring
+                        let wide_m = vec_of(&mut r, k * k, F + 2);
+                        emit(out, "matrix_exp_wide", &[g(&wide_m), format!("#{k}")], res(matrix_exp(&FixedMatrix::from_slice(k, k, &wide_m)).map(|m| mat_out(&m))));
+                        // the square root and logarithm of a positive definite matrix B B^T + I
+                        let b = FixedMatrix::from_slice(k, k, &vec_of(&mut r, k * k, F + 1));
+                        let spd = &(&b * &b.transpose()) + &FixedMatrix::identity(k);
+                        let sin = [g(&mat_out(&spd)), format!("#{k}")];
+                        emit(out, "matrix_sqrt_spd", &sin, res(matrix_sqrt(&spd).map(|m| mat_out(&m))));
+                        emit(out, "matrix_log_spd", &sin, res(matrix_log(&spd).map(|m| mat_out(&m))));
+                    }
+                    if int_bits >= 2 {
+                        let nm = FixedMatrix::from_slice(k, k, &near_one);
+                        let nin = [g(&near_one), format!("#{k}")];
+                        emit(out, "matrix_log", &nin, res(matrix_log(&nm).map(|m| mat_out(&m))));
+                        emit(out, "matrix_sqrt", &nin, res(matrix_sqrt(&nm).map(|m| mat_out(&m))));
+                        let pw = X::from_raw(bounded::<S>(&mut r, unit));
+                        emit(out, "matrix_pow", &[nin[0].clone(), nin[1].clone(), w(pw)], res(matrix_pow(&nm, pw).map(|m| mat_out(&m))));
+                    }
 
                     // Moebius maps of the line and the cross ratio
                     let c4 = vec_of(&mut r, 4, small);

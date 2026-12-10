@@ -992,6 +992,9 @@ where
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
 
+    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
+    /// the two points are: no transport is implemented for this group. The
+    /// value is only right between a point and itself.
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         Ok(tangent.clone())
     }
@@ -1130,6 +1133,9 @@ where
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
 
+    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
+    /// the two points are: no transport is implemented for this group. The
+    /// value is only right between a point and itself.
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         Ok(tangent.clone())
     }
@@ -1191,6 +1197,9 @@ where
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.exp_map(base, tangent) }
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.log_map(base, target) }
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> { self.log_map(p, q)?.try_length() }
+    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
+    /// the two points are: no transport is implemented for this group. The
+    /// value is only right between a point and itself.
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { Ok(tangent.clone()) }
 }
 
@@ -1373,6 +1382,9 @@ where
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
+    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
+    /// the two points are: no transport is implemented for this group. The
+    /// value is only right between a point and itself.
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { Ok(tangent.clone()) }
 }
 

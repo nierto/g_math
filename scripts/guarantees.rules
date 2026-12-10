@@ -122,9 +122,9 @@ Certified and* | * | flip is_proven_positive_definite | structural | |
 Linear* | - | lu_decompose qr_decompose cholesky_decompose | bounded | factors within 1 unit on the gated well-conditioned cases | one_rounding_validation.rs
 Linear* | - | eigen_symmetric svd_decompose schur_decompose | bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | decomposition_convergence_validation.rs
 Linear* | - | least_squares | deterministic | one case at 0 units | api_gaps_validation.rs
-Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace matrix_pow | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
+Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
 Linear* | - | pseudoinverse | deterministic | checked within the SVD contract only | projective_tensor_compute_tier_validation.rs
-Linear* | - | matrix_exp matrix_sqrt matrix_log | bounded | within 1 unit on the gated 2x2 and 3x3 cases (0 units measured) | one_rounding_validation.rs
+Linear* | - | matrix_exp matrix_sqrt matrix_log matrix_pow | bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: exp and log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | verify/src/bin/surface_samples.rs
 Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
 Linear* | LUDecomposition | solve determinant inverse | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 Linear* | LUDecomposition | try_determinant | bounded | as `determinant` (the same value, an error where it leaves the format) | panic_contract_validation.rs
@@ -155,8 +155,9 @@ Geometry | Sphere | exp_map log_map distance parallel_transport | rounded | near
 Geometry | Sphere | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
 Geometry | HyperbolicSpace | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#.exp_map(
 Geometry | HyperbolicSpace | norm | bounded | within 1 unit | one_rounding_validation.rs
-Geometry | SPDManifold | inner_product norm exp_map parallel_transport | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | manifold_compute_tier_validation.rs
-Geometry | SPDManifold | log_map distance | bounded | within 1 unit | manifold_compute_tier_validation.rs
+Geometry | SPDManifold | inner_product norm | rounded | nearest, ties toward +infinity (the exact tree evaluation: elimination and products with a carried bound) | verify/src/bin/geometry_samples.rs#SPDManifold
+Geometry | SPDManifold | exp_map parallel_transport | bounded | within 1 unit (measured: about 2 components in 1,000 are not the nearest value; the matrix square root and exponential carry no certified bound) | verify/src/bin/geometry_samples.rs#SPDManifold manifold_compute_tier_validation.rs
+Geometry | SPDManifold | log_map distance | bounded | within 1 unit | manifold_compute_tier_validation.rs verify/src/bin/geometry_samples.rs#SPDManifold
 Geometry | Grassmannian | norm distance | rounded | nearest, ties toward +infinity (gated inputs) | manifold_compute_tier_validation.rs
 Geometry | Grassmannian | exp_map log_map parallel_transport | bounded | within 1 unit | manifold_compute_tier_validation.rs
 Geometry | StiefelManifold | norm log_map distance | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | manifold_compute_tier_validation.rs
@@ -171,6 +172,10 @@ Geometry | SE3 | group_inverse adjoint bracket | rounded | nearest, ties toward 
 Geometry | SE3 | se3_exp se3_log | rounded | nearest, ties toward +infinity, per entry | verify/src/bin/geometry_samples.rs
 Geometry | SE3 | exp_map log_map distance lie_exp lie_log | rounded | nearest, ties toward +infinity, per entry | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#SE3::se3_exp(
 Geometry | SE3 | parallel_transport | deterministic | returns the tangent unchanged: no transport on SE(3) is implemented |
+Geometry | SOn | parallel_transport | deterministic | returns the tangent unchanged: no transport is implemented for this group |
+Geometry | GLn | parallel_transport | deterministic | returns the tangent unchanged: no transport is implemented for this group |
+Geometry | On | parallel_transport | deterministic | returns the tangent unchanged: no transport is implemented for this group |
+Geometry | SLn | parallel_transport | deterministic | returns the tangent unchanged: no transport is implemented for this group |
 Geometry | SOn | hat_son vee_son | structural | places or reads entries |
 Geometry | SOn | exp_map log_map distance | bounded | within 1 unit | lie_fiber_compute_tier_validation.rs
 Geometry | SOn | lie_log adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs

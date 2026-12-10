@@ -48,6 +48,8 @@ import mpmath
 from mpmath import mp, mpf
 
 ALLOW_UNDECIDED = set()
+# maps reported but not held to the nearest value (their class is "within 1 unit")
+MEASURED_ONLY = ("spd_exp", "spd_log", "spd_distance", "spd_transport")
 
 
 def twos(text):
@@ -211,9 +213,54 @@ def lie(name, groups, bits, f):
     return [mpmath.sqrt(sum(x * x for x in xi))] if name == "se3_distance" else xi
 
 
+def sym(group, n, f):
+    """The symmetric matrix packed as its upper triangle, row by row."""
+    v = vec(group, f)
+    a = mpmath.matrix(n, n)
+    k = 0
+    for i in range(n):
+        for j in range(i, n):
+            a[i, j] = a[j, i] = m(v[k])
+            k += 1
+    return a
+
+
+def upper(a, n):
+    return [mpmath.re(a[i, j]) for i in range(n) for j in range(i, n)]
+
+
+def spd(name, groups, bits, f):
+    """The affine-invariant maps of the SPD manifold, on packed symmetric matrices."""
+    n = int(groups[-1][1:])
+    p = sym(groups[0], n, f)
+    pinv = mpmath.inverse(p)
+    if name == "spd_inner_product":
+        u, v = sym(groups[1], n, f), sym(groups[2], n, f)
+        t = pinv * u * pinv * v
+        return [sum(t[i, i] for i in range(n))]
+    if name == "spd_norm":
+        t = pinv * sym(groups[1], n, f)
+        t = t * t
+        return [mpmath.sqrt(sum(t[i, i] for i in range(n)))]
+    if name == "spd_transport":
+        e = mpmath.sqrtm(sym(groups[1], n, f) * pinv)
+        return upper(e * sym(groups[2], n, f) * e.T, n)
+    s = mpmath.sqrtm(p)
+    sinv = mpmath.inverse(s)
+    x = sym(groups[1], n, f)
+    if name == "spd_exp":
+        return upper(s * mpmath.expm(sinv * x * sinv) * s, n)
+    lg = mpmath.logm(sinv * x * sinv)
+    if name == "spd_log":
+        return upper(s * lg * s, n)
+    return [mpmath.sqrt(sum(mpmath.re(lg[i, j]) ** 2 for i in range(n) for j in range(n)))]
+
+
 def exact(name, groups, bits, f):
     """-> ("err",) | list of exact components (Fraction or mpf), in value units."""
     mp.prec = 6 * bits + 600
+    if name.startswith("spd"):
+        return spd(name, groups, bits, f)
     if name.startswith(("so3", "se3")):
         return lie(name, groups, bits, f)
     p = vec(groups[0], f)
@@ -287,7 +334,7 @@ def check(line):
     where = f"{name} W={bits} F={f} " + " | ".join(g[:90] for g in groups)
     lo, hi = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
     want = exact(name, groups, bits, f)
-    refused = result.startswith("err:")
+    refused = result.startswith("err:") or result == "panic"
     if want == ("err",):
         return key, ("ok" if refused else "wrong"), ("" if refused else f"{where}: a value where the map is not defined: {result[:60]}"), 0, 0, 0
     targets, units = [], []
@@ -360,7 +407,7 @@ def main(path, jobs):
             cells.append(f"{mpmath.nstr(t[3], 3):>10}")
         st = stages.get(name, {})
         print(f"{name:<18}" + "".join(cells) + f"{outs:>10}{offs:>13} |{st.get('fast', 0):>7}{st.get('mpf', 0):>7}{st.get('undecided', 0):>11}")
-        if offs:
+        if offs and not name.startswith(MEASURED_ONLY):
             exceeded.append(f"{name}: {offs} of {outs} output(s) not correctly rounded; {examples.get(name, '')}")
         if st.get("undecided", 0) and name not in ALLOW_UNDECIDED:
             exceeded.append(f"{name}: {st['undecided']} call(s) no stage decided (the compute-tier fallback was returned)")

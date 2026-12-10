@@ -12,7 +12,7 @@
 //! antipode, a zero tangent.
 
 use g_math::fixed_point::imperative::lie_group::{SE3, SO3};
-use g_math::fixed_point::imperative::manifold::{HyperbolicSpace, Manifold, Sphere};
+use g_math::fixed_point::imperative::manifold::{HyperbolicSpace, Manifold, SPDManifold, Sphere};
 use g_math::fixed_point::imperative::verify_hook;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
 use std::collections::BTreeMap;
@@ -87,6 +87,9 @@ macro_rules! suite {
             fn neg(v: &V) -> V { V::from_slice(&v.as_slice().iter().map(|c| -*c).collect::<Vec<_>>()) }
             fn zero(n: usize) -> V { V::from_slice(&vec![X::ZERO; n]) }
 
+            fn spd_ip(n: usize, p: &V, u: &V, v: &V) -> X { SPDManifold { n }.inner_product(p, u, v) }
+            fn spd_norm(n: usize, p: &V, v: &V) -> X { SPDManifold { n }.norm(p, v) }
+
             pub fn run(out: &mut impl Write, seed: u64, cases: usize) {
                 let mut r = Rng(seed ^ (<S as WideInt>::BITS as u64) << 8 ^ F as u64 ^ 0xA5A5);
                 let mut stages = BTreeMap::new();
@@ -160,6 +163,31 @@ macro_rules! suite {
                     emit(out, &mut stages, "se3_exp_map", &[g(&xa), g(&xb)], res(Manifold::<X>::exp_map(&SE3, &xa, &xb)));
                     emit(out, &mut stages, "se3_log_map", &[g(&xa), g(&xb)], res(Manifold::<X>::log_map(&SE3, &xa, &xb)));
                     emit(out, &mut stages, "se3_distance", &[g(&xa), g(&xb)], res(Manifold::<X>::distance(&SE3, &xa, &xb).map(|d| V::from_slice(&[d]))));
+                }
+                // symmetric positive definite matrices B B^T + I, packed as the upper
+                // triangle row by row; tangents are symmetric matrices
+                if int_bits >= 8 {
+                    for _ in 0..cases {
+                        let _ = verify_hook::take_exact();
+                        let n = 2 + r.below(2) as usize;
+                        let spd = SPDManifold { n };
+                        let pack = |m: &FixedMatrix<X>| -> V { V::from_slice(&(0..n).flat_map(|i| (i..n).map(move |j| (i, j))).map(|(i, j)| m.get(i, j)).collect::<Vec<_>>()) };
+                        let point = |r: &mut Rng| -> V {
+                            let b = FixedMatrix::from_slice(n, n, vec_of(r, n * n, F).as_slice());
+                            pack(&(&(&b * &b.transpose()) + &FixedMatrix::identity(n)))
+                        };
+                        let (p, q) = (point(&mut r), point(&mut r));
+                        let dim = n * (n + 1) / 2;
+                        let (u, v) = (vec_of(&mut r, dim, F), vec_of(&mut r, dim, F));
+                        let nn = format!("#{n}");
+                        let one = |x: X| V::from_slice(&[x]);
+                        { let (p2, u2, v2) = (p.clone(), u.clone(), v.clone()); let got = std::panic::catch_unwind(move || spd_ip(n, &p2, &u2, &v2)); emit(out, &mut stages, "spd_inner_product", &[g(&p), g(&u), g(&v), nn.clone()], got.map_or("panic".to_string(), |x| g(&one(x)))); }
+                        { let (p2, v2) = (p.clone(), v.clone()); let got = std::panic::catch_unwind(move || spd_norm(n, &p2, &v2)); emit(out, &mut stages, "spd_norm", &[g(&p), g(&v), nn.clone()], got.map_or("panic".to_string(), |x| g(&one(x)))); }
+                        emit(out, &mut stages, "spd_exp", &[g(&p), g(&v), nn.clone()], res(spd.exp_map(&p, &v)));
+                        emit(out, &mut stages, "spd_log", &[g(&p), g(&q), nn.clone()], res(spd.log_map(&p, &q)));
+                        emit(out, &mut stages, "spd_distance", &[g(&p), g(&q), nn.clone()], res(spd.distance(&p, &q).map(one)));
+                        emit(out, &mut stages, "spd_transport", &[g(&p), g(&q), g(&v), nn.clone()], res(spd.parallel_transport(&p, &q, &v)));
+                    }
                 }
                 for ((name, stage), count) in stages {
                     writeln!(out, "#stage\t{name}\t{}\t{F}\t{stage}\t{count}", <S as WideInt>::BITS).unwrap();

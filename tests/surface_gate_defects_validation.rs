@@ -149,3 +149,21 @@ fn a_point_and_itself_on_the_rotation_groups() {
     assert_eq!(Manifold::<R>::distance(&SE3, &x, &x), Ok(R::ZERO));
     assert_eq!(Manifold::<R>::log_map(&SE3, &x, &x).expect("log").as_slice(), [R::ZERO; 6]);
 }
+
+#[test]
+fn the_spd_inner_product_and_norm_are_the_nearest_values() {
+    use g_math::fixed_point::imperative::manifold::{Manifold, SPDManifold};
+    type R = Fixed<i32, 16>;
+    // P = [[3, 1], [1, 2]] packed (3, 1, 2); P^-1 = [[0.4, -0.2], [-0.2, 0.6]]
+    let p = FixedVector::from_slice(&[R::from_int(3), R::from_int(1), R::from_int(2)]);
+    // U = V = [[1, 0], [0, 0]]: tr(P^-1 U P^-1 V) = 0.4^2 = 0.16, 10485.76 units
+    let u = FixedVector::from_slice(&[R::from_int(1), R::ZERO, R::ZERO]);
+    let spd = SPDManifold { n: 2 };
+    assert_eq!(spd.inner_product(&p, &u, &u).raw(), 10486);
+    // its root: 0.4, 26214.4 units
+    assert_eq!(spd.norm(&p, &u).raw(), 26214);
+    // U = identity, V = [[0, 1], [1, 0]]: tr(P^-2 V) = 2 (P^-2)_01 = 2 * (-0.2) = -0.4
+    let id = FixedVector::from_slice(&[R::from_int(1), R::ZERO, R::from_int(1)]);
+    let off = FixedVector::from_slice(&[R::ZERO, R::from_int(1), R::ZERO]);
+    assert_eq!(spd.inner_product(&p, &id, &off).raw(), -26214);
+}
