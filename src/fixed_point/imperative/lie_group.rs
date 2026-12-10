@@ -587,12 +587,17 @@ where
 
     /// log(exp(base)ᵀ exp(target)) entirely at the compute tier, rounded once.
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        // the same point: the relative rotation is exactly the identity. The
+        // exact stage cannot see that through two exponentials (it went through
+        // every precision undecided and the compute-tier result was returned)
+        if vraws(base) == vraws(target) { return Ok(FixedVector::new(3)); }
         if let Some(v) = exact_forms::settled::<Fixed<S, F>>(exact_forms::Op::So3LogMap, &vraws(base), &vraws(target), &[])? { return Ok(as_vector(v)); }
         down_vector(&so3_log_map_compute(base, target)?)
     }
 
     /// |log_map| of the exact values, one rounding.
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
+        if vraws(p) == vraws(q) { return Ok(Fixed::ZERO); }
         if let Some(v) = exact_forms::settled::<Fixed<S, F>>(exact_forms::Op::So3Dist, &vraws(p), &vraws(q), &[])? { return Ok(Fixed::from_raw(v[0])); }
         norm_to_storage(&so3_log_map_compute(p, q)?)
     }
@@ -600,6 +605,7 @@ where
     /// vee(R_half \[v\]× R_halfᵀ) = R_half v with R_half = exp(log_map / 2),
     /// the whole chain at the compute tier and each component rounded once.
     fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if vraws(base) == vraws(target) { return Ok(tangent.clone()); }
         if let Some(v) = exact_forms::settled::<Fixed<S, F>>(exact_forms::Op::So3Transport, &vraws(base), &vraws(target), &vraws(tangent))? { return Ok(as_vector(v)); }
         let diff = so3_log_map_compute(base, target)?;
         let half = [Fixed::<S, F>::compute_halve(diff[0]), Fixed::<S, F>::compute_halve(diff[1]), Fixed::<S, F>::compute_halve(diff[2])];
@@ -758,18 +764,24 @@ where
     /// log(exp(base)⁻¹ exp(target)) entirely at the compute tier (the inverse
     /// [[Rᵀ, -Rᵀt], [0, 1]] included), rounded once.
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        // the same point: the relative motion is exactly the identity (see SO(3))
+        if vraws(base) == vraws(target) { return Ok(FixedVector::new(6)); }
         if let Some(v) = exact_forms::settled::<Fixed<S, F>>(exact_forms::Op::Se3LogMap, &vraws(base), &vraws(target), &[])? { return Ok(as_vector(v)); }
         down_vector(&se3_log_map_compute(base, target)?)
     }
 
     /// |log_map| from the compute-tier log, one rounding.
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
+        if vraws(p) == vraws(q) { return Ok(Fixed::ZERO); }
         if let Some(v) = exact_forms::settled::<Fixed<S, F>>(exact_forms::Op::Se3Dist, &vraws(p), &vraws(q), &[])? { return Ok(Fixed::from_raw(v[0])); }
         norm_to_storage(&se3_log_map_compute(p, q)?)
     }
 
+    /// **Not a parallel transport.** Returns `tangent` unchanged whatever
+    /// the two points are: SE(3) has no bi-invariant metric and no transport
+    /// is implemented here. The value is only right between a point and
+    /// itself.
     fn parallel_transport(&self, _base: &FixedVector<Fixed<S, F>>, _target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
-        // Simplified: for bi-invariant-like metric, transport ≈ identity for small motions
         Ok(tangent.clone())
     }
 }

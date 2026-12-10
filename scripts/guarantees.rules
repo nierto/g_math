@@ -164,14 +164,13 @@ Geometry | ProductManifold | new | structural | |
 Geometry | ProductManifold | inner_product distance | bounded | within 1 unit | manifold_compute_tier_validation.rs
 Geometry | SO3 | hat_so3 vee_so3 | structural | places or reads entries |
 Geometry | SO3 | bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
-Geometry | SO3 | rodrigues_exp | bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | lie_fiber_compute_tier_validation.rs
-Geometry | SO3 | exp_map log_map distance parallel_transport lie_exp lie_log | rounded | nearest, ties toward +infinity, per entry | geometry_correct_rounding_validation.rs
-Geometry | SO3 | rodrigues_log | deterministic | checked to a decimal tolerance; `lie_log` is the gated entry point | l4a_lie_group_validation.rs
+Geometry | SO3 | rodrigues_exp rodrigues_log | rounded | nearest, ties toward +infinity, per entry | verify/src/bin/geometry_samples.rs
+Geometry | SO3 | exp_map log_map distance parallel_transport lie_exp lie_log | rounded | nearest, ties toward +infinity, per entry | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#SO3::rodrigues_exp(
 Geometry | SE3 | hat_se3 vee_se3 extract_rotation extract_translation from_rt | structural | places or reads entries |
 Geometry | SE3 | group_inverse adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
-Geometry | SE3 | se3_exp | bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | lie_fiber_compute_tier_validation.rs
-Geometry | SE3 | exp_map log_map distance lie_exp lie_log | rounded | nearest, ties toward +infinity, per entry | geometry_correct_rounding_validation.rs
-Geometry | SE3 | se3_log | deterministic | checked by round trip to a decimal tolerance; `lie_log` is the gated entry point | l4a_lie_group_validation.rs
+Geometry | SE3 | se3_exp se3_log | rounded | nearest, ties toward +infinity, per entry | verify/src/bin/geometry_samples.rs
+Geometry | SE3 | exp_map log_map distance lie_exp lie_log | rounded | nearest, ties toward +infinity, per entry | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#SE3::se3_exp(
+Geometry | SE3 | parallel_transport | deterministic | returns the tangent unchanged: no transport on SE(3) is implemented |
 Geometry | SOn | hat_son vee_son | structural | places or reads entries |
 Geometry | SOn | exp_map log_map distance | bounded | within 1 unit | lie_fiber_compute_tier_validation.rs
 Geometry | SOn | lie_log adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs

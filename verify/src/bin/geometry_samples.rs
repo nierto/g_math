@@ -11,9 +11,10 @@
 //! rounded), and one case in four is degenerate: the same point twice, the
 //! antipode, a zero tangent.
 
+use g_math::fixed_point::imperative::lie_group::{SE3, SO3};
 use g_math::fixed_point::imperative::manifold::{HyperbolicSpace, Manifold, Sphere};
 use g_math::fixed_point::imperative::verify_hook;
-use g_math::fixed_point::{Fixed, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
+use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
 use std::collections::BTreeMap;
 use std::io::Write;
 
@@ -123,6 +124,42 @@ macro_rules! suite {
                         emit(out, &mut stages, "hyp_exp", &[g(&p), g(&v)], res(hyp.exp_map(&p, &v)));
                         emit(out, &mut stages, "hyp_transport", &[g(&p), g(&q), g(&v)], res(hyp.parallel_transport(&p, &q, &v)));
                     }
+                }
+                // SO(3) and SE(3): points are axis-angle vectors and twists
+                for _ in 0..cases {
+                    let _ = verify_hook::take_exact();
+                    // rotation vectors up to about 2 per component where the format allows
+                    let rot = if int_bits >= 3 { F + 1 } else { comp };
+                    let (a, c3) = (vec_of(&mut r, 3, rot), vec_of(&mut r, 3, comp));
+                    let kind = r.below(8);
+                    let b = match kind { 0 => a.clone(), 1 => zero(3), _ => vec_of(&mut r, 3, rot) };
+                    let mat = |m: Result<FixedMatrix<X>, OverflowDetected>| -> (String, Option<FixedMatrix<X>>) {
+                        match m {
+                            Ok(m) => { let v: Vec<X> = (0..m.rows()).flat_map(|i| (0..m.cols()).map(move |j| (i, j))).map(|(i, j)| m.get(i, j)).collect(); (g(&V::from_slice(&v)), Some(m)) }
+                            Err(e) => (format!("err:{e:?}"), None),
+                        }
+                    };
+                    let (text, ra) = mat(SO3::rodrigues_exp(&a));
+                    emit(out, &mut stages, "so3_exp", &[g(&a)], text.clone());
+                    if let Some(ra) = ra {
+                        emit(out, &mut stages, "so3_log", &[text], res(SO3::rodrigues_log(&ra)));
+                    }
+                    emit(out, &mut stages, "so3_exp_map", &[g(&a), g(&b)], res(Manifold::<X>::exp_map(&SO3, &a, &b)));
+                    emit(out, &mut stages, "so3_log_map", &[g(&a), g(&b)], res(Manifold::<X>::log_map(&SO3, &a, &b)));
+                    emit(out, &mut stages, "so3_distance", &[g(&a), g(&b)], res(Manifold::<X>::distance(&SO3, &a, &b).map(|d| V::from_slice(&[d]))));
+                    emit(out, &mut stages, "so3_transport", &[g(&a), g(&b), g(&c3)], res(Manifold::<X>::parallel_transport(&SO3, &a, &b, &c3)));
+
+                    let twist = |r: &mut Rng| -> V { let (w3, t3) = (vec_of(r, 3, rot), vec_of(r, 3, comp)); V::from_slice(&[w3[0], w3[1], w3[2], t3[0], t3[1], t3[2]]) };
+                    let xa = twist(&mut r);
+                    let xb = match kind { 0 => xa.clone(), 1 => zero(6), _ => twist(&mut r) };
+                    let (text, ga) = mat(SE3::se3_exp(&xa));
+                    emit(out, &mut stages, "se3_exp", &[g(&xa)], text.clone());
+                    if let Some(ga) = ga {
+                        emit(out, &mut stages, "se3_log", &[text], res(SE3::se3_log(&ga)));
+                    }
+                    emit(out, &mut stages, "se3_exp_map", &[g(&xa), g(&xb)], res(Manifold::<X>::exp_map(&SE3, &xa, &xb)));
+                    emit(out, &mut stages, "se3_log_map", &[g(&xa), g(&xb)], res(Manifold::<X>::log_map(&SE3, &xa, &xb)));
+                    emit(out, &mut stages, "se3_distance", &[g(&xa), g(&xb)], res(Manifold::<X>::distance(&SE3, &xa, &xb).map(|d| V::from_slice(&[d]))));
                 }
                 for ((name, stage), count) in stages {
                     writeln!(out, "#stage\t{name}\t{}\t{F}\t{stage}\t{count}", <S as WideInt>::BITS).unwrap();

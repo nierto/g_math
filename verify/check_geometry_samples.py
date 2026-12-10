@@ -13,6 +13,16 @@ transcendental step and mpmath after it:
             log       theta w / |w|,  w = q - (c / pp) p        (0 for parallel or antipodal points)
             exp       cos(theta) p + sin(theta) v / theta,  theta = |v|
             transport v - (v.p + v.q) / (1 + p.q) (p + q)
+  SO(3), points as rotation vectors
+            exp       I + sin(t)/t K + (1 - cos(t))/t^2 K^2  (Rodrigues)
+            log       up to 90 degrees t d / |d|, d = vee(R - R^T), t = atan2(|d|, tr R - 1);
+                      beyond, the axis from the symmetric part of R
+            exp_map   log(exp(a) exp(b));  log_map  log(exp(a)^T exp(b));  distance  |log_map|
+            transport exp(log_map / 2) c
+  SE(3), points as twists (omega, v)
+            exp       [[R, V v], [0, 1]],  V = I + (1 - cos)/t^2 K + (t - sin)/t^3 K^2
+            log       (omega, V^-1 t),  V^-1 = I - K/2 + (1 - (t/2)/tan(t/2))/t^2 K^2
+            exp_map, log_map, distance as for SO(3)
   hyperboloid, <a, b> = -a0 b0 + sum a_i b_i, alpha = -<p, q>, PP = -<p, p>, QQ = -<q, q>
             distance  ln((alpha + sqrt(alpha^2 - PP QQ)) / sqrt(PP QQ))
             log       d w / |w|,  w = q - (alpha / PP) p
@@ -62,9 +72,150 @@ def m(q):
     return mpf(q.numerator) / mpf(q.denominator)
 
 
+def hat(v):
+    return mpmath.matrix([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+
+
+def coeffs(t2):
+    """(theta, sin(theta)/theta, (1 - cos(theta))/theta^2) from theta^2 (a Fraction)."""
+    if t2 == 0:
+        return mpf(0), mpf(1), mpf(1) / 2
+    th = mpmath.sqrt(m(t2))
+    return th, mpmath.sin(th) / th, (1 - mpmath.cos(th)) / th ** 2
+
+
+def rod_exp(w):
+    """Rodrigues: I + sinc K + hc K^2 for a rotation vector (Fractions, or mpf values)."""
+    if all(isinstance(x, Fraction) for x in w):
+        _, sinc, hc = coeffs(sum(x * x for x in w))
+        k = hat([m(x) for x in w])
+    else:
+        t2 = sum(x * x for x in w)
+        th = mpmath.sqrt(t2)
+        sinc, hc = (mpf(1), mpf(1) / 2) if t2 == 0 else (mpmath.sin(th) / th, (1 - mpmath.cos(th)) / th ** 2)
+        k = hat(w)
+    return mpmath.eye(3) + sinc * k + hc * k * k
+
+
+def rod_log(r, d_zero=False):
+    """(omega, theta) of a 3 x 3 matrix by the library's rule: up to 90 degrees
+    theta d / |d| with d = vee(R - R^T), theta = atan2(|d|, tr R - 1); beyond,
+    the axis from the symmetric part. `(("err",), None)` where that axis does
+    not exist. `d_zero`: the caller knows R is exactly symmetric."""
+    d = [r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]]
+    trm1 = r[0, 0] + r[1, 1] + r[2, 2] - 1
+    dn2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2
+    d_zero = d_zero or dn2 == 0
+    if trm1 >= 0:
+        if d_zero:
+            return [mpf(0)] * 3, mpf(0)
+        dn = mpmath.sqrt(dn2)
+        theta = mpmath.atan2(dn, trm1)
+        return [x * theta / dn for x in d], theta
+    theta = mpmath.atan2(mpf(0) if d_zero else mpmath.sqrt(dn2), trm1)
+    cos_t = trm1 / 2
+    omc = 1 - cos_t
+    i = 0
+    for k in (1, 2):
+        if r[i, i] - r[k, k] < 0:
+            i = k
+    ui2 = (r[i, i] - cos_t) / omc
+    if ui2 <= 0:
+        return ("err",), None
+    ui = mpmath.sqrt(ui2)
+    den = 2 * omc * ui
+    u = [ui if k == i else (r[i, k] + r[k, i]) / den for k in range(3)]
+    if not d_zero and u[0] * d[0] + u[1] * d[1] + u[2] * d[2] < 0:
+        u = [-x for x in u]
+    return [theta * x for x in u], theta
+
+
+def se3_exp(xi):
+    w, v = xi[:3], xi[3:]
+    t2 = sum(x * x for x in w)
+    th, sinc, c1 = coeffs(t2)
+    c2 = mpf(1) / 6 if t2 == 0 else (th - mpmath.sin(th)) / th ** 3
+    k = hat([m(x) for x in w])
+    rot = mpmath.eye(3) + sinc * k + c1 * k * k
+    vm = mpmath.eye(3) + c1 * k + c2 * k * k
+    return rot, vm * mpmath.matrix([m(x) for x in v])
+
+
+def se3_log(rot, t, d_zero=False):
+    omega, theta = rod_log(rot, d_zero)
+    if omega == ("err",):
+        return ("err",)
+    if theta == 0:
+        c = mpf(1) / 12
+    else:
+        h = theta / 2
+        c = (1 - h / mpmath.tan(h)) / theta ** 2
+    k = hat(omega)
+    v = (mpmath.eye(3) - k / 2 + c * k * k) * t
+    return list(omega) + [v[0], v[1], v[2]]
+
+
+def lie(name, groups, bits, f):
+    a = vec(groups[0], f)
+    if name == "so3_exp":
+        r = rod_exp(a)
+        return [r[i, j] for i in range(3) for j in range(3)]
+    if name == "so3_log":
+        r = mpmath.matrix(3, 3)
+        for i in range(3):
+            for j in range(3):
+                r[i, j] = m(a[3 * i + j])
+        omega, _ = rod_log(r, a[7] == a[5] and a[2] == a[6] and a[3] == a[1])
+        return omega if omega == ("err",) else list(omega)
+    if name == "se3_exp":
+        rot, t = se3_exp(a)
+        out = []
+        for i in range(3):
+            out += [rot[i, 0], rot[i, 1], rot[i, 2], t[i]]
+        return out + [Fraction(0), Fraction(0), Fraction(0), Fraction(1)]
+    if name == "se3_log":
+        r = mpmath.matrix(3, 3)
+        for i in range(3):
+            for j in range(3):
+                r[i, j] = m(a[4 * i + j])
+        return se3_log(r, mpmath.matrix([m(a[3]), m(a[7]), m(a[11])]), a[9] == a[6] and a[2] == a[8] and a[4] == a[1])
+    b = vec(groups[1], f)
+    same = a == b
+    if name.startswith("so3"):
+        if name == "so3_exp_map":
+            omega, _ = rod_log(rod_exp(a) * rod_exp(b))
+            return omega if omega == ("err",) else list(omega)
+        # the same point twice: the relative rotation is exactly the identity
+        if same:
+            if name == "so3_distance":
+                return [Fraction(0)]
+            return [Fraction(0)] * 3 if name == "so3_log_map" else vec(groups[2], f)
+        omega, _ = rod_log(rod_exp(a).T * rod_exp(b))
+        if omega == ("err",):
+            return omega
+        if name == "so3_log_map":
+            return list(omega)
+        if name == "so3_distance":
+            return [mpmath.sqrt(sum(x * x for x in omega))]
+        out = rod_exp([x / 2 for x in omega]) * mpmath.matrix([m(x) for x in vec(groups[2], f)])
+        return [out[0], out[1], out[2]]
+    ra, ta = se3_exp(a)
+    rb, tb = se3_exp(b)
+    if name == "se3_exp_map":
+        return se3_log(ra * rb, ra * tb + ta)
+    if same:
+        return [Fraction(0)] if name == "se3_distance" else [Fraction(0)] * 6
+    xi = se3_log(ra.T * rb, ra.T * tb - ra.T * ta)
+    if xi == ("err",):
+        return xi
+    return [mpmath.sqrt(sum(x * x for x in xi))] if name == "se3_distance" else xi
+
+
 def exact(name, groups, bits, f):
     """-> ("err",) | list of exact components (Fraction or mpf), in value units."""
     mp.prec = 6 * bits + 600
+    if name.startswith(("so3", "se3")):
+        return lie(name, groups, bits, f)
     p = vec(groups[0], f)
     if name.startswith("sphere"):
         if name == "sphere_exp":

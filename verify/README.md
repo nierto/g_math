@@ -225,9 +225,12 @@ python3 check_geometry_samples.py /tmp/geometry.tsv 4
 ```
 
 The closed-form maps of `Sphere` and `HyperbolicSpace` (`distance`,
-`log_map`, `exp_map`, `parallel_transport`) at nine formats, on points near
-the manifold and on the degenerate inputs (the same point twice, the
-antipode, a zero tangent). The checker header lists the formula of each map;
+`log_map`, `exp_map`, `parallel_transport`) and of `SO3` and `SE3`
+(`rodrigues_exp`, `rodrigues_log`, `se3_exp`, `se3_log`, `exp_map`,
+`log_map`, `distance`, the SO(3) transport) at nine formats, on points near
+the manifold, rotation vectors up to about 3.4 radians (both branches of the
+logarithm) and the degenerate inputs (the same point twice, the antipode, a
+zero tangent or twist). The checker header lists the formula of each map;
 every component must be the nearest value.
 
 These maps round once through the exact tree evaluation and return the

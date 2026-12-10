@@ -29,14 +29,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 5 | 0 | 16 | 10 | 0 | 4 | 39 |
-| Geometry | 0 | 70 | 0 | 20 | 83 | 79 | 5 | 257 |
+| Geometry | 0 | 74 | 0 | 18 | 81 | 79 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **255** | **22** | **73** | **178** | **210** | **87** | **875** |
+| **All** | **50** | **259** | **22** | **71** | **176** | **210** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -621,21 +621,21 @@ The last column says what the item does when it cannot return a value: `error` (
 | `ProductManifold::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `SO3::hat_so3` | Structural | places or reads entries |  |  |
 | `SO3::vee_so3` | Structural | places or reads entries |  |  |
-| `SO3::rodrigues_exp` | Bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | `lie_fiber_compute_tier_validation.rs` | error |
-| `SO3::rodrigues_log` | Deterministic only | checked to a decimal tolerance; `lie_log` is the gated entry point | `l4a_lie_group_validation.rs` | error |
+| `SO3::rodrigues_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
+| `SO3::rodrigues_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::dimension` | Structural |  |  |  |
 | `SO3::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SO3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SO3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SO3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SO3::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
+| `SO3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SO3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SO3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SO3::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::algebra_dim` | Structural |  |  |  |
 | `SO3::matrix_dim` | Structural |  |  |  |
 | `SO3::identity_element` | Structural | places or reads entries |  |  |
 | `SO3::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SO3::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `SO3::lie_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SO3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
+| `SO3::lie_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SO3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::hat` | Structural | places or reads entries |  |  |
 | `SO3::vee` | Structural | places or reads entries |  |  |
 | `SO3::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
@@ -646,21 +646,21 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SE3::extract_rotation` | Structural | places or reads entries |  |  |
 | `SE3::extract_translation` | Structural | places or reads entries |  |  |
 | `SE3::from_rt` | Structural | places or reads entries |  |  |
-| `SE3::se3_exp` | Bounded | within 1 unit (`lie_exp` is the correctly rounded entry point) | `lie_fiber_compute_tier_validation.rs` | error |
-| `SE3::se3_log` | Deterministic only | checked by round trip to a decimal tolerance; `lie_log` is the gated entry point | `l4a_lie_group_validation.rs` | error |
+| `SE3::se3_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
+| `SE3::se3_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::dimension` | Structural |  |  |  |
 | `SE3::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SE3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SE3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SE3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SE3::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SE3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SE3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SE3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SE3::parallel_transport` | Deterministic only | returns the tangent unchanged: no transport on SE(3) is implemented |  | error |
 | `SE3::algebra_dim` | Structural |  |  |  |
 | `SE3::matrix_dim` | Structural |  |  |  |
 | `SE3::identity_element` | Structural | places or reads entries |  |  |
 | `SE3::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SE3::group_inverse` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
-| `SE3::lie_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
-| `SE3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs` | error |
+| `SE3::lie_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
+| `SE3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::hat` | Structural | places or reads entries |  |  |
 | `SE3::vee` | Structural | places or reads entries |  |  |
 | `SE3::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |

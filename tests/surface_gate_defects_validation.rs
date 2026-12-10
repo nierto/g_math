@@ -132,3 +132,20 @@ fn solve_and_inverse_are_the_nearest_values() {
     let e: Vec<i32> = (0..4).map(|k| inv.get(k / 2, k % 2).raw()).collect();
     assert_eq!(e, [8, -8, -8, 24]);
 }
+
+#[test]
+fn a_point_and_itself_on_the_rotation_groups() {
+    // The exact stage cannot decide these (it went through every precision
+    // and the compute-tier result was returned); they are answered exactly.
+    use g_math::fixed_point::imperative::lie_group::{SE3, SO3};
+    use g_math::fixed_point::imperative::manifold::Manifold;
+    type R = Fixed<i32, 16>;
+    let a = FixedVector::from_slice(&[R::from_raw(40000), R::from_raw(-70000), R::from_raw(12345)]);
+    let v = FixedVector::from_slice(&[R::from_raw(7), R::from_raw(-9), R::from_raw(65536)]);
+    assert_eq!(Manifold::<R>::distance(&SO3, &a, &a), Ok(R::ZERO));
+    assert_eq!(Manifold::<R>::log_map(&SO3, &a, &a).expect("log").as_slice(), [R::ZERO; 3]);
+    assert_eq!(Manifold::<R>::parallel_transport(&SO3, &a, &a, &v).expect("transport").as_slice(), v.as_slice());
+    let x = FixedVector::from_slice(&[R::from_raw(40000), R::from_raw(-70000), R::from_raw(12345), R::from_raw(5), R::from_raw(99999), R::from_raw(-3)]);
+    assert_eq!(Manifold::<R>::distance(&SE3, &x, &x), Ok(R::ZERO));
+    assert_eq!(Manifold::<R>::log_map(&SE3, &x, &x).expect("log").as_slice(), [R::ZERO; 6]);
+}

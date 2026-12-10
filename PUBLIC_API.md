@@ -794,7 +794,7 @@ SE(3): Special Euclidean group of 3D rigid body motions.
 | `exp_map` | log(exp(base) exp(tangent)) entirely at the compute tier, rounded once. |
 | `log_map` | log(exp(base)⁻¹ exp(target)) entirely at the compute tier (the inverse [[Rᵀ, -Rᵀt], [0, 1]] included), rounded once. |
 | `distance` | \|log_map\| from the compute-tier log, one rounding. |
-| `parallel_transport` |  |
+| `parallel_transport` | **Not a parallel transport.** Returns `tangent` unchanged whatever the two points are: SE(3) has no bi-invariant metric and no transport is implemented here. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
