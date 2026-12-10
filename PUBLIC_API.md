@@ -577,7 +577,7 @@ Modules: g_math::fixed_point::imperative::decompose, g_math::fixed_point::impera
 | `condition_number_2` | fn | 2-norm condition number: κ₂(A) = σ_max / σ_min. |
 | `nullspace` | fn | Nullspace basis: columns of V corresponding to near-zero singular values. |
 | `MatrixFunctions` | trait | Compute-tier internal: exp(A) where A is already a ComputeMatrix. |
-| `matrix_exp` | fn | Matrix exponential via Pade approximation with scaling and squaring, computed on the working matrix of the format and rounded once. |
+| `matrix_exp` | fn | Matrix exponential, every entry correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
 | `matrix_sqrt` | fn | Principal matrix square root by the Denman-Beavers iteration on the working matrix of the format, rounded once. |
 | `matrix_log` | fn | Principal matrix logarithm by inverse scaling and squaring on the working matrix of the format, rounded once. |
 | `matrix_pow` | fn | `A^p = exp(p log A)`; `p` of 0, 1 and -1 are the identity, `A` and the inverse without the logarithm. |

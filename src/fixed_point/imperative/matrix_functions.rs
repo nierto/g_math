@@ -310,8 +310,18 @@ pub(crate) fn matrix_exp_compute<T: MatrixFunctionsCompute>(a: &ComputeMatrix<T>
     T::exp_compute(a)
 }
 
-/// Matrix exponential via Pade approximation with scaling and squaring,
-/// computed on the working matrix of the format and rounded once.
+/// Matrix exponential, every entry correctly rounded (nearest, ties toward
+/// +infinity) for the matrix as given.
+///
+/// A Taylor polynomial of `A / 2^s` with its remainder bounded, squared `s`
+/// times, is evaluated with a carried error bound at the compute tier first
+/// and, where an entry lands too close to a rounding boundary, again at
+/// higher precision (`exact_forms::Exp`). Where no precision decides (not
+/// observed), the Pade form at the working matrix is returned, which is
+/// within 1 unit.
+///
+/// # Errors
+/// - `TierOverflow`: an entry of the result is outside the format.
 ///
 /// # Panics
 /// Panics if the matrix is not square.
@@ -319,8 +329,96 @@ pub fn matrix_exp<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Res
 where
     Fixed<S, F>: MatrixFunctions<Storage = S>,
 {
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
     assert!(a.is_square(), "matrix_exp: matrix must be square");
-    <Fixed<S, F> as MatrixFunctions>::exp(a)
+    let n = a.rows();
+    let raws: Vec<S> = (0..n * n).map(|i| a.get(i / n, i % n).raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Exp { a: &raws, n }) {
+        Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(_) => <Fixed<S, F> as MatrixFunctions>::exp(a),
+    }
+}
+
+// ============================================================================
+// The matrix exponential with a certified error (the exact tree evaluation)
+// ============================================================================
+
+pub(crate) mod exact_forms {
+    #[cfg(not(feature = "std"))]
+    use crate::alloc_prelude::*;
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    use crate::fixed_point::exact::{Formula, Num};
+    use crate::fixed_point::fixed_num::FixedNum;
+    use crate::fixed_point::imperative::derived::exact_forms::words;
+    use crate::fixed_point::width::WideInt;
+
+    type R<X> = Result<X, MpfErr>;
+
+    fn mat_mul<T: FixedNum, B: Num<T>>(a: &[B], b: &[B], n: usize) -> R<Vec<B>> {
+        let mut out = Vec::with_capacity(n * n);
+        for i in 0..n {
+            for j in 0..n {
+                let mut acc = a[i * n].mul(b[j])?;
+                for k in 1..n { acc = acc.add(a[i * n + k].mul(b[k * n + j])?)?; }
+                out.push(acc);
+            }
+        }
+        Ok(out)
+    }
+
+    /// `exp(A)`, row-major: the Taylor polynomial of `B = A / 2^s` with its
+    /// remainder carried as an error, squared `s` times.
+    ///
+    /// With `||B||_1 <= 2^-k` (from the bit lengths of the words, so it is
+    /// certain), the terms beyond degree `m` sum to at most
+    /// `||B||^(m+1) / (m+1)! * 1 / (1 - ||B|| / (m+2)) <= 2^(1 - k(m+1)) / (m+1)!`
+    /// in the 1-norm, which bounds every entry. `m` is the smallest degree
+    /// that puts this below the backend's resolution; the backend's own
+    /// bounds carry it through the squarings. A series that ends (a term
+    /// that is exactly zero in exact arithmetic: a nilpotent matrix) has no
+    /// remainder, which is what decides its results on a rounding boundary.
+    pub(crate) struct Exp<'a, S> { pub a: &'a [S], pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Exp<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            let n = self.n;
+            let (zero, one) = (B::int(0)?, B::int(1)?);
+            let identity: Vec<B> = (0..n * n).map(|i| if i / n == i % n { one } else { zero }).collect();
+            let mag = self.a.iter().map(|w| w.magnitude_bit_length() as i64).max().unwrap_or(0);
+            if mag == 0 { return Ok(identity); }
+            // ||A||_1 < n * 2^(mag - F) <= 2^l
+            let l = mag + (usize::BITS - (n.max(1) - 1).leading_zeros()) as i64 - T::FRAC_BITS as i64;
+            let p = B::working_bits();
+            // k near sqrt(p) balances the degree against the squarings (measured:
+            // verify/src/bin/exact_cost.rs)
+            let k = ((p as u64).isqrt() as i64).max(1);
+            let s = (l + k).max(0);
+            let kk = s - l; // ||B||_1 < 2^-kk, kk >= k
+            // the smallest m with 1 - kk (m + 1) - log2 (m + 1)! <= -(p + 2)
+            let (mut m, mut lg_fact) = (1i64, 1i64); // floor-sum of log2 j for j <= m + 1
+            while 1 - kk * (m + 1) - lg_fact > -(p + 2) {
+                m += 1;
+                lg_fact += 63 - ((m + 1) as u64).leading_zeros() as i64;
+            }
+            let remainder = 1 - kk * (m + 1) - lg_fact;
+
+            let mut b = words::<T, B>(self.a)?;
+            for _ in 0..s { for x in b.iter_mut() { *x = x.half(); } }
+            let mut term = b.clone();
+            let mut total: Vec<B> = Vec::with_capacity(n * n);
+            for i in 0..n * n { total.push(identity[i].add(term[i])?); }
+            let mut ended = false;
+            for j in 2..=m {
+                term = mat_mul::<T, B>(&term, &b, n)?;
+                for x in term.iter_mut() { *x = x.div_small(j as u64)?; }
+                if B::exact_arithmetic() && term.iter().all(|x| x.is_exact_zero()) { ended = true; break; }
+                for i in 0..n * n { total[i] = total[i].add(term[i])?; }
+            }
+            if !ended { for x in total.iter_mut() { *x = x.widen(remainder); } }
+            for _ in 0..s { total = mat_mul::<T, B>(&total, &total, n)?; }
+            Ok(total)
+        }
+    }
 }
 
 /// A compute-tier matrix rounded to storage, entry by entry (checked).

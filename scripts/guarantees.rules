@@ -124,7 +124,8 @@ Linear* | - | eigen_symmetric svd_decompose schur_decompose | bounded | spectrum
 Linear* | - | least_squares | deterministic | one case at 0 units | api_gaps_validation.rs
 Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
 Linear* | - | pseudoinverse | deterministic | checked within the SVD contract only | projective_tensor_compute_tier_validation.rs
-Linear* | - | matrix_exp matrix_sqrt matrix_log matrix_pow | bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: exp and log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | verify/src/bin/surface_samples.rs
+Linear* | - | matrix_sqrt matrix_log matrix_pow | bounded | within 1 unit (measured against mpmath on matrices up to 4 x 4: log had no miss, sqrt and pow about 5 entries in 10,000 not the nearest value) | verify/src/bin/surface_samples.rs
+Linear* | - | matrix_exp | rounded | nearest, ties toward +infinity, for the matrix as given (Taylor polynomial with a bounded remainder through the exact tree evaluation; the Pade form, within 1 unit, where no precision decides: not observed) | verify/src/bin/surface_samples.rs surface_gate_defects_validation.rs
 Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
 Linear* | LUDecomposition | solve determinant inverse | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 Linear* | LUDecomposition | try_determinant | bounded | as `determinant` (the same value, an error where it leaves the format) | panic_contract_validation.rs

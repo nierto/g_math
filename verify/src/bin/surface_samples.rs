@@ -84,6 +84,7 @@ macro_rules! suite {
 
             pub fn run(out: &mut impl Write, seed: u64, cases: usize) {
                 let mut r = Rng(seed ^ (<S as WideInt>::BITS as u64) << 8 ^ F as u64 ^ 0x5F5F);
+                let mut exp_tally = [0u64; 3];
                 let int_bits = <S as WideInt>::BITS - 1 - F;
                 // entries of magnitude below 2^k with a few integer bits to spare
                 let small = F + int_bits.saturating_sub(1).min(3);
@@ -134,11 +135,27 @@ macro_rules! suite {
                         if i / k == i % k { q + X::one() } else { q }
                     }).collect();
                     let fin = [g(&small_m), format!("#{k}")];
-                    emit(out, "matrix_exp", &fin, res(matrix_exp(&FixedMatrix::from_slice(k, k, &small_m)).map(|m| mat_out(&m))));
+                    // an exponential the exact evaluation left undecided is reported as an error
+                    let exp_decided = |m: &[X], tally: &mut [u64; 3]| {
+                        let _ = g_math::fixed_point::imperative::verify_hook::take_exact();
+                        let r = matrix_exp(&FixedMatrix::from_slice(k, k, m)).map(|m| mat_out(&m));
+                        let st = g_math::fixed_point::imperative::verify_hook::take_exact();
+                        if st.contains(&-1) { tally[2] += 1; return "err:Undecided".to_string(); }
+                        if st.contains(&0) { tally[0] += 1 } else { tally[1] += 1 }
+                        res(r)
+                    };
+                    emit(out, "matrix_exp", &fin, exp_decided(&small_m, &mut exp_tally));
+                    if r.below(4) == 0 {
+                        // strictly upper triangular: the series ends, and entries can sit exactly on a rounding boundary
+                        let mut nil = small_m.clone();
+                        for i in 0..k { for j in 0..=i { nil[i * k + j] = X::ZERO; } }
+                        if r.below(2) == 0 { for x in nil.iter_mut() { if x.raw() != X::ZERO.raw() { *x = X::from_raw(X::one().raw().shr_bits(r.below(F.min(8) as u64) as u32)); } } }
+                        emit(out, "matrix_exp", &[g(&nil), format!("#{k}")], exp_decided(&nil, &mut exp_tally));
+                    }
                     if int_bits >= 8 {
                         // entries up to 4: norms up to 16, through scaling and squaring
                         let wide_m = vec_of(&mut r, k * k, F + 2);
-                        emit(out, "matrix_exp_wide", &[g(&wide_m), format!("#{k}")], res(matrix_exp(&FixedMatrix::from_slice(k, k, &wide_m)).map(|m| mat_out(&m))));
+                        emit(out, "matrix_exp_wide", &[g(&wide_m), format!("#{k}")], exp_decided(&wide_m, &mut exp_tally));
                         // the square root and logarithm of a positive definite matrix B B^T + I
                         let b = FixedMatrix::from_slice(k, k, &vec_of(&mut r, k * k, F + 1));
                         let spd = &(&b * &b.transpose()) + &FixedMatrix::identity(k);
@@ -168,6 +185,7 @@ macro_rules! suite {
                     let p4 = vec_of(&mut r, 4, small);
                     emit(out, "cross_ratio_1d", &[g(&p4)], res(cross_ratio_1d(p4[0], p4[1], p4[2], p4[3]).map(|v| vec![v])));
                 }
+                eprintln!("matrix_exp at {} bits, F = {}: {} compute tier, {} higher precision, {} undecided", <S as WideInt>::BITS, F, exp_tally[0], exp_tally[1], exp_tally[2]);
             }
         }
     };

@@ -9,7 +9,7 @@
 use crate::alloc_prelude::*;
 pub(crate) mod fast;
 
-use crate::fixed_point::domains::binary_fixed::transcendental::mpf::{Cap, Mpf, MpfErr, C17, C2, C3, C33, C5, C65, C9};
+use crate::fixed_point::domains::binary_fixed::transcendental::mpf::{p2, sum, Cap, Mpf, MpfErr, C17, C2, C3, C33, C5, C65, C9};
 use crate::fixed_point::fixed_num::FixedNum;
 use crate::fixed_point::width::WideInt;
 
@@ -49,6 +49,14 @@ pub(crate) trait Num<T: FixedNum>: Copy + Sized {
     /// fraction-free scheme, which decides a result lying exactly on a
     /// rounding boundary; on the compute tier that scheme only overflows.
     fn exact_arithmetic() -> bool { false }
+    /// The value with a further absolute uncertainty of `2^log2`: a
+    /// truncation error the formula has bounded itself (a series remainder).
+    fn widen(self, log2: i64) -> Self;
+    /// The bits the backend resolves below one: the compute tier's fraction
+    /// bits, or the mantissa of `Mpf`. A formula sizes its truncations by it.
+    fn working_bits() -> i64;
+    /// `self / d` for a small positive count.
+    fn div_small(self, d: u64) -> R<Self> { self.div(Self::int(d as i128)?) }
     fn round(&self, tie: bool) -> R<T::Storage>;
     /// The nearest integer, ties to even, as a storage word (the decimal
     /// domain's rounding of a value already scaled by 10^dp).
@@ -128,6 +136,9 @@ impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
     fn is_negative(&self) -> bool { Mpf::is_negative(self) }
     fn is_exact_zero(&self) -> bool { self.is_zero() && self.is_exact() }
     fn exact_arithmetic() -> bool { true }
+    fn widen(self, log2: i64) -> Self { let e = sum(self.err(), p2(log2)); self.with_err(e) }
+    fn working_bits() -> i64 { Mpf::<C>::P }
+    fn div_small(self, d: u64) -> R<Self> { Ok(self.div_u64(d)) }
     fn round(&self, tie: bool) -> R<T::Storage> { self.round_to_raw::<T::Storage>(T::FRAC_BITS, tie) }
     fn round_int_even(&self, tie: bool) -> R<T::Storage> { self.round_to_raw_mode::<T::Storage>(0, tie, true) }
     fn atan(self) -> R<Self> { Mpf::atan(self) }

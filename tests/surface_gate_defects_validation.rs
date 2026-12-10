@@ -201,3 +201,25 @@ fn transports_on_the_matrix_groups() {
     let (xs, ys) = (FixedVector::from_slice(&[R::ZERO; 3]), FixedVector::from_slice(&[half, R::ZERO, R::ZERO]));
     assert_eq!(Manifold::<R>::parallel_transport(&sl, &xs, &ys, &xs), Err(OverflowDetected::DomainError));
 }
+
+#[test]
+fn the_matrix_exponential_is_decided_on_ties_and_reports_overflow() {
+    use g_math::fixed_point::imperative::matrix_functions::matrix_exp;
+    use g_math::fixed_point::OverflowDetected;
+    type R = Fixed<i32, 16>;
+    let u = R::from_raw(1);
+    // nilpotent: exp = I + N + N^2 / 2, and (N^2 / 2)_02 = 1 * u / 2 is exactly
+    // half a unit: nearest with ties toward +infinity is one unit
+    let n = FixedMatrix::from_slice(3, 3, &[R::ZERO, R::one(), R::ZERO, R::ZERO, R::ZERO, u, R::ZERO, R::ZERO, R::ZERO]);
+    let e = matrix_exp(&n).expect("exp");
+    let want = [R::one(), R::one(), u, R::ZERO, R::one(), u, R::ZERO, R::ZERO, R::one()];
+    for i in 0..9 { assert_eq!(e.get(i / 3, i % 3).raw(), want[i].raw(), "entry {i}"); }
+    // the same with -u: -u / 2 rounds to 0
+    let n = FixedMatrix::from_slice(3, 3, &[R::ZERO, R::one(), R::ZERO, R::ZERO, R::ZERO, -u, R::ZERO, R::ZERO, R::ZERO]);
+    assert_eq!(matrix_exp(&n).expect("exp").get(0, 2).raw(), 0);
+    // exp([[ln 2 rounded]]) at one entry equals the scalar exponential
+    let x = R::from_raw(45426);
+    assert_eq!(matrix_exp(&FixedMatrix::from_slice(1, 1, &[x])).expect("exp").get(0, 0).raw(), x.exp().raw());
+    // e^20 is beyond Q16.16
+    assert_eq!(matrix_exp(&FixedMatrix::from_slice(1, 1, &[R::from_int(20)])).err(), Some(OverflowDetected::TierOverflow));
+}

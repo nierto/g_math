@@ -6,6 +6,7 @@
 //!
 //! Usage: `exact_cost`
 
+use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, MatrixFunctions};
 use g_math::fixed_point::imperative::{decompose, derived};
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, I256};
 use std::time::Instant;
@@ -51,6 +52,17 @@ macro_rules! suite {
                         e.push(if i == j { v + X::from_int(n as i32) } else { v });
                     } }
                     report("diag-dominant", n, &FixedMatrix::from_slice(n, n, &e));
+                }
+                // the matrix exponential beside the Pade form it replaced: entries in
+                // (-1/2, 1/2) (norm about n / 4) and the same times 8
+                for n in [2usize, 3, 4, 8, 16] {
+                    for (kind, mul) in [("small", 1i32), ("norm x8", 8)] {
+                        let e: Vec<X> = (0..n * n).map(|_| X::from_int(((next() % 255) as i32 - 127) * mul) / X::from_int(256)).collect();
+                        let a = FixedMatrix::from_slice(n, n, &e);
+                        let (pade, _) = time(|| <X as MatrixFunctions>::exp(&a).is_ok());
+                        let (exact, ok) = time(|| matrix_exp(&a).is_ok());
+                        println!("{:<9} exp {:<8} n={:<3} pade {:>10} certified {:>11} {} x{}", $label, kind, n, pade, exact, if ok { "ok " } else { "err" }, exact / pade.max(1));
+                    }
                 }
                 for n in [2usize, 4, 6, 8, 10, 12] {
                     // Hilbert: 1 / (i + j + 1), rounded to the format

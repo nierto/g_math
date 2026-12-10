@@ -140,6 +140,10 @@ impl<T: FixedNum> Num<T> for Fast<T> {
 
     fn neg(self) -> Self { Fast::of(-self.v, self.err) }
 
+    fn widen(self, log2: i64) -> Self { Fast::of(self.v, sum(self.err, p2(log2))) }
+
+    fn working_bits() -> i64 { Self::cf() }
+
     fn half(self) -> Self {
         // exact unless the low bit is set: then half a unit
         let odd = self.v.bit(0);
