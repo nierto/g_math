@@ -181,7 +181,7 @@ pub(crate) mod exact_forms {
     /// matrix `m` of width `w`: an entry whose sign is certain (so it is not
     /// zero), the largest of those that can be compared. A column with none is
     /// `Domain` when every entry is exactly zero and `Undecided` otherwise.
-    fn pivot_row<T: FixedNum, B: Num<T>>(m: &[B], n: usize, w: usize, c: usize, from: usize) -> R<usize> {
+    pub(crate) fn pivot_row<T: FixedNum, B: Num<T>>(m: &[B], n: usize, w: usize, c: usize, from: usize) -> R<usize> {
         let mut pivot: Option<usize> = None;
         let mut all_zero = true;
         for r in from..n {

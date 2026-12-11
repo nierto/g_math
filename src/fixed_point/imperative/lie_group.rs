@@ -1654,6 +1654,10 @@ pub(crate) mod exact_forms {
         match settle::<Fixed<S, F>, _>(g) {
             Ok(v) => Some(Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::<S, F>::from_raw).collect::<Vec<_>>()))),
             Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
+            // a logarithm of a matrix with an eigenvalue on the closed negative
+            // real axis: no principal value (the compute-tier form returned
+            // the logarithm of another matrix)
+            Err(MpfErr::Domain) if g.map != GroupMap::Adjoint => Some(Err(OverflowDetected::DomainError)),
             Err(_) => None,
         }
     }

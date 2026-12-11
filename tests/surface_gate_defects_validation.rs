@@ -511,6 +511,19 @@ fn a_matrix_without_a_principal_root_is_a_domain_error() {
     let e = FixedMatrix::from_slice(2, 2, &[quarter, R::one(), R::one(), quarter]);
     assert_eq!(matrix_sqrt(&e).err(), Some(OverflowDetected::DomainError));
     assert_eq!(matrix_log(&e).err(), Some(OverflowDetected::DomainError));
+    // two negative real eigenvalues: the determinant is positive, so only the
+    // check of the fallback's result can refuse it
+    let two = FixedMatrix::from_slice(2, 2, &[R::from_int(-2), R::ZERO, R::ZERO, R::from_int(-3)]);
+    assert_eq!(matrix_sqrt(&two).err(), Some(OverflowDetected::DomainError));
+    assert_eq!(matrix_log(&two).err(), Some(OverflowDetected::DomainError));
+    assert_eq!(matrix_pow(&two, quarter).err(), Some(OverflowDetected::DomainError));
+    // a rotation just past a half turn (355/113 radians: 2.7e-7 from the axis) has
+    // a principal root and logarithm, and gets them
+    let turn = R::from_int(355) / R::from_int(113);
+    let near = FixedMatrix::from_slice(2, 2, &[turn.cos(), -turn.sin(), turn.sin(), turn.cos()]);
+    let l = matrix_log(&near).expect("log near the axis");
+    assert!(l.get(0, 1) > R::from_int(3) && l.get(1, 0) < R::from_int(-3), "{:?} {:?}", l.get(0, 1), l.get(1, 0));
+    assert!(matrix_sqrt(&near).is_ok());
     type N = Fixed<i32, 2>;
     let n = FixedMatrix::from_slice(2, 2, &[N::from_raw(-1), N::ZERO, N::ZERO, N::from_raw(4)]);
     assert_eq!(matrix_sqrt(&n).err(), Some(OverflowDetected::DomainError));
@@ -518,4 +531,21 @@ fn a_matrix_without_a_principal_root_is_a_domain_error() {
     // rotation by 2 radians
     let (c, s) = (R::from_int(2).cos(), R::from_int(2).sin());
     assert!(matrix_sqrt(&FixedMatrix::from_slice(2, 2, &[c, -s, s, c])).is_ok());
+}
+
+#[test]
+fn a_group_logarithm_without_a_principal_value_is_a_domain_error() {
+    // GL(2): exp(a)^-1 exp(b) = diag(e^1, e^1)^-1 ... any matrix of positive
+    // determinant can occur, among them ones with two negative real
+    // eigenvalues. lie_log of diag(-2, -3) has no real principal value.
+    use g_math::fixed_point::imperative::lie_group::{GLn, LieGroup};
+    use g_math::fixed_point::OverflowDetected;
+    type R = Fixed<i128, 64>;
+    let g = FixedMatrix::from_slice(2, 2, &[R::from_int(-2), R::ZERO, R::ZERO, R::from_int(-3)]);
+    assert_eq!(LieGroup::<R>::lie_log(&GLn { n: 2 }, &g).err(), Some(OverflowDetected::DomainError));
+    // a rotation just past a half turn has one: its angle minus a full turn
+    let turn = R::from_int(355) / R::from_int(113);
+    let (c, s) = (turn.cos(), turn.sin());
+    let l = LieGroup::<R>::lie_log(&GLn { n: 2 }, &FixedMatrix::from_slice(2, 2, &[c, -s, s, c])).expect("log");
+    assert!(l[1] > R::from_int(3) && l[2] < R::from_int(-3), "{l:?}");
 }

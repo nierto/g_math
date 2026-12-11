@@ -502,7 +502,9 @@ pub(crate) mod exact_forms {
             let mag = self.a.iter().map(|w| w.magnitude_bit_length() as i64).max().unwrap_or(0);
             if mag == 0 { return (0..n * n).map(|_| B::int(0)).collect(); }
             let l = mag + (usize::BITS - (n.max(1) - 1).leading_zeros()) as i64 - T::FRAC_BITS as i64;
-            sqrt_num::<T, B>(words::<T, B>(self.a)?, n, l)
+            let a = words::<T, B>(self.a)?;
+            refuse_nonpositive_determinant::<T, B>(&a, n)?;
+            sqrt_num::<T, B>(a, n, l)
         }
     }
 
@@ -529,13 +531,13 @@ pub(crate) mod exact_forms {
                 let q = match norm_below::<T, B>(&y, n) { Some(q) => q, None => i64::MAX };
                 let improved = best.as_ref().map_or(true, |b| q > b.0);
                 // ||Y|| not below 1 while Y is known to a small bound, twenty
-                // steps running: the iteration is not converging. The matrix has
-                // an eigenvalue on the closed negative real axis (or too near it
-                // to tell): no principal root exists, which is a domain error,
-                // as the square root of a negative number is
+                // steps running: the iteration is not converging (an eigenvalue on
+                // the negative real axis, or within about 2^-20 of it, where it
+                // converges late). More precision will not change it soon: given
+                // up, and the caller's verified fallback decides
                 if q < 1 && y.iter().all(|x| x.err_log2().map_or(true, |e| e < -8)) {
                     stalled += 1;
-                    if stalled >= 20 { return Err(MpfErr::Domain); }
+                    if stalled >= 20 { return Err(MpfErr::Unsupported); }
                 } else {
                     stalled = 0;
                 }
@@ -567,6 +569,42 @@ pub(crate) mod exact_forms {
         }
     }
 
+    /// `Err(Domain)` when `det(A) <= 0` is certain: the determinant is the
+    /// product of the eigenvalues, complex pairs contribute a positive
+    /// factor, so a negative determinant means a negative real eigenvalue
+    /// and a zero one a zero eigenvalue. Such a matrix has no principal root
+    /// or logarithm. `Ok` when the sign is positive or cannot be certified
+    /// here (the test is one-sided: it proves non-existence, nothing else).
+    /// Elimination with pivots of certain sign; the sign of the determinant
+    /// is the product of their signs and of the row exchanges.
+    pub(crate) fn refuse_nonpositive_determinant<T: FixedNum, B: Num<T>>(a: &[B], n: usize) -> R<()> {
+        use crate::fixed_point::imperative::derived::exact_forms::pivot_row;
+        if !B::exact_arithmetic() { return Ok(()); }
+        let mut m = a.to_vec();
+        let mut negative = false;
+        for c in 0..n {
+            let p = match pivot_row::<T, B>(&m, n, n, c, c) {
+                Ok(p) => p,
+                Err(MpfErr::Domain) => return Err(MpfErr::Domain), // an exactly zero column: singular
+                Err(_) => return Ok(()),
+            };
+            if p != c {
+                for j in 0..n { m.swap(c * n + j, p * n + j); }
+                negative = !negative;
+            }
+            let pivot = m[c * n + c];
+            if pivot.is_negative() { negative = !negative; }
+            for r in c + 1..n {
+                let Ok(f) = m[r * n + c].div(pivot) else { return Ok(()) };
+                for j in c..n {
+                    let Ok(v) = f.mul(m[c * n + j]).and_then(|t| m[r * n + j].sub(t)) else { return Ok(()) };
+                    m[r * n + j] = v;
+                }
+            }
+        }
+        if negative { Err(MpfErr::Domain) } else { Ok(()) }
+    }
+
     /// The principal logarithm of a matrix of backend values.
     ///
     /// `log A = 2^j log(A^(1/2^j))` with `j` certified square roots, taken
@@ -575,6 +613,7 @@ pub(crate) mod exact_forms {
     /// terms beyond degree `m` sum to at most
     /// `||Y||^(m+1) / ((m+1)(1 - ||Y||)) <= 2^(1 - q(m+1))`.
     pub(crate) fn log_num<T: FixedNum, B: Num<T>>(a: Vec<B>, n: usize) -> R<Vec<B>> {
+        refuse_nonpositive_determinant::<T, B>(&a, n)?;
         let id = identity::<T, B>(n)?;
         let p = B::working_bits();
         let want = ((p as u64).isqrt() as i64 / LOG_WANT_DIV).max(2);
@@ -628,6 +667,58 @@ pub(crate) mod exact_forms {
             }
         }
     }
+}
+
+/// Whether every entry of `x` is within `2^slack` storage units of the entry
+/// of `y` (both `n x n`).
+fn entries_within<S: Storage, const F: u32>(x: &ComputeMatrix<Fixed<S, F>>, y: &ComputeMatrix<Fixed<S, F>>, n: usize, slack: u32) -> bool
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let Ok(d) = x.try_sub(y) else { return false };
+    // compute units: 2^F of them to a storage unit
+    (0..n * n).all(|k| crate::fixed_point::width::WideInt::magnitude_bit_length(d.get(k / n, k % n)) <= F + slack)
+}
+
+/// The slack, in bits of storage units, for a matrix that was formed from a
+/// result rounded to storage: `n` terms, each off by half a unit times the
+/// size of the other factor.
+fn rounding_slack<S: Storage, const F: u32>(m: &FixedMatrix<Fixed<S, F>>, n: usize) -> u32
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    let int_bits = (0..n * n).map(|k| crate::fixed_point::width::WideInt::magnitude_bit_length(m.get(k / n, k % n).raw()).saturating_sub(F)).max().unwrap_or(0);
+    int_bits + (usize::BITS - n.leading_zeros()) + 2
+}
+
+/// The iteration's square root where the certified evaluation did not
+/// decide, accepted only if its square is the matrix again (to the rounding of
+/// the root). A matrix with an eigenvalue on the negative real axis has no
+/// principal root; the iteration returns a matrix all the same, whose square
+/// is another matrix: that is a domain error, not a result.
+fn fallback_sqrt<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
+where
+    Fixed<S, F>: MatrixFunctions<Storage = S>,
+{
+    let x = <Fixed<S, F> as MatrixFunctions>::sqrt(a)?;
+    let n = a.rows();
+    let xc = ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&x);
+    let square = xc.try_mat_mul(&xc).map_err(|_| OverflowDetected::DomainError)?;
+    if entries_within(&square, &ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(a), n, rounding_slack(&x, n)) { Ok(x) } else { Err(OverflowDetected::DomainError) }
+}
+
+/// The iteration's logarithm where the certified evaluation did not decide,
+/// accepted only if its exponential is the matrix again (see
+/// [`fallback_sqrt`]).
+fn fallback_log<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
+where
+    Fixed<S, F>: MatrixFunctions<Storage = S>,
+{
+    let l = <Fixed<S, F> as MatrixFunctions>::log(a)?;
+    let n = a.rows();
+    let back = <Fixed<S, F> as MatrixFunctions>::exp(&l).map_err(|_| OverflowDetected::DomainError)?;
+    let (bc, ac) = (ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(&back), ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(a));
+    if entries_within(&bc, &ac, n, rounding_slack(a, n)) { Ok(l) } else { Err(OverflowDetected::DomainError) }
 }
 
 /// A compute-tier matrix rounded to storage, entry by entry (checked).
@@ -693,7 +784,9 @@ pub(crate) fn matrix_sqrt_compute<T: MatrixFunctionsCompute>(a: &ComputeMatrix<T
 /// principal value: `Err(DomainError)`, as for the scalar function. (Through
 /// 0.7.8 the iteration returned a value for it: `sqrt(diag(-1/4, 1))` came
 /// back as `diag(1/2, 1)`.) Where no precision reaches the certificate for
-/// another reason (not observed), the iteration on the working matrix answers.
+/// another reason (an eigenvalue within about 2^-20 of that axis), the
+/// iteration on the working matrix answers, within 1 unit, and only if the
+/// matrix is recovered from its result; otherwise `Err(DomainError)`.
 ///
 /// # Errors
 /// - `TierOverflow`: an entry of the result is outside the format.
@@ -713,7 +806,7 @@ where
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
         // no principal value: an eigenvalue on the closed negative real axis, or zero
         Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
-        Err(_) => <Fixed<S, F> as MatrixFunctions>::sqrt(a),
+        Err(_) => fallback_sqrt(a),
     }
 }
 
@@ -786,7 +879,9 @@ pub(crate) fn matrix_log_compute<T: MatrixFunctionsCompute>(a: &ComputeMatrix<T>
 /// principal value: `Err(DomainError)`, as for the scalar function. (Through
 /// 0.7.8 the iteration returned a value for it: `sqrt(diag(-1/4, 1))` came
 /// back as `diag(1/2, 1)`.) Where no precision reaches the certificate for
-/// another reason (not observed), the iteration on the working matrix answers.
+/// another reason (an eigenvalue within about 2^-20 of that axis), the
+/// iteration on the working matrix answers, within 1 unit, and only if the
+/// matrix is recovered from its result; otherwise `Err(DomainError)`.
 ///
 /// # Errors
 /// - `TierOverflow`: an entry of the result is outside the format.
@@ -806,7 +901,7 @@ where
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
         // no principal value: an eigenvalue on the closed negative real axis, or zero
         Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
-        Err(_) => <Fixed<S, F> as MatrixFunctions>::log(a),
+        Err(_) => fallback_log(a),
     }
 }
 
@@ -819,7 +914,9 @@ where
 /// principal value: `Err(DomainError)`, as for the scalar function. (Through
 /// 0.7.8 the iteration returned a value for it: `sqrt(diag(-1/4, 1))` came
 /// back as `diag(1/2, 1)`.) Where no precision reaches the certificate for
-/// another reason (not observed), the iteration on the working matrix answers.
+/// another reason (an eigenvalue within about 2^-20 of that axis), the
+/// iteration on the working matrix answers, within 1 unit, and only if the
+/// matrix is recovered from its result; otherwise `Err(DomainError)`.
 ///
 /// # Panics
 /// Panics if the matrix is not square.
@@ -845,6 +942,7 @@ where
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
         // no principal value: an eigenvalue on the closed negative real axis, or zero
         Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
-        Err(_) => <Fixed<S, F> as MatrixFunctions>::pow(a, p),
+        // the power is as trustworthy as the logarithm it is built on
+        Err(_) => { fallback_log(a)?; <Fixed<S, F> as MatrixFunctions>::pow(a, p) }
     }
 }
