@@ -407,6 +407,93 @@ def grassmann(name, groups, f):
     return flat(d - along + within)
 
 
+RATIONAL_OPS = ("hyp_inner", "gr_inner", "st_inner", "euc_exp", "euc_log", "grp_compose", "grp_act", "grp_inner", "gln_bracket", "sln_bracket", "son_bracket", "sln_project",
+                "se3_inverse", "se3_adjoint", "se3_bracket", "se3_act", "so3_bracket", "so3_adjoint")
+
+
+def rational_op(name, groups, f):
+    """The group operations that are rational in the stored values: matrix
+    products and actions, brackets (commutators, cross products), the
+    traceless projection, and the SE(3) inverse and adjoint."""
+    zero = Fraction(0)
+    a = vec(groups[0], f)
+    cross = lambda x, y: [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+    if name in ("grp_inner", "gr_inner", "st_inner"):
+        return [sum((x * y for x, y in zip(a, vec(groups[1], f))), zero)]
+    if name == "hyp_inner":
+        b = vec(groups[1], f)
+        return [sum((x * y for x, y in zip(a[1:], b[1:])), zero) - a[0] * b[0]]
+    if name == "euc_exp":
+        return [x + y for x, y in zip(a, vec(groups[1], f))]
+    if name == "euc_log":
+        return [y - x for x, y in zip(a, vec(groups[1], f))]
+    if name == "so3_bracket":
+        return cross(a, vec(groups[1], f))
+    if name == "se3_bracket":
+        b = vec(groups[1], f)
+        w = cross(a[:3], b[:3])
+        p, q = cross(a[:3], b[3:]), cross(b[:3], a[3:])
+        return w + [x - y for x, y in zip(p, q)]
+    if name == "so3_adjoint":
+        w = vec(groups[1], f)
+        return [sum((a[i * 3 + j] * w[j] for j in range(3)), zero) for i in range(3)]
+    if name.startswith("se3"):
+        rot = [[a[i * 4 + j] for j in range(3)] for i in range(3)]
+        t = [a[i * 4 + 3] for i in range(3)]
+        mv = lambda v: [sum((rot[i][j] * v[j] for j in range(3)), zero) for i in range(3)]
+        if name == "se3_act":
+            return [x + y for x, y in zip(mv(vec(groups[1], f)), t)]
+        if name == "se3_adjoint":
+            xi = vec(groups[1], f)
+            rw, rv = mv(xi[:3]), mv(xi[3:])
+            return rw + [x + y for x, y in zip(rv, cross(t, rw))]
+        nt = [-sum((rot[k][i] * t[k] for k in range(3)), zero) for i in range(3)]
+        out = []
+        for i in range(3):
+            out += [rot[j][i] for j in range(3)] + [nt[i]]
+        return out + [zero, zero, zero, Fraction(1)]
+    n = int(groups[-1][1:])
+    mat = lambda v: [[v[i * n + j] for j in range(n)] for i in range(n)]
+    mul = lambda x, y: [[sum((x[i][k] * y[k][j] for k in range(n)), zero) for j in range(n)] for i in range(n)]
+    off = [(i, j) for i in range(n) for j in range(n) if i != j]
+    if name == "grp_compose":
+        c = mul(mat(a), mat(vec(groups[1], f)))
+        return [c[i][j] for i in range(n) for j in range(n)]
+    if name == "grp_act":
+        x = vec(groups[1], f)
+        return [sum((a[i * n + j] * x[j] for j in range(n)), zero) for i in range(n)]
+    if name == "sln_project":
+        tr = sum((a[i * n + i] for i in range(n)), zero) / n
+        return [a[i * n + j] - (tr if i == j else 0) for i in range(n) for j in range(n)]
+
+    def hat(v):
+        if name.startswith("gln"):
+            return mat(v)
+        h = [[zero] * n for _ in range(n)]
+        if name.startswith("sln"):
+            for i in range(n - 1):
+                h[i][i] = v[i]
+            h[n - 1][n - 1] = -sum(v[: n - 1], zero)
+            for k, (i, j) in enumerate(off):
+                h[i][j] = v[n - 1 + k]
+            return h
+        k = 0
+        for i in range(n):
+            for j in range(i + 1, n):
+                h[i][j], h[j][i] = v[k], -v[k]
+                k += 1
+        return h
+
+    x, y = hat(a), hat(vec(groups[1], f))
+    xy, yx = mul(x, y), mul(y, x)
+    c = [[xy[i][j] - yx[i][j] for j in range(n)] for i in range(n)]
+    if name.startswith("gln"):
+        return [c[i][j] for i in range(n) for j in range(n)]
+    if name.startswith("sln"):
+        return [c[i][i] for i in range(n - 1)] + [c[i][j] for (i, j) in off]
+    return [c[i][j] for i in range(n) for j in range(i + 1, n)]
+
+
 def adjoint(name, groups, f):
     """vee(g X g^-1) (GL, SL: then the traceless part) or vee(g X g^T) (SO), in
     exact rationals. g is the stored matrix, row by row."""
@@ -496,6 +583,8 @@ def linear_group(name, groups, bits, f):
 def exact(name, groups, bits, f):
     """-> ("err",) | list of exact components (Fraction or mpf), in value units."""
     mp.prec = 6 * bits + 600
+    if name in RATIONAL_OPS:
+        return rational_op(name, groups, f)
     if name.endswith("_adjoint"):
         return adjoint(name, groups, f)
     if name.startswith("gr_"):

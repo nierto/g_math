@@ -138,6 +138,22 @@ Linear* | CholeskyDecomposition | solve determinant | bounded | within 1 unit on
 Geometry | * | dimension algebra_dim matrix_dim base_dim fiber_dim | structural | |
 Geometry | * | hat vee identity_element | structural | places or reads entries |
 Geometry | * | exp_map log_map distance parallel_transport inner_product norm compose group_inverse lie_exp lie_log adjoint bracket act | deterministic | no reference gate in storage units (round trips or decimal tolerances only) |
+Geometry | * | inner_product | rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | verify/src/bin/geometry_samples.rs
+Geometry | * | compose | rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | verify/src/bin/geometry_samples.rs
+Geometry | * | act | rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | verify/src/bin/geometry_samples.rs
+Geometry | SO3 | adjoint | rounded | nearest, ties toward +infinity (exact-rational gate): `R w` | verify/src/bin/geometry_samples.rs#so3_adjoint
+Geometry | SO3 | group_inverse | structural | the transpose |
+Geometry | SOn | group_inverse | structural | the transpose |
+Geometry | On | group_inverse | structural | the transpose |
+Geometry | On | adjoint bracket | rounded | as `SOn`, which it calls | verify/src/bin/geometry_samples.rs#SOn
+Geometry | SOn | lie_exp | rounded | `matrix_exp` of the hat matrix | verify/src/bin/surface_samples.rs#matrix_exp l4a_lie_group_validation.rs
+Geometry | On | lie_exp | rounded | `matrix_exp` of the hat matrix | verify/src/bin/surface_samples.rs#matrix_exp l4a_lie_group_validation.rs
+Geometry | GLn | lie_exp | rounded | `matrix_exp` of the hat matrix | verify/src/bin/surface_samples.rs#matrix_exp l4a_lie_group_validation.rs
+Geometry | GLn | lie_log | rounded | `matrix_log` | verify/src/bin/surface_samples.rs#matrix_log geometry_correct_rounding_validation.rs
+Geometry | SLn | lie_exp | rounded | `matrix_exp` of the hat matrix | verify/src/bin/surface_samples.rs#matrix_exp l4a_lie_group_validation.rs
+Geometry | EuclideanSpace | exp_map log_map | exact | the sum or difference of stored values, or an error | verify/src/bin/geometry_samples.rs#EuclideanSpace
+Geometry | EuclideanSpace | parallel_transport | structural | the tangent (flat space) |
+Geometry | EuclideanSpace | distance | rounded | nearest, ties toward +infinity (exact sum of squares, exact root) | manifold_compute_tier_validation.rs
 Geometry | * | eval try_eval | deterministic | evaluation node of the exact evaluator; gated through the map it implements |
 Geometry | - | differentiation_step | structural | returns the step `2^-k` |
 Geometry | - | christoffel riemann_curvature ricci_tensor scalar_curvature | rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | curvature_compute_tier_validation.rs
@@ -145,11 +161,12 @@ Geometry | - | sectional_curvature | bounded | within 2 units of the central-dif
 Geometry | - | ricci_from_riemann scalar_from_ricci | deterministic | checked to a decimal tolerance only | l3b_curvature_validation.rs
 Geometry | - | geodesic_integrate parallel_transport_ode | bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | ode_compute_state_validation.rs
 Geometry | - | to_homogeneous is_at_infinity | structural | |
-Geometry | - | from_homogeneous compose_projective apply_representation change_chart | deterministic | checked to a decimal tolerance only | l4b_projective_validation.rs#from_homogeneous l5a_fiber_bundle_validation.rs#change_chart
-Geometry | - | projective_transform cross_ratio | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
-Geometry | - | projective_transform_homogeneous | deterministic | one case at 0 units | api_gaps_validation.rs
-Geometry | - | cross_ratio_1d stereo_project stereo_unproject | rounded | nearest, ties toward +infinity | geometry_correct_rounding_validation.rs verify/src/bin/surface_samples.rs#cross_ratio_1d(
-Geometry | - | vector_bundle_curvature | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | lie_fiber_compute_tier_validation.rs
+Geometry | - | apply_representation change_chart | rounded | `FixedMatrix::mul_vector`, which the kernel gate holds to the nearest value | l4b_projective_validation.rs#from_homogeneous l5a_fiber_bundle_validation.rs#change_chart verify/src/bin/kernel_samples.rs#mul_vector
+Geometry | - | from_homogeneous compose_projective | rounded | nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs l4b_projective_validation.rs
+Geometry | - | projective_transform cross_ratio | rounded | nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs projective_tensor_compute_tier_validation.rs
+Geometry | - | projective_transform_homogeneous | rounded | nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs api_gaps_validation.rs
+Geometry | - | cross_ratio_1d stereo_project stereo_unproject | rounded | nearest, ties toward +infinity (exact-rational gate) | geometry_correct_rounding_validation.rs verify/src/bin/surface_samples.rs
+Geometry | - | vector_bundle_curvature | rounded | nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs lie_fiber_compute_tier_validation.rs
 Geometry | EuclideanSpace | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
 Geometry | Sphere | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, per component | geometry_correct_rounding_validation.rs verify/src/bin/geometry_samples.rs#.exp_map(
 Geometry | Sphere | norm | rounded | nearest, ties toward +infinity | manifold_compute_tier_validation.rs
@@ -199,16 +216,17 @@ Geometry | HyperbolicMetric | try_metric | rounded | as `metric`, which is this 
 Geometry | HyperbolicMetric | scalar_curvature_closed_form | deterministic | no gate names it on this type |
 Geometry | Moebius | new identity to_matrix | structural | |
 Geometry | Moebius | apply compose determinant | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs verify/src/bin/surface_samples.rs#Moebius::new
-Geometry | Moebius | inverse | deterministic | checked by round trip to a decimal tolerance | l4b_projective_validation.rs
+Geometry | Moebius | inverse | structural | swaps and negates the coefficients (the negative of the word's minimum panics) |
 Geometry | MoebiusComplex | new | structural | |
-Geometry | MoebiusComplex | apply compose | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs
-Geometry | MoebiusComplex | inverse | deterministic | checked by round trip to a decimal tolerance | l4b_projective_validation.rs
-Geometry | TrivialBundle | project lift local_trivialization horizontal_lift vertical_component parallel_transport_along | deterministic | checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
+Geometry | MoebiusComplex | apply compose | rounded | nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs#MoebiusComplex projective_tensor_compute_tier_validation.rs
+Geometry | MoebiusComplex | inverse | structural | swaps and negates the coefficients (the negative of the word's minimum panics) |
+Geometry | TrivialBundle | project lift local_trivialization horizontal_lift vertical_component parallel_transport_along | structural | copies entries (the flat connection) |
 Geometry | VectorBundle | flat with_connection | structural | |
-Geometry | VectorBundle | project lift local_trivialization vertical_component | deterministic | checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
-Geometry | VectorBundle | horizontal_lift parallel_transport_along | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | lie_fiber_compute_tier_validation.rs
+Geometry | VectorBundle | project lift local_trivialization vertical_component | structural | copies entries |
+Geometry | VectorBundle | horizontal_lift parallel_transport_along | rounded | nearest, ties toward +infinity (exact-rational gate); the transport is the discrete scheme `xi <- xi - A xi dx` along the path, through the exact tree evaluation | verify/src/bin/surface_samples.rs#VectorBundle lie_fiber_compute_tier_validation.rs
 Geometry | PrincipalBundle | trivial set_transition | structural | |
-Geometry | PrincipalBundle | transition verify_cocycle project lift local_trivialization | deterministic | checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
+Geometry | PrincipalBundle | transition project lift local_trivialization | structural | reads or copies entries |
+Geometry | PrincipalBundle | verify_cocycle | deterministic | the largest entry deviation of the rounded products; checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
 
 # ---------------------------------------------------------------------------
 # ODE, tensors

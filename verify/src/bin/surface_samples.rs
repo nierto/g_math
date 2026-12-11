@@ -15,8 +15,9 @@
 
 use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, matrix_log, matrix_pow, matrix_sqrt};
 use g_math::fixed_point::imperative::{derived, fused};
-use g_math::fixed_point::imperative::projective::{cross_ratio_1d, Moebius};
+use g_math::fixed_point::imperative::projective::{compose_projective, cross_ratio, cross_ratio_1d, from_homogeneous, projective_transform, projective_transform_homogeneous, stereo_project, stereo_unproject, Moebius, MoebiusComplex};
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
+use g_math::fixed_point::imperative::fiber_bundle::{vector_bundle_curvature, BundleConnection, VectorBundle};
 use std::io::Write;
 
 struct Rng(u64);
@@ -186,6 +187,40 @@ macro_rules! suite {
                     emit(out, "moebius_compose", &[g(&c4s), g(&e4)], caught(move || { let c = ms.compose(&other); vec![c.a, c.b, c.c, c.d] }));
                     let p4 = vec_of(&mut r, 4, small);
                     emit(out, "cross_ratio_1d", &[g(&p4)], res(cross_ratio_1d(p4[0], p4[1], p4[2], p4[3]).map(|v| vec![v])));
+                    // projective maps in affine dimension 2 or 3: all rational
+                    let d = 2 + r.below(2) as usize;
+                    let fv = |v: &[X]| FixedVector::from_slice(v);
+                    let hv = vec_of(&mut r, d + 1, unit);
+                    emit(out, "from_homogeneous", &[g(&hv)], res(from_homogeneous(&fv(&hv)).map(|v| v.as_slice().to_vec())));
+                    let (h1, h2) = (vec_of(&mut r, (d + 1) * (d + 1), unit), vec_of(&mut r, (d + 1) * (d + 1), unit));
+                    let (m1, m2) = (FixedMatrix::from_slice(d + 1, d + 1, &h1), FixedMatrix::from_slice(d + 1, d + 1, &h2));
+                    let pt = vec_of(&mut r, d, unit);
+                    emit(out, "projective_transform", &[g(&h1), g(&pt)], res(projective_transform(&m1, &fv(&pt)).map(|v| v.as_slice().to_vec())));
+                    { let (m, h) = (m1.clone(), fv(&hv)); emit(out, "projective_transform_homogeneous", &[g(&h1), g(&hv)], caught(move || projective_transform_homogeneous(&m, &h).as_slice().to_vec())); }
+                    { let (a, b) = (m1.clone(), m2.clone()); emit(out, "compose_projective", &[g(&h1), g(&h2)], caught(move || mat_out(&compose_projective(&a, &b)))); }
+                    let pts: Vec<Vec<X>> = (0..4).map(|_| vec_of(&mut r, d, unit)).collect();
+                    emit(out, "cross_ratio", &[g(&pts[0]), g(&pts[1]), g(&pts[2]), g(&pts[3])], res(cross_ratio(&fv(&pts[0]), &fv(&pts[1]), &fv(&pts[2]), &fv(&pts[3])).map(|v| vec![v])));
+                    emit(out, "stereo_project", &[g(&hv)], res(stereo_project(&fv(&hv)).map(|v| v.as_slice().to_vec())));
+                    { let x = fv(&pt); emit(out, "stereo_unproject", &[g(&pt)], caught(move || stereo_unproject(&x).as_slice().to_vec())); }
+                    // a vector bundle with constant connection coefficients A^a_{bi}
+                    // (base dimension n, fiber dimension k): all polynomial
+                    let (bn, bk) = (1 + r.below(3) as usize, 1 + r.below(3) as usize);
+                    let coeffs = vec_of(&mut r, bk * bk * bn, unit);
+                    let dims = [format!("#{bn}"), format!("#{bk}")];
+                    let bundle = || VectorBundle::with_connection(bn, bk, coeffs.clone());
+                    let (total, tangent) = (vec_of(&mut r, bn + bk, unit), vec_of(&mut r, bn, unit));
+                    emit(out, "bundle_horizontal_lift", &[g(&coeffs), g(&total), g(&tangent), dims[0].clone(), dims[1].clone()], res(bundle().horizontal_lift(&fv(&total), &fv(&tangent)).map(|v| v.as_slice().to_vec())));
+                    let steps = 2 + r.below(3) as usize;
+                    let path: Vec<Vec<X>> = (0..steps).map(|_| vec_of(&mut r, bn, unit)).collect();
+                    let fiber0 = vec_of(&mut r, bk, unit);
+                    let flat_path: Vec<X> = path.iter().flatten().cloned().collect();
+                    emit(out, "bundle_transport", &[g(&coeffs), g(&flat_path), g(&fiber0), dims[0].clone(), dims[1].clone()], res(bundle().parallel_transport_along(&path.iter().map(|p| fv(p)).collect::<Vec<_>>(), &fv(&fiber0)).map(|v| v.as_slice().to_vec())));
+                    emit(out, "bundle_curvature", &[g(&coeffs), dims[0].clone(), dims[1].clone()], res(vector_bundle_curvature(&bundle(), &fv(&tangent)).map(|t| t.data().to_vec())));
+                    // complex Moebius maps: coefficients (re, im) of a, b, c, d
+                    let (k8, e8, z) = (vec_of(&mut r, 8, unit), vec_of(&mut r, 8, unit), vec_of(&mut r, 2, small));
+                    let mc = |c: &[X]| MoebiusComplex::new((c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7]));
+                    emit(out, "moebius_complex_apply", &[g(&k8), g(&z)], res(mc(&k8).apply((z[0], z[1])).map(|v| vec![v.0, v.1])));
+                    { let (a, b) = (mc(&k8), mc(&e8)); emit(out, "moebius_complex_compose", &[g(&k8), g(&e8)], caught(move || { let c = a.compose(&b); vec![c.a.0, c.a.1, c.b.0, c.b.1, c.c.0, c.c.1, c.d.0, c.d.1] })); }
                 }
                 eprintln!("matrix_log+pow at {} bits, F = {}: {} compute tier, {} higher precision, {} undecided", <S as WideInt>::BITS, F, log_tally[0], log_tally[1], log_tally[2]);
                 eprintln!("matrix_sqrt at {} bits, F = {}: {} compute tier, {} higher precision, {} undecided", <S as WideInt>::BITS, F, sqrt_tally[0], sqrt_tally[1], sqrt_tally[2]);

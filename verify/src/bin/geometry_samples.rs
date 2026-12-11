@@ -11,7 +11,7 @@
 //! rounded), and one case in four is degenerate: the same point twice, the
 //! antipode, a zero tangent.
 
-use g_math::fixed_point::imperative::lie_group::{GLn, SLn, SOn, SE3, SO3};
+use g_math::fixed_point::imperative::lie_group::{GLn, LieGroup, SLn, SOn, SE3, SO3};
 use g_math::fixed_point::imperative::manifold::{Grassmannian, HyperbolicSpace, Manifold, SPDManifold, Sphere, StiefelManifold};
 use g_math::fixed_point::imperative::verify_hook;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
@@ -208,6 +208,40 @@ macro_rules! suite {
                     emit(out, &mut stages, "sln_adjoint", &[g(&gv), g(&xs), nn.clone()], res(g_math::fixed_point::imperative::lie_group::LieGroup::<X>::adjoint(&sl, &gm, &xs)));
                     let xo = vec_of(&mut r, n * (n - 1) / 2, comp);
                     emit(out, &mut stages, "son_adjoint", &[g(&gv), g(&xo), nn.clone()], res(g_math::fixed_point::imperative::lie_group::LieGroup::<X>::adjoint(&SOn { n }, &gm, &xo)));
+                    // the rational group operations: products, actions, brackets, projections
+                    let small2 = vec_of(&mut r, n * n, comp);
+                    let gm2 = FixedMatrix::from_slice(n, n, small2.as_slice());
+                    let flat = |m: &FixedMatrix<X>| V::from_slice(&(0..m.rows()).flat_map(|i| (0..m.cols()).map(move |j| (i, j))).map(|(i, j)| m.get(i, j)).collect::<Vec<_>>());
+                    emit(out, &mut stages, "grp_compose", &[g(&gv), g(&small2), nn.clone()], res(Ok(flat(&LieGroup::<X>::compose(&gl, &gm, &gm2)))));
+                    let px = vec_of(&mut r, n, comp);
+                    emit(out, &mut stages, "grp_act", &[g(&gv), g(&px), nn.clone()], res(Ok(LieGroup::<X>::act(&gl, &gm, &px))));
+                    emit(out, &mut stages, "grp_inner", &[g(&xg), g(&small2)], res(Ok(V::from_slice(&[Manifold::<X>::inner_product(&gl, &xg, &xg, &small2)]))));
+                    emit(out, &mut stages, "gln_bracket", &[g(&xg), g(&small2), nn.clone()], res(Ok(LieGroup::<X>::bracket(&gl, &xg, &small2))));
+                    let xs2 = vec_of(&mut r, n * n - 1, comp);
+                    emit(out, &mut stages, "sln_bracket", &[g(&xs), g(&xs2), nn.clone()], res(Ok(LieGroup::<X>::bracket(&sl, &xs, &xs2))));
+                    let xo2 = vec_of(&mut r, n * (n - 1) / 2, comp);
+                    emit(out, &mut stages, "son_bracket", &[g(&xo), g(&xo2), nn.clone()], res(Ok(LieGroup::<X>::bracket(&SOn { n }, &xo, &xo2))));
+                    emit(out, &mut stages, "sln_project", &[g(&gv), nn.clone()], res(Ok(flat(&SLn::project_traceless(&gm)))));
+                    // inner products that are not a plain dot product in the source, and the flat space
+                    emit(out, &mut stages, "hyp_inner", &[g(&xg), g(&small2)], res(Ok(V::from_slice(&[Manifold::<X>::inner_product(&HyperbolicSpace { dim: n * n - 1 }, &xg, &xg, &small2)]))));
+                    emit(out, &mut stages, "gr_inner", &[g(&xg), g(&small2)], res(Ok(V::from_slice(&[Manifold::<X>::inner_product(&Grassmannian { k: n, n }, &xg, &xg, &small2)]))));
+                    emit(out, &mut stages, "st_inner", &[g(&xg), g(&small2)], res(Ok(V::from_slice(&[Manifold::<X>::inner_product(&g_math::fixed_point::imperative::manifold::StiefelManifold { k: n, n }, &xg, &xg, &small2)]))));
+                    let euc = g_math::fixed_point::imperative::manifold::EuclideanSpace { dim: n * n };
+                    emit(out, &mut stages, "euc_exp", &[g(&xg), g(&small2)], res(Manifold::<X>::exp_map(&euc, &xg, &small2)));
+                    emit(out, &mut stages, "euc_log", &[g(&xg), g(&small2)], res(Manifold::<X>::log_map(&euc, &xg, &small2)));
+                    // SE(3) and SO(3): g = [[R, t], [0, 1]] with R the identity plus a quarter of a small matrix
+                    let rs = vec_of(&mut r, 9, comp);
+                    let re: Vec<X> = (0..9).map(|k| { let q = X::from_raw(rs[k].raw().shr_bits(2)); if k / 3 == k % 3 && int_bits >= 2 { q + X::one() } else { q } }).collect();
+                    let (rm, tv) = (FixedMatrix::from_slice(3, 3, &re), vec_of(&mut r, 3, comp));
+                    let g4 = SE3::from_rt(&rm, &tv);
+                    let g4v = flat(&g4);
+                    let (x6, y6, p3) = (vec_of(&mut r, 6, comp), vec_of(&mut r, 6, comp), vec_of(&mut r, 3, comp));
+                    emit(out, &mut stages, "se3_inverse", &[g(&g4v)], res(LieGroup::<X>::group_inverse(&SE3, &g4).map(|m| flat(&m))));
+                    emit(out, &mut stages, "se3_adjoint", &[g(&g4v), g(&x6)], res(LieGroup::<X>::adjoint(&SE3, &g4, &x6)));
+                    emit(out, &mut stages, "se3_bracket", &[g(&x6), g(&y6)], res(Ok(LieGroup::<X>::bracket(&SE3, &x6, &y6))));
+                    emit(out, &mut stages, "se3_act", &[g(&g4v), g(&p3)], res(Ok(LieGroup::<X>::act(&SE3, &g4, &p3))));
+                    emit(out, &mut stages, "so3_bracket", &[g(&p3), g(&tv)], res(Ok(LieGroup::<X>::bracket(&SO3, &p3, &tv))));
+                    emit(out, &mut stages, "so3_adjoint", &[g(&V::from_slice(&re)), g(&p3)], res(LieGroup::<X>::adjoint(&SO3, &rm, &p3)));
                 }
                 // Gr(k, n): points are the first k columns of the Q of a QR
                 // factorisation (orthonormal to the format's rounding), column by

@@ -29,14 +29,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 9 | 0 | 13 | 9 | 0 | 4 | 39 |
-| Geometry | 0 | 95 | 0 | 6 | 69 | 82 | 5 | 257 |
+| Geometry | 2 | 132 | 0 | 6 | 10 | 102 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **284** | **22** | **56** | **163** | **213** | **87** | **875** |
+| **All** | **52** | **321** | **22** | **56** | **104** | **233** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -555,36 +555,36 @@ The last column says what the item does when it cannot return a value: `error` (
 | `geodesic_integrate` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error |
 | `parallel_transport_ode` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error |
 | `to_homogeneous` | Structural |  |  |  |
-| `from_homogeneous` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` | error |
+| `from_homogeneous` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `l4b_projective_validation.rs` | error |
 | `is_at_infinity` | Structural |  |  |  |
-| `projective_transform` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
-| `projective_transform_homogeneous` | Deterministic only | one case at 0 units | `api_gaps_validation.rs` |  |
-| `compose_projective` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
-| `cross_ratio_1d` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
-| `cross_ratio` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
-| `stereo_project` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
-| `stereo_unproject` | Correctly rounded | nearest, ties toward +infinity | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
+| `projective_transform` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `projective_tensor_compute_tier_validation.rs` | error |
+| `projective_transform_homogeneous` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `api_gaps_validation.rs` |  |
+| `compose_projective` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `l4b_projective_validation.rs` |  |
+| `cross_ratio_1d` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
+| `cross_ratio` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `projective_tensor_compute_tier_validation.rs` | error |
+| `stereo_project` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
+| `stereo_unproject` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `geometry_correct_rounding_validation.rs`, `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `FiberBundle` | Type |  |  |  |
 | `BundleConnection` | Type |  |  |  |
-| `apply_representation` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
-| `change_chart` | Deterministic only | checked to a decimal tolerance only | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
-| `vector_bundle_curvature` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `lie_fiber_compute_tier_validation.rs` | error |
+| `apply_representation` | Correctly rounded | `FixedMatrix::mul_vector`, which the kernel gate holds to the nearest value | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs`, `verify/src/bin/kernel_samples.rs` |  |
+| `change_chart` | Correctly rounded | `FixedMatrix::mul_vector`, which the kernel gate holds to the nearest value | `l4b_projective_validation.rs`, `l5a_fiber_bundle_validation.rs`, `verify/src/bin/kernel_samples.rs` |  |
+| `vector_bundle_curvature` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `EuclideanSpace::dimension` | Structural |  |  |  |
-| `EuclideanSpace::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `EuclideanSpace::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `EuclideanSpace::norm` | Correctly rounded | nearest, ties toward +infinity | `manifold_compute_tier_validation.rs` |  |
-| `EuclideanSpace::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `EuclideanSpace::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `EuclideanSpace::distance` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `EuclideanSpace::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `EuclideanSpace::exp_map` | Exact | the sum or difference of stored values, or an error | `verify/src/bin/geometry_samples.rs` | error |
+| `EuclideanSpace::log_map` | Exact | the sum or difference of stored values, or an error | `verify/src/bin/geometry_samples.rs` | error |
+| `EuclideanSpace::distance` | Correctly rounded | nearest, ties toward +infinity (exact sum of squares, exact root) | `manifold_compute_tier_validation.rs` | error |
+| `EuclideanSpace::parallel_transport` | Structural | the tangent (flat space) |  | error |
 | `Sphere::dimension` | Structural |  |  |  |
-| `Sphere::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `Sphere::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `Sphere::norm` | Correctly rounded | nearest, ties toward +infinity | `manifold_compute_tier_validation.rs` |  |
 | `Sphere::exp_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `Sphere::log_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `Sphere::distance` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `Sphere::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `HyperbolicSpace::dimension` | Structural |  |  |  |
-| `HyperbolicSpace::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `HyperbolicSpace::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `HyperbolicSpace::norm` | Bounded | within 1 unit | `one_rounding_validation.rs` |  |
 | `HyperbolicSpace::exp_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `HyperbolicSpace::log_map` | Correctly rounded | nearest, ties toward +infinity, per component | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
@@ -598,14 +598,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SPDManifold::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `SPDManifold::parallel_transport` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `Grassmannian::dimension` | Structural |  |  |  |
-| `Grassmannian::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `Grassmannian::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `Grassmannian::norm` | Correctly rounded | nearest, ties toward +infinity (exact sum of squares, exact root) | `manifold_compute_tier_validation.rs` |  |
 | `Grassmannian::exp_map` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `Grassmannian::log_map` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `Grassmannian::distance` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `Grassmannian::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `StiefelManifold::dimension` | Structural |  |  |  |
-| `StiefelManifold::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `StiefelManifold::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `StiefelManifold::norm` | Correctly rounded | nearest, ties toward +infinity (exact sum of squares, exact root) | `manifold_compute_tier_validation.rs` |  |
 | `StiefelManifold::exp_map` | Correctly rounded | nearest, ties toward +infinity, of the map as the type defines it (QR retraction, first-order logarithm, projection at the target) through the exact tree evaluation; exact-rational and Gram-Schmidt gate | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `StiefelManifold::log_map` | Correctly rounded | nearest, ties toward +infinity, of the map as the type defines it (QR retraction, first-order logarithm, projection at the target) through the exact tree evaluation; exact-rational and Gram-Schmidt gate | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
@@ -624,7 +624,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SO3::rodrigues_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::rodrigues_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::dimension` | Structural |  |  |  |
-| `SO3::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SO3::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `SO3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
@@ -632,15 +632,15 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SO3::algebra_dim` | Structural |  |  |  |
 | `SO3::matrix_dim` | Structural |  |  |  |
 | `SO3::identity_element` | Structural | places or reads entries |  |  |
-| `SO3::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SO3::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SO3::compose` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | `verify/src/bin/geometry_samples.rs` |  |
+| `SO3::group_inverse` | Structural | the transpose |  | error |
 | `SO3::lie_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::hat` | Structural | places or reads entries |  |  |
 | `SO3::vee` | Structural | places or reads entries |  |  |
-| `SO3::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SO3::adjoint` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): `R w` | `verify/src/bin/geometry_samples.rs` | error |
 | `SO3::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
-| `SO3::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SO3::act` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | `verify/src/bin/geometry_samples.rs` |  |
 | `SE3::hat_se3` | Structural | places or reads entries |  |  |
 | `SE3::vee_se3` | Structural | places or reads entries |  |  |
 | `SE3::extract_rotation` | Structural | places or reads entries |  |  |
@@ -649,7 +649,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SE3::se3_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::se3_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::dimension` | Structural |  |  |  |
-| `SE3::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SE3::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `SE3::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
@@ -657,7 +657,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SE3::algebra_dim` | Structural |  |  |  |
 | `SE3::matrix_dim` | Structural |  |  |  |
 | `SE3::identity_element` | Structural | places or reads entries |  |  |
-| `SE3::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SE3::compose` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `SE3::group_inverse` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SE3::lie_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
 | `SE3::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `geometry_correct_rounding_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
@@ -665,11 +665,11 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SE3::vee` | Structural | places or reads entries |  |  |
 | `SE3::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
 | `SE3::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
-| `SE3::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SE3::act` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | `verify/src/bin/geometry_samples.rs` |  |
 | `SOn::hat_son` | Structural | places or reads entries |  |  |
 | `SOn::vee_son` | Structural | places or reads entries |  |  |
 | `SOn::dimension` | Structural |  |  |  |
-| `SOn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SOn::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `SOn::exp_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `SOn::log_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `SOn::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
@@ -677,19 +677,19 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SOn::algebra_dim` | Structural |  |  |  |
 | `SOn::matrix_dim` | Structural |  |  |  |
 | `SOn::identity_element` | Structural | places or reads entries |  |  |
-| `SOn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SOn::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `SOn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SOn::compose` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | `verify/src/bin/geometry_samples.rs` |  |
+| `SOn::group_inverse` | Structural | the transpose |  | error |
+| `SOn::lie_exp` | Correctly rounded | `matrix_exp` of the hat matrix | `verify/src/bin/surface_samples.rs`, `l4a_lie_group_validation.rs` | error |
 | `SOn::lie_log` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::hat` | Structural | places or reads entries |  |  |
 | `SOn::vee` | Structural | places or reads entries |  |  |
 | `SOn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry (exact products, one rounding; exact-rational gate) | `verify/src/bin/geometry_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
-| `SOn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SOn::act` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | `verify/src/bin/geometry_samples.rs` |  |
 | `GLn::hat_gln` | Structural | places or reads entries |  |  |
 | `GLn::vee_gln` | Structural | places or reads entries |  |  |
 | `GLn::dimension` | Structural |  |  |  |
-| `GLn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `GLn::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `GLn::exp_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `GLn::log_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `GLn::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
@@ -697,17 +697,17 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GLn::algebra_dim` | Structural |  |  |  |
 | `GLn::matrix_dim` | Structural |  |  |  |
 | `GLn::identity_element` | Structural | places or reads entries |  |  |
-| `GLn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `GLn::compose` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `GLn::group_inverse` | Correctly rounded | `derived::inverse` | `verify/src/bin/surface_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
-| `GLn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `GLn::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `GLn::lie_exp` | Correctly rounded | `matrix_exp` of the hat matrix | `verify/src/bin/surface_samples.rs`, `l4a_lie_group_validation.rs` | error |
+| `GLn::lie_log` | Correctly rounded | `matrix_log` | `verify/src/bin/surface_samples.rs`, `geometry_correct_rounding_validation.rs` | error |
 | `GLn::hat` | Structural | places or reads entries |  |  |
 | `GLn::vee` | Structural | places or reads entries |  |  |
 | `GLn::adjoint` | Correctly rounded | nearest, ties toward +infinity (rational: the exact tree evaluation; exact-rational gate) | `verify/src/bin/geometry_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
-| `GLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `GLn::act` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | `verify/src/bin/geometry_samples.rs` |  |
 | `On::dimension` | Structural |  |  |  |
-| `On::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `On::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `On::exp_map` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
 | `On::log_map` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
 | `On::distance` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
@@ -715,20 +715,20 @@ The last column says what the item does when it cannot return a value: `error` (
 | `On::algebra_dim` | Structural |  |  |  |
 | `On::matrix_dim` | Structural |  |  |  |
 | `On::identity_element` | Structural | places or reads entries |  |  |
-| `On::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `On::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `On::compose` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | `verify/src/bin/geometry_samples.rs` |  |
+| `On::group_inverse` | Structural | the transpose |  | error |
+| `On::lie_exp` | Correctly rounded | `matrix_exp` of the hat matrix | `verify/src/bin/surface_samples.rs`, `l4a_lie_group_validation.rs` | error |
 | `On::lie_log` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
 | `On::hat` | Structural | places or reads entries |  |  |
 | `On::vee` | Structural | places or reads entries |  |  |
-| `On::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::bracket` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `On::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `On::adjoint` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
+| `On::bracket` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` |  |
+| `On::act` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | `verify/src/bin/geometry_samples.rs` |  |
 | `SLn::hat_sln` | Structural | places or reads entries |  |  |
 | `SLn::vee_sln` | Structural | places or reads entries |  |  |
 | `SLn::project_traceless` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SLn::dimension` | Structural |  |  |  |
-| `SLn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SLn::inner_product` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `SLn::exp_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `SLn::log_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `SLn::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
@@ -736,15 +736,15 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SLn::algebra_dim` | Structural |  |  |  |
 | `SLn::matrix_dim` | Structural |  |  |  |
 | `SLn::identity_element` | Structural | places or reads entries |  |  |
-| `SLn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SLn::compose` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | `verify/src/bin/geometry_samples.rs` |  |
 | `SLn::group_inverse` | Correctly rounded | `derived::inverse` | `verify/src/bin/surface_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
-| `SLn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SLn::lie_exp` | Correctly rounded | `matrix_exp` of the hat matrix | `verify/src/bin/surface_samples.rs`, `l4a_lie_group_validation.rs` | error |
 | `SLn::lie_log` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::hat` | Structural | places or reads entries |  |  |
 | `SLn::vee` | Structural | places or reads entries |  |  |
 | `SLn::adjoint` | Correctly rounded | nearest, ties toward +infinity (rational: the exact tree evaluation; exact-rational gate) | `verify/src/bin/geometry_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
-| `SLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `SLn::act` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | `verify/src/bin/geometry_samples.rs` |  |
 | `EuclideanMetric::dimension` | Structural |  |  |  |
 | `EuclideanMetric::metric` | Structural | the identity |  |  |
 | `EuclideanMetric::metric_inverse` | Structural | the identity |  | error |
@@ -764,40 +764,40 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Moebius::identity` | Structural |  |  |  |
 | `Moebius::apply` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs`, `verify/src/bin/surface_samples.rs` | error |
 | `Moebius::compose` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs`, `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
-| `Moebius::inverse` | Deterministic only | checked by round trip to a decimal tolerance | `l4b_projective_validation.rs` |  |
+| `Moebius::inverse` | Structural | swaps and negates the coefficients (the negative of the word's minimum panics) |  |  |
 | `Moebius::determinant` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs`, `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `Moebius::to_matrix` | Structural |  |  |  |
 | `MoebiusComplex::new` | Structural |  |  |  |
-| `MoebiusComplex::apply` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | error |
-| `MoebiusComplex::compose` | Correctly rounded | nearest, ties toward +infinity | `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
-| `MoebiusComplex::inverse` | Deterministic only | checked by round trip to a decimal tolerance | `l4b_projective_validation.rs` |  |
-| `TrivialBundle::project` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
+| `MoebiusComplex::apply` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `projective_tensor_compute_tier_validation.rs` | error |
+| `MoebiusComplex::compose` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `projective_tensor_compute_tier_validation.rs` | panics (documented), no fallible form |
+| `MoebiusComplex::inverse` | Structural | swaps and negates the coefficients (the negative of the word's minimum panics) |  |  |
+| `TrivialBundle::project` | Structural | copies entries (the flat connection) |  |  |
 | `TrivialBundle::base_dim` | Structural |  |  |  |
 | `TrivialBundle::fiber_dim` | Structural |  |  |  |
-| `TrivialBundle::lift` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `TrivialBundle::local_trivialization` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `TrivialBundle::horizontal_lift` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` | error |
-| `TrivialBundle::vertical_component` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `TrivialBundle::parallel_transport_along` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` | error |
+| `TrivialBundle::lift` | Structural | copies entries (the flat connection) |  |  |
+| `TrivialBundle::local_trivialization` | Structural | copies entries (the flat connection) |  |  |
+| `TrivialBundle::horizontal_lift` | Structural | copies entries (the flat connection) |  | error |
+| `TrivialBundle::vertical_component` | Structural | copies entries (the flat connection) |  |  |
+| `TrivialBundle::parallel_transport_along` | Structural | copies entries (the flat connection) |  | error |
 | `VectorBundle::flat` | Structural |  |  |  |
 | `VectorBundle::with_connection` | Structural |  |  |  |
-| `VectorBundle::project` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
+| `VectorBundle::project` | Structural | copies entries |  |  |
 | `VectorBundle::base_dim` | Structural |  |  |  |
 | `VectorBundle::fiber_dim` | Structural |  |  |  |
-| `VectorBundle::lift` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `VectorBundle::local_trivialization` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `VectorBundle::horizontal_lift` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `lie_fiber_compute_tier_validation.rs` | error |
-| `VectorBundle::vertical_component` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `VectorBundle::parallel_transport_along` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `lie_fiber_compute_tier_validation.rs` | error |
+| `VectorBundle::lift` | Structural | copies entries |  |  |
+| `VectorBundle::local_trivialization` | Structural | copies entries |  |  |
+| `VectorBundle::horizontal_lift` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate); the transport is the discrete scheme `xi <- xi - A xi dx` along the path, through the exact tree evaluation | `verify/src/bin/surface_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
+| `VectorBundle::vertical_component` | Structural | copies entries |  |  |
+| `VectorBundle::parallel_transport_along` | Correctly rounded | nearest, ties toward +infinity (exact-rational gate); the transport is the discrete scheme `xi <- xi - A xi dx` along the path, through the exact tree evaluation | `verify/src/bin/surface_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `PrincipalBundle::trivial` | Structural |  |  |  |
-| `PrincipalBundle::transition` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
+| `PrincipalBundle::transition` | Structural | reads or copies entries |  |  |
 | `PrincipalBundle::set_transition` | Structural |  |  | error |
-| `PrincipalBundle::verify_cocycle` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `PrincipalBundle::project` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
+| `PrincipalBundle::verify_cocycle` | Deterministic only | the largest entry deviation of the rounded products; checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
+| `PrincipalBundle::project` | Structural | reads or copies entries |  |  |
 | `PrincipalBundle::base_dim` | Structural |  |  |  |
 | `PrincipalBundle::fiber_dim` | Structural |  |  |  |
-| `PrincipalBundle::lift` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
-| `PrincipalBundle::local_trivialization` | Deterministic only | checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
+| `PrincipalBundle::lift` | Structural | reads or copies entries |  |  |
+| `PrincipalBundle::local_trivialization` | Structural | reads or copies entries |  |  |
 
 ## ODE
 

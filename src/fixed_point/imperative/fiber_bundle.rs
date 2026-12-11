@@ -369,6 +369,20 @@ where
 
         let k = self.fiber_dim_val;
         let n = self.base_dim_val;
+        // The discrete transport is a polynomial in the stored values: it goes
+        // through the exact tree evaluation and is rounded once. The
+        // compute-tier chain below (one rounding per step: up to 0.88 unit at
+        // two fraction bits, measured) answers only where that does not decide.
+        if let Some(coeffs) = &self.connection_coeffs {
+            let raws = |v: &[Fixed<S, F>]| -> Vec<S> { v.iter().map(|x| x.raw()).collect() };
+            let path: Vec<S> = base_path.iter().flat_map(|p| (0..n).map(move |i| p[i].raw())).collect();
+            let form = Transport { coeffs: &raws(coeffs), path: &path, fiber: &raws(initial_fiber.as_slice()), n, k };
+            match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&form) {
+                Ok(v) => return Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+                Err(crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr::Overflow) => return Err(OverflowDetected::TierOverflow),
+                Err(_) => {}
+            }
+        }
         let up = |x: Fixed<S, F>| Fixed::<S, F>::upscale_to_compute(x.raw());
 
         // Discrete parallel transport: at each step
@@ -402,6 +416,34 @@ where
         let mut out = FixedVector::<Fixed<S, F>>::new(k);
         for a in 0..k { out[a] = Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(fiber[a])?); }
         Ok(out)
+    }
+}
+
+/// The discrete transport `xi <- xi - A xi dx` along a path, as one exact
+/// evaluation: `coeffs[a k n + b n + i] = A^a_{bi}`, `path` the base points one
+/// after another.
+struct Transport<'a, S> { coeffs: &'a [S], path: &'a [S], fiber: &'a [S], n: usize, k: usize }
+impl<'a, S: Storage, const F: u32> crate::fixed_point::exact::Formula<Fixed<S, F>> for Transport<'a, S>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    fn eval<B: crate::fixed_point::exact::Num<Fixed<S, F>>>(&self) -> Result<Vec<B>, crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr> {
+        let (n, k) = (self.n, self.k);
+        let load = |w: &[S]| -> Result<Vec<B>, _> { w.iter().map(|&x| B::from_word(x, F)).collect() };
+        let (coeff, path, mut xi) = (load(self.coeffs)?, load(self.path)?, load(self.fiber)?);
+        for step in 0..self.path.len() / n - 1 {
+            let mut dx = Vec::with_capacity(n);
+            for i in 0..n { dx.push(path[(step + 1) * n + i].sub(path[step * n + i])?); }
+            let mut next = Vec::with_capacity(k);
+            for a in 0..k {
+                // (A dx)^a_b for every b, then its product with xi
+                let mut row = Vec::with_capacity(k);
+                for b in 0..k { row.push(B::dot(&coeff[a * k * n + b * n..a * k * n + b * n + n], &dx)?); }
+                next.push(xi[a].sub(B::dot(&row, &xi)?)?);
+            }
+            xi = next;
+        }
+        Ok(xi)
     }
 }
 
