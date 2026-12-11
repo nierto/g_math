@@ -1229,9 +1229,14 @@ where
     fn hat(&self, xi: &FixedVector<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>> { self.hat_gln(xi) }
     fn vee(&self, xi_hat: &FixedMatrix<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> { self.vee_gln(xi_hat) }
 
-    /// vee(g ξ^ g⁻¹) with the inverse and both products at the compute tier,
-    /// each component rounded once.
+    /// vee(g ξ^ g⁻¹), correctly rounded (nearest, ties toward +infinity): the
+    /// value is rational in the entries and goes through the exact tree
+    /// evaluation; the compute-tier form answers where it does not decide
+    /// (a singular `g`: its error).
     fn adjoint(&self, g: &FixedMatrix<Fixed<S, F>>, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        let n = self.n;
+        let pick: Vec<(usize, usize)> = (0..n * n).map(|k| (k / n, k % n)).collect();
+        if let Some(r) = certified_group_map(n, exact_forms::GroupMap::Adjoint, false, exact_forms::Project::None, &pick, g, Some(&self.hat_gln(xi)), None) { return r; }
         down_vector(&self.vee_gln_compute(&conjugate_by_inverse(g, &self.hat_gln(xi))?))
     }
 
@@ -1506,9 +1511,9 @@ where
     fn hat(&self, xi: &FixedVector<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>> { self.hat_sln(xi) }
     fn vee(&self, xi_hat: &FixedMatrix<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> { self.vee_sln(xi_hat) }
 
-    /// vee(project_traceless(g ξ^ g⁻¹)) with the inverse, both products and
-    /// the projection at the compute tier, each component rounded once.
+    /// vee(project_traceless(g ξ^ g⁻¹)), correctly rounded as `GLn::adjoint`.
     fn adjoint(&self, g: &FixedMatrix<Fixed<S, F>>, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = certified_group_map(self.n, exact_forms::GroupMap::Adjoint, false, exact_forms::Project::Traceless, &self.pick(), g, Some(&self.try_hat_sln(xi)?), None) { return r; }
         let conj = conjugate_by_inverse(g, &self.try_hat_sln(xi)?)?;
         down_vector(&self.vee_sln_compute(&project_traceless_compute(&conj)?))
     }
@@ -1551,12 +1556,13 @@ pub(crate) mod exact_forms {
     /// - `Log`: `log(exp(a)^-1 exp(b))`; `Distance`: the norm of its coordinates
     /// - `Transport` (orthogonal groups): `G c G^T`, `G = exp(Log / 2)`
     /// - `LieLog`: `log(a)`
+    /// - `Adjoint`: `a b a^-1` for a group element `a` (rational: no logarithm)
     ///
     /// `orthogonal` takes the inverse as the transpose; `project` is the
     /// algebra's projection of the logarithm (skew part, or traceless part);
     /// `pick` lists the entries that are the coordinates, in order.
     #[derive(Clone, Copy, PartialEq)]
-    pub(super) enum GroupMap { Exp, Log, Distance, Transport, LieLog }
+    pub(super) enum GroupMap { Exp, Log, Distance, Transport, LieLog, Adjoint }
     #[derive(Clone, Copy, PartialEq)]
     pub(super) enum Project { None, Skew, Traceless }
     pub(super) struct Group<'a, S> {
@@ -1578,6 +1584,19 @@ pub(crate) mod exact_forms {
             // an algebra element whose norm is beyond twice the word's bits: the
             // exponential is outside the format or a rotation by thousands of
             // turns, and the evaluation would spend its squarings on nothing
+            if self.map == GroupMap::Adjoint {
+                // X a = a b, as a^T X^T = (a b)^T
+                let a = words::<T, B>(self.a)?;
+                let ab = mat_mul::<T, B>(&a, &words::<T, B>(self.b)?, n)?;
+                let mut x = transpose(&solve::<T, B>(&transpose(&a), &transpose(&ab), n, n)?);
+                if self.project == Project::Traceless {
+                    let mut tr = B::int(0)?;
+                    for i in 0..n { tr = tr.add(x[i * n + i])?; }
+                    let share = tr.div_small(n as u64)?;
+                    for i in 0..n { x[i * n + i] = x[i * n + i].sub(share)?; }
+                }
+                return Ok(self.pick.iter().map(|&(i, j)| x[i * n + j]).collect());
+            }
             if self.map != GroupMap::LieLog {
                 use crate::fixed_point::width::WideInt;
                 let bits = <T::Storage as WideInt>::BITS as i64;

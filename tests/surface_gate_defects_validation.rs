@@ -360,3 +360,24 @@ fn a_certain_overflow_in_one_output_settles_the_call() {
     let v = FixedVector::from_slice(&[R::ZERO, R::ZERO, R::from_raw(0x0cdf_8b7f)]);
     assert_eq!(SPDManifold { n: 2 }.exp_map(&p, &v), Err(OverflowDetected::TierOverflow));
 }
+
+#[test]
+fn grassmannian_maps_on_a_line_in_the_plane() {
+    // Gr(1, 2): the line through (1, 0) moved along (0, t) is (cos t, sin t),
+    // and back: log = (0, t), distance = t
+    use g_math::fixed_point::imperative::manifold::{Grassmannian, Manifold};
+    type R = Fixed<i128, 64>;
+    let gr = Grassmannian { k: 1, n: 2 };
+    let t = R::one() / R::from_int(4);
+    let q = FixedVector::from_slice(&[R::one(), R::ZERO]);
+    let e = gr.exp_map(&q, &FixedVector::from_slice(&[R::ZERO, t])).expect("exp");
+    assert_eq!([e[0].raw(), e[1].raw()], [t.cos().raw(), t.sin().raw()]);
+    // a target that is exactly representable: the line through (1, 1 / 2)
+    // unnormalised is not a frame; use the frame (3 / 5, 4 / 5) scaled to the
+    // format and compare with atan2
+    let q2 = FixedVector::from_slice(&[R::from_int(3) / R::from_int(5), R::from_int(4) / R::from_int(5)]);
+    let d = gr.distance(&q, &q2).expect("distance");
+    let want = (q2[1] / q2[0]).atan();
+    assert!((d - want).raw().unsigned_abs() <= 1, "{d:?} {want:?}");
+    assert_eq!(gr.distance(&q, &q).expect("distance").raw(), 0);
+}

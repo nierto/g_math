@@ -312,6 +312,105 @@ def son(name, groups, bits, f):
     return [mpmath.re(out[i, j]) for i in range(n) for j in range(i + 1, n)]
 
 
+def grassmann(name, groups, f):
+    """Gr(k, n) for the frames as stored (n x k, column by column). The maps
+    are written as matrix functions, so they are defined whatever the frames'
+    rounding: exp_Q(D) = Q cos(S) + D sinc(S) with S = (D^T D)^(1/2);
+    log_Q1(Q2) = L h(L^T L) with L = (Q2 - Q1 M) M^-1, M = Q1^T Q2 and
+    h(x) = atan(sqrt x) / sqrt x; the distance is the root of the sum of the
+    squared angles atan(sqrt lambda_i); the transport of D is
+    D - Q1 A sin(T) U^T D + U (cos(T) - I) U^T D for L = U tan(T) A^T."""
+    n, k = int(groups[-2][1:]), int(groups[-1][1:])
+
+    def mat(g):
+        v = vec(g, f)
+        a = mpmath.matrix(n, k)
+        for c in range(k):
+            for r in range(n):
+                a[r, c] = m(v[c * n + r])
+        return a
+
+    def flat(a):
+        return [mpmath.re(a[r, c]) for c in range(k) for r in range(n)]
+
+    q1 = mat(groups[0])
+    if name == "gr_exp_map":
+        d = mat(groups[1])
+        lam, w = mpmath.eigsy(d.T * d)
+        cos_s = w * mpmath.diag([mpmath.cos(mpmath.sqrt(abs(x))) for x in lam]) * w.T
+        sinc_s = w * mpmath.diag([mpmath.sinc(mpmath.sqrt(abs(x))) for x in lam]) * w.T
+        return flat(q1 * cos_s + d * sinc_s)
+    q2 = mat(groups[1])
+    if groups[0] == groups[1]:
+        if name == "gr_distance":
+            return [mpf(0)]
+        return [mpf(0)] * (n * k) if name == "gr_log_map" else flat(mat(groups[2]))
+    mm = q1.T * q2
+    l = (q2 - q1 * mm) * mpmath.inverse(mm)
+    lam, a = mpmath.eigsy(l.T * l)
+    lam = [abs(x) for x in lam]
+    theta = [mpmath.atan(mpmath.sqrt(x)) for x in lam]
+    if name == "gr_distance":
+        return [mpmath.sqrt(sum(t * t for t in theta))]
+    h = [t / mpmath.sqrt(x) if x != 0 else mpf(1) for t, x in zip(theta, lam)]
+    if name == "gr_log_map":
+        return flat(l * a * mpmath.diag(h) * a.T)
+    d = mat(groups[2])
+    u = l * a * mpmath.diag([1 / mpmath.sqrt(x) if x != 0 else mpf(0) for x in lam])
+    utd = u.T * d
+    along = q1 * a * mpmath.diag([mpmath.sin(t) for t in theta]) * utd
+    within = u * mpmath.diag([mpmath.cos(t) - 1 for t in theta]) * utd
+    return flat(d - along + within)
+
+
+def adjoint(name, groups, f):
+    """vee(g X g^-1) (GL, SL: then the traceless part) or vee(g X g^T) (SO), in
+    exact rationals. g is the stored matrix, row by row."""
+    n = int(groups[-1][1:])
+    gw = vec(groups[0], f)
+    xv = vec(groups[1], f)
+    gm = [[gw[i * n + j] for j in range(n)] for i in range(n)]
+    hat = [[Fraction(0)] * n for _ in range(n)]
+    off = [(i, j) for i in range(n) for j in range(n) if i != j]
+    if name.startswith("gln"):
+        for k in range(n * n):
+            hat[k // n][k % n] = xv[k]
+    elif name.startswith("sln"):
+        for i in range(n - 1):
+            hat[i][i] = xv[i]
+        hat[n - 1][n - 1] = -sum(xv[: n - 1], Fraction(0))
+        for k, (i, j) in enumerate(off):
+            hat[i][j] = xv[n - 1 + k]
+    else:
+        k = 0
+        for i in range(n):
+            for j in range(i + 1, n):
+                hat[i][j], hat[j][i] = xv[k], -xv[k]
+                k += 1
+    mul = lambda a, b: [[sum((a[i][k] * b[k][j] for k in range(n)), Fraction(0)) for j in range(n)] for i in range(n)]
+    if name.startswith("son"):
+        x = mul(mul(gm, hat), [[gm[j][i] for j in range(n)] for i in range(n)])
+        return [x[i][j] for i in range(n) for j in range(i + 1, n)]
+    # the inverse by Gauss-Jordan on [g | I]
+    aug = [gm[i][:] + [Fraction(int(i == j)) for j in range(n)] for i in range(n)]
+    for c in range(n):
+        piv = next((r for r in range(c, n) if aug[r][c] != 0), None)
+        if piv is None:
+            return ("err",)
+        aug[c], aug[piv] = aug[piv], aug[c]
+        d = aug[c][c]
+        aug[c] = [v / d for v in aug[c]]
+        for r in range(n):
+            if r != c and aug[r][c] != 0:
+                fct = aug[r][c]
+                aug[r] = [a - fct * b for a, b in zip(aug[r], aug[c])]
+    x = mul(mul(gm, hat), [row[n:] for row in aug])
+    if name.startswith("gln"):
+        return [x[k // n][k % n] for k in range(n * n)]
+    tr = sum((x[i][i] for i in range(n)), Fraction(0)) / n
+    return [x[i][i] - tr for i in range(n - 1)] + [x[i][j] for (i, j) in off]
+
+
 def linear_group(name, groups, bits, f):
     """GL(n) and SL(n) on the matrix exponential and logarithm. GL coordinates
     are the entries row by row; SL: the first n - 1 diagonal entries, then the
@@ -353,6 +452,10 @@ def linear_group(name, groups, bits, f):
 def exact(name, groups, bits, f):
     """-> ("err",) | list of exact components (Fraction or mpf), in value units."""
     mp.prec = 6 * bits + 600
+    if name.endswith("_adjoint"):
+        return adjoint(name, groups, f)
+    if name.startswith("gr_"):
+        return grassmann(name, groups, f)
     if name.startswith("son"):
         return son(name, groups, bits, f)
     if name.startswith(("gln", "sln")):

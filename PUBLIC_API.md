@@ -713,8 +713,8 @@ The Grassmann manifold Gr(k, n): k-dimensional subspaces of R^n.
 | `dimension` |  |
 | `inner_product` |  |
 | `norm` | \|\|V\|\|_F: exact sum of squares and root at the compute tier, one rounding. |
-| `exp_map` | `Q V cos(Σ) Vᵀ + Δ V sinc(Σ) Vᵀ` for the thin SVD `Δ = U Σ Vᵀ`, with `Δ V` (= `U Σ`) and `σ_i = \|(Δ V)_i\|` formed at the compute tier from the exact tangent, sin and cos at the compute tier, and one rounding per entry. |
-| `log_map` | `U diag(theta) Aᵀ` from the shared principal-angle step, one rounding per entry. |
+| `exp_map` | `Q cos(S) + Δ sinc(S)` with `S² = ΔᵀΔ`, correctly rounded per entry (nearest, ties toward +infinity) through the exact tree evaluation (`exact_forms::Gr`: power series in `ΔᵀΔ` with bounded remainders, no SVD). |
+| `log_map` | `L h(LᵀL)` with `L = (Q2 - Q1 M) M⁻¹`, `M = Q1ᵀQ2`, `h(x) = atan(√x)/√x` (the standard `U atan(Σ) Vᵀ` written as a matrix function of the frames as stored), correctly rounded per entry through the exact tree evaluation (`exact_forms::Gr`). |
 | `distance` | `sqrt(sum theta_i^2)` of the principal angles of the shared principal-angle step: sum exact, root at the compute tier, one rounding. |
 | `parallel_transport` | Transport along the geodesic with `log_Q1(Q2) = U Θ Aᵀ`: `PT(Δ) = Δ - Q1 A sin(Θ) Uᵀ Δ + U (cos(Θ) - I) Uᵀ Δ`, the factors from the shared principal-angle step and the products at the compute tier, one rounding per entry. |
 
@@ -858,7 +858,7 @@ GL(n): General linear group of invertible n×n matrices.
 | `lie_log` |  |
 | `hat` |  |
 | `vee` |  |
-| `adjoint` | vee(g ξ^ g⁻¹) with the inverse and both products at the compute tier, each component rounded once. |
+| `adjoint` | vee(g ξ^ g⁻¹), correctly rounded (nearest, ties toward +infinity): the value is rational in the entries and goes through the exact tree evaluation; the compute-tier form answers where it does not decide (a singular `g`: its error). |
 | `bracket` | vee(AB - BA), each component one rounding of its exact value. |
 | `act` |  |
 
@@ -911,7 +911,7 @@ SL(n): Special linear group: n×n matrices with det = 1.
 | `lie_log` | vee(project_traceless(log g)) with the matrix log and the projection at the compute tier, each component rounded once. |
 | `hat` |  |
 | `vee` |  |
-| `adjoint` | vee(project_traceless(g ξ^ g⁻¹)) with the inverse, both products and the projection at the compute tier, each component rounded once. |
+| `adjoint` | vee(project_traceless(g ξ^ g⁻¹)), correctly rounded as `GLn::adjoint`. |
 | `bracket` | vee(AB - BA), each component one rounding of its exact value. |
 | `act` |  |
 

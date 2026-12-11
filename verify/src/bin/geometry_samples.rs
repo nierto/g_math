@@ -12,7 +12,7 @@
 //! antipode, a zero tangent.
 
 use g_math::fixed_point::imperative::lie_group::{GLn, SLn, SOn, SE3, SO3};
-use g_math::fixed_point::imperative::manifold::{HyperbolicSpace, Manifold, SPDManifold, Sphere};
+use g_math::fixed_point::imperative::manifold::{Grassmannian, HyperbolicSpace, Manifold, SPDManifold, Sphere};
 use g_math::fixed_point::imperative::verify_hook;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
 use std::collections::BTreeMap;
@@ -196,6 +196,45 @@ macro_rules! suite {
                     emit(out, &mut stages, "sln_exp_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::exp_map(&sl, &a, &b)));
                     emit(out, &mut stages, "sln_log_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::log_map(&sl, &a, &b)));
                     emit(out, &mut stages, "sln_distance", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::distance(&sl, &a, &b).map(|d| V::from_slice(&[d]))));
+                    // adjoints: a group element (any stored matrix: the identity plus a
+                    // quarter of a small one) acting on algebra coordinates
+                    let small = vec_of(&mut r, n * n, comp);
+                    let ge: Vec<X> = (0..n * n).map(|k| { let q = X::from_raw(small[k].raw().shr_bits(2)); if k / n == k % n && int_bits >= 2 { q + X::one() } else { q } }).collect();
+                    let gm = FixedMatrix::from_slice(n, n, &ge);
+                    let gv = V::from_slice(&ge);
+                    let xg = vec_of(&mut r, n * n, comp);
+                    emit(out, &mut stages, "gln_adjoint", &[g(&gv), g(&xg), nn.clone()], res(g_math::fixed_point::imperative::lie_group::LieGroup::<X>::adjoint(&gl, &gm, &xg)));
+                    let xs = vec_of(&mut r, n * n - 1, comp);
+                    emit(out, &mut stages, "sln_adjoint", &[g(&gv), g(&xs), nn.clone()], res(g_math::fixed_point::imperative::lie_group::LieGroup::<X>::adjoint(&sl, &gm, &xs)));
+                    let xo = vec_of(&mut r, n * (n - 1) / 2, comp);
+                    emit(out, &mut stages, "son_adjoint", &[g(&gv), g(&xo), nn.clone()], res(g_math::fixed_point::imperative::lie_group::LieGroup::<X>::adjoint(&SOn { n }, &gm, &xo)));
+                }
+                // Gr(k, n): points are the first k columns of the Q of a QR
+                // factorisation (orthonormal to the format's rounding), column by
+                // column; tangents are W - Q (Q^T W) for a small W
+                if int_bits >= 4 {
+                    for _ in 0..cases {
+                        let _ = verify_hook::take_exact();
+                        let n = 3 + r.below(2) as usize;
+                        let k = 1 + r.below(2) as usize;
+                        let gr = Grassmannian { k, n };
+                        let colmaj = |m: &FixedMatrix<X>| -> V { V::from_slice(&(0..k).flat_map(|c| (0..n).map(move |i| (i, c))).map(|(i, c)| m.get(i, c)).collect::<Vec<_>>()) };
+                        let frame = |r: &mut Rng| -> Option<FixedMatrix<X>> {
+                            let e = vec_of(r, n * n, comp);
+                            let m = &FixedMatrix::from_slice(n, n, e.as_slice()) + &FixedMatrix::identity(n);
+                            let q = g_math::fixed_point::imperative::decompose::qr_decompose(&m).ok()?.q;
+                            Some(FixedMatrix::from_fn(n, k, |i, j| q.get(i, j)))
+                        };
+                        let (Some(q1), Some(q2)) = (frame(&mut r), frame(&mut r)) else { continue };
+                        let w = FixedMatrix::from_slice(n, k, vec_of(&mut r, n * k, comp).as_slice());
+                        let d = &w - &(&q1 * &(&q1.transpose() * &w));
+                        let (p, q, t) = (colmaj(&q1), colmaj(&q2), colmaj(&d));
+                        let dims = [format!("#{n}"), format!("#{k}")];
+                        emit(out, &mut stages, "gr_exp_map", &[g(&p), g(&t), dims[0].clone(), dims[1].clone()], res(gr.exp_map(&p, &t)));
+                        emit(out, &mut stages, "gr_log_map", &[g(&p), g(&q), dims[0].clone(), dims[1].clone()], res(gr.log_map(&p, &q)));
+                        emit(out, &mut stages, "gr_distance", &[g(&p), g(&q), dims[0].clone(), dims[1].clone()], res(gr.distance(&p, &q).map(|x| V::from_slice(&[x]))));
+                        emit(out, &mut stages, "gr_transport", &[g(&p), g(&q), g(&t), dims[0].clone(), dims[1].clone()], res(gr.parallel_transport(&p, &q, &t)));
+                    }
                 }
                 // symmetric positive definite matrices B B^T + I, packed as the upper
                 // triangle row by row; tangents are symmetric matrices

@@ -157,8 +157,8 @@ Geometry | HyperbolicSpace | exp_map log_map distance parallel_transport | round
 Geometry | HyperbolicSpace | norm | bounded | within 1 unit | one_rounding_validation.rs
 Geometry | SPDManifold | inner_product norm | rounded | nearest, ties toward +infinity (the exact tree evaluation: elimination and products with a carried bound) | verify/src/bin/geometry_samples.rs#SPDManifold
 Geometry | SPDManifold | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | verify/src/bin/geometry_samples.rs#SPDManifold
-Geometry | Grassmannian | norm distance | rounded | nearest, ties toward +infinity (gated inputs) | manifold_compute_tier_validation.rs
-Geometry | Grassmannian | exp_map log_map parallel_transport | bounded | within 1 unit | manifold_compute_tier_validation.rs
+Geometry | Grassmannian | norm | rounded | nearest, ties toward +infinity (exact sum of squares, exact root) | manifold_compute_tier_validation.rs
+Geometry | Grassmannian | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | verify/src/bin/geometry_samples.rs#Grassmannian manifold_compute_tier_validation.rs
 Geometry | StiefelManifold | norm log_map distance | rounded | nearest, ties toward +infinity (gated on dyadic inputs) | manifold_compute_tier_validation.rs
 Geometry | ProductManifold | new | structural | |
 Geometry | ProductManifold | inner_product distance | bounded | within 1 unit | manifold_compute_tier_validation.rs
@@ -176,18 +176,20 @@ Geometry | On | exp_map log_map distance parallel_transport lie_log | rounded | 
 Geometry | SLn | parallel_transport | structural | no transport is defined (no bi-invariant metric): the tangent between a point and itself, `DomainError` otherwise |
 Geometry | SOn | hat_son vee_son | structural | places or reads entries |
 Geometry | SOn | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | verify/src/bin/geometry_samples.rs#SOn
-Geometry | SOn | adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | SOn | bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | SOn | adjoint | rounded | nearest, ties toward +infinity, per entry (exact products, one rounding; exact-rational gate) | verify/src/bin/geometry_samples.rs#SOn lie_fiber_compute_tier_validation.rs
 Geometry | SOn | lie_log | rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | lie_fiber_compute_tier_validation.rs
 Geometry | GLn | hat_gln vee_gln | structural | places or reads entries |
 Geometry | GLn | exp_map log_map distance | rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | verify/src/bin/geometry_samples.rs#GLn
-Geometry | GLn | adjoint bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | GLn | bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
+Geometry | GLn | adjoint | rounded | nearest, ties toward +infinity (rational: the exact tree evaluation; exact-rational gate) | verify/src/bin/geometry_samples.rs#GLn lie_fiber_compute_tier_validation.rs
 Geometry | GLn | group_inverse | rounded | `derived::inverse` | verify/src/bin/surface_samples.rs#inverse lie_fiber_compute_tier_validation.rs
 Geometry | SLn | hat_sln vee_sln | structural | places or reads entries |
 Geometry | SLn | project_traceless bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
 Geometry | SLn | exp_map log_map distance | rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | verify/src/bin/geometry_samples.rs#SLn
 Geometry | SLn | lie_log | rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | lie_fiber_compute_tier_validation.rs
 Geometry | SLn | group_inverse | rounded | `derived::inverse` | verify/src/bin/surface_samples.rs#inverse lie_fiber_compute_tier_validation.rs
-Geometry | SLn | adjoint | bounded | within 1 unit | lie_fiber_compute_tier_validation.rs
+Geometry | SLn | adjoint | rounded | nearest, ties toward +infinity (rational: the exact tree evaluation; exact-rational gate) | verify/src/bin/geometry_samples.rs#SLn lie_fiber_compute_tier_validation.rs
 Geometry | EuclideanMetric | metric metric_inverse | structural | the identity |
 Geometry | SphereMetric | metric christoffel_closed_form scalar_curvature_closed_form | rounded | nearest, ties toward +infinity | curvature_compute_tier_validation.rs
 Geometry | HyperbolicMetric | metric christoffel_closed_form | rounded | nearest, ties toward +infinity | curvature_compute_tier_validation.rs

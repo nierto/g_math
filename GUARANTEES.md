@@ -29,14 +29,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 9 | 0 | 13 | 9 | 0 | 4 | 39 |
-| Geometry | 0 | 89 | 0 | 10 | 71 | 82 | 5 | 257 |
+| Geometry | 0 | 93 | 0 | 6 | 71 | 82 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **278** | **22** | **60** | **165** | **213** | **87** | **875** |
+| **All** | **50** | **282** | **22** | **56** | **165** | **213** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -599,11 +599,11 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SPDManifold::parallel_transport` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `Grassmannian::dimension` | Structural |  |  |  |
 | `Grassmannian::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `Grassmannian::norm` | Correctly rounded | nearest, ties toward +infinity (gated inputs) | `manifold_compute_tier_validation.rs` |  |
-| `Grassmannian::exp_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
-| `Grassmannian::log_map` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
-| `Grassmannian::distance` | Correctly rounded | nearest, ties toward +infinity (gated inputs) | `manifold_compute_tier_validation.rs` | error |
-| `Grassmannian::parallel_transport` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
+| `Grassmannian::norm` | Correctly rounded | nearest, ties toward +infinity (exact sum of squares, exact root) | `manifold_compute_tier_validation.rs` |  |
+| `Grassmannian::exp_map` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `Grassmannian::log_map` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `Grassmannian::distance` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `Grassmannian::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `StiefelManifold::dimension` | Structural |  |  |  |
 | `StiefelManifold::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `StiefelManifold::norm` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` |  |
@@ -683,7 +683,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SOn::lie_log` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::hat` | Structural | places or reads entries |  |  |
 | `SOn::vee` | Structural | places or reads entries |  |  |
-| `SOn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `SOn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry (exact products, one rounding; exact-rational gate) | `verify/src/bin/geometry_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SOn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `GLn::hat_gln` | Structural | places or reads entries |  |  |
@@ -703,7 +703,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GLn::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `GLn::hat` | Structural | places or reads entries |  |  |
 | `GLn::vee` | Structural | places or reads entries |  |  |
-| `GLn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `GLn::adjoint` | Correctly rounded | nearest, ties toward +infinity (rational: the exact tree evaluation; exact-rational gate) | `verify/src/bin/geometry_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `GLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `On::dimension` | Structural |  |  |  |
@@ -742,7 +742,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SLn::lie_log` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::hat` | Structural | places or reads entries |  |  |
 | `SLn::vee` | Structural | places or reads entries |  |  |
-| `SLn::adjoint` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
+| `SLn::adjoint` | Correctly rounded | nearest, ties toward +infinity (rational: the exact tree evaluation; exact-rational gate) | `verify/src/bin/geometry_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::bracket` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `EuclideanMetric::dimension` | Structural |  |  |  |

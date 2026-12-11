@@ -1163,6 +1163,10 @@ where
         euclidean_norm(v)
     }
 
+    /// `Q cos(S) + Δ sinc(S)` with `S² = ΔᵀΔ`, correctly rounded per entry
+    /// (nearest, ties toward +infinity) through the exact tree evaluation
+    /// (`exact_forms::Gr`: power series in `ΔᵀΔ` with bounded remainders, no
+    /// SVD). Where that does not decide, the SVD form below answers:
     /// `Q V cos(Σ) Vᵀ + Δ V sinc(Σ) Vᵀ` for the thin SVD `Δ = U Σ Vᵀ`, with
     /// `Δ V` (= `U Σ`) and `σ_i = |(Δ V)_i|` formed at the compute tier from
     /// the exact tangent, sin and cos at the compute tier, and one rounding
@@ -1172,6 +1176,7 @@ where
         base: &FixedVector<Fixed<S, F>>,
         tangent: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = exact_forms::gr_map(self.n, self.k, exact_forms::GrMap::Exp, base, tangent, None) { return r; }
         let q = Self::vec_to_mat(base, self.n, self.k);
         let delta = Self::vec_to_mat(tangent, self.n, self.k);
         let svd = svd_decompose(&delta)?;
@@ -1194,12 +1199,20 @@ where
         Ok(Self::mat_to_vec(&down_matrix(&term1.try_add(&term2)?)?))
     }
 
+    /// `L h(LᵀL)` with `L = (Q2 - Q1 M) M⁻¹`, `M = Q1ᵀQ2`, `h(x) = atan(√x)/√x`
+    /// (the standard `U atan(Σ) Vᵀ` written as a matrix function of the frames
+    /// as stored), correctly rounded per entry through the exact tree
+    /// evaluation (`exact_forms::Gr`). Zero between a point and itself. Where
+    /// that does not decide (orthogonal subspaces), the form below answers:
     /// `U diag(theta) Aᵀ` from the shared principal-angle step, one rounding per entry.
     fn log_map(
         &self,
         base: &FixedVector<Fixed<S, F>>,
         target: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        let same = base.len() == target.len() && (0..base.len()).all(|i| base[i].raw() == target[i].raw());
+        if same { return Ok(FixedVector::new(base.len())); }
+        if let Some(r) = exact_forms::gr_map(self.n, self.k, exact_forms::GrMap::Log, base, target, None) { return r; }
         let q1 = Self::vec_to_mat(base, self.n, self.k);
         let q2 = Self::vec_to_mat(target, self.n, self.k);
         let log = self.log_parts(&q1, &q2)?;
@@ -1214,6 +1227,8 @@ where
         p: &FixedVector<Fixed<S, F>>,
         q: &FixedVector<Fixed<S, F>>,
     ) -> Result<Fixed<S, F>, OverflowDetected> {
+        if p.len() == q.len() && (0..p.len()).all(|i| p[i].raw() == q[i].raw()) { return Ok(Fixed::ZERO); }
+        if let Some(r) = exact_forms::gr_map(self.n, self.k, exact_forms::GrMap::Distance, p, q, None) { return r.map(|v| v[0]); }
         let q1 = Self::vec_to_mat(p, self.n, self.k);
         let q2 = Self::vec_to_mat(q, self.n, self.k);
         let theta = self.log_parts(&q1, &q2)?.theta;
@@ -1231,6 +1246,9 @@ where
         target: &FixedVector<Fixed<S, F>>,
         tangent: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        let same = base.len() == target.len() && (0..base.len()).all(|i| base[i].raw() == target[i].raw());
+        if same { return Ok(tangent.clone()); }
+        if let Some(r) = exact_forms::gr_map(self.n, self.k, exact_forms::GrMap::Transport, base, target, Some(tangent)) { return r; }
         let q1 = Self::vec_to_mat(base, self.n, self.k);
         let q2 = Self::vec_to_mat(target, self.n, self.k);
         let log = self.log_parts(&q1, &q2)?;
@@ -1755,6 +1773,163 @@ mod exact_forms {
             Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
             Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
             Err(_) => fallback(),
+        }
+    }
+
+    /// The Grassmannian maps as matrix functions of the frames as stored
+    /// (`n x k`, column by column), each one evaluation with one rounding; no
+    /// singular value decomposition is involved.
+    ///
+    /// - `Exp`: `Q cos(S) + D sinc(S)` with `S^2 = N = D^T D`; both factors are
+    ///   power series in `N` (`sum (-N)^j / (2j)!` and `sum (-N)^j / (2j+1)!`),
+    ///   whose terms beyond degree `m` sum to at most
+    ///   `2 ||N||^(m+1) / (2m+2)!` once `(2m+3)(2m+4) >= 2 ||N||`.
+    /// - `Log`: `L h(X)` with `L = (Q2 - Q1 M) M^-1`, `M = Q1^T Q2`,
+    ///   `X = L^T L` and `h(x) = atan(sqrt x) / sqrt x`. The half-angle step
+    ///   `h(x) = 2 h(x') / (1 + sqrt(1 + x))`, `x' = x / (1 + sqrt(1 + x))^2`
+    ///   (certified roots of `I + X`) brings `||X||` below `2^-q`; then
+    ///   `h(x) = sum (-x)^j / (2j+1)` with remainder at most `2^(1 - q(m+1))`.
+    /// - `Distance`: the Frobenius norm of `Log` (`tr(h X h)` is the sum of the
+    ///   squared principal angles).
+    /// - `Transport`: `D - Q1 R^-1 L^T D - L (R (R + I))^-1 L^T D` with
+    ///   `R = (I + X)^(1/2)`: the closed forms of `A sin(T) U^T` and
+    ///   `U (cos(T) - I) U^T` for `L = U tan(T) A^T`.
+    #[derive(Clone, Copy, PartialEq)]
+    pub(super) enum GrMap { Exp, Log, Distance, Transport }
+    pub(super) struct Gr<'a, S> { pub q1: &'a [S], pub x: &'a [S], pub d: &'a [S], pub n: usize, pub k: usize, pub map: GrMap }
+    impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for Gr<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
+            use crate::fixed_point::imperative::derived::exact_forms::solve;
+            use crate::fixed_point::imperative::matrix_functions::exact_forms::{identity, mat_mul, norm_below, sqrt_num};
+            let (n, k) = (self.n, self.k);
+            // column-major words to a row-major n x k matrix
+            let load = |w: &[S]| -> R<Vec<B>> {
+                let mut m = Vec::with_capacity(n * k);
+                for i in 0..n { for c in 0..k { m.push(B::from_word(w[c * n + i], F)?); } }
+                Ok(m)
+            };
+            // (ra x ca) (ca x cb), row-major
+            let mm = |a: &[B], ra: usize, ca: usize, b: &[B], cb: usize| -> R<Vec<B>> {
+                let mut out = Vec::with_capacity(ra * cb);
+                for i in 0..ra { for j in 0..cb {
+                    let mut acc = a[i * ca].mul(b[j])?;
+                    for t in 1..ca { acc = acc.add(a[i * ca + t].mul(b[t * cb + j])?)?; }
+                    out.push(acc);
+                } }
+                Ok(out)
+            };
+            let tr = |a: &[B], r: usize, c: usize| -> Vec<B> { (0..r * c).map(|t| a[(t % r) * c + t / r]).collect() };
+            let store = |m: &[B]| -> Vec<B> { (0..k).flat_map(|c| (0..n).map(move |i| (i, c))).map(|(i, c)| m[i * k + c]).collect() };
+            let kk = |a: &[B], b: &[B]| mat_mul::<Fixed<S, F>, B>(a, b, k);
+            let idk = identity::<Fixed<S, F>, B>(k)?;
+            let p = B::working_bits();
+            let q1 = load(self.q1)?;
+            if self.map == GrMap::Exp {
+                let d = load(self.x)?;
+                let nn = mm(&tr(&d, n, k), k, n, &d, k)?;
+                let Some(below) = norm_below::<Fixed<S, F>, B>(&nn, k) else { return Ok(store(&q1)) };
+                let l = -below; // ||N|| < 2^l
+                if l > 12 { return Err(MpfErr::Unsupported); }
+                // the smallest m with (2m+3)(2m+4) >= 2^(l+1) and
+                // 1 + (m+1) l - log2 (2m+2)! <= -(p + 2)
+                let (mut m, mut lg) = (0i64, 1i64); // floor-sum of log2 j for j <= 2m + 2
+                while (2 * m + 3) * (2 * m + 4) < (1i64 << (l + 1).clamp(0, 40)) || 1 + (m + 1) * l - lg > -(p + 2) {
+                    m += 1;
+                    lg += (63 - ((2 * m + 1) as u64).leading_zeros() as i64) + (63 - ((2 * m + 2) as u64).leading_zeros() as i64);
+                }
+                let remainder = 1 + (m + 1) * l - lg;
+                let (mut tc, mut ts) = (idk.clone(), idk.clone());
+                let (mut cos, mut sinc) = (idk.clone(), idk.clone());
+                for j in 1..=m {
+                    tc = kk(&tc, &nn)?;
+                    ts = kk(&ts, &nn)?;
+                    for x in tc.iter_mut() { *x = x.div_small(((2 * j - 1) * (2 * j)) as u64)?.neg(); }
+                    for x in ts.iter_mut() { *x = x.div_small(((2 * j) * (2 * j + 1)) as u64)?.neg(); }
+                    for t in 0..k * k { cos[t] = cos[t].add(tc[t])?; sinc[t] = sinc[t].add(ts[t])?; }
+                }
+                for x in cos.iter_mut().chain(sinc.iter_mut()) { *x = x.widen(remainder); }
+                let (a, b) = (mm(&q1, n, k, &cos, k)?, mm(&d, n, k, &sinc, k)?);
+                let mut out = Vec::with_capacity(n * k);
+                for t in 0..n * k { out.push(a[t].add(b[t])?); }
+                return Ok(store(&out));
+            }
+            let q2 = load(self.x)?;
+            let m = mm(&tr(&q1, n, k), k, n, &q2, k)?;
+            let q1m = mm(&q1, n, k, &m, k)?;
+            let mut w = Vec::with_capacity(n * k);
+            for t in 0..n * k { w.push(q2[t].sub(q1m[t])?); }
+            // L^T = M^-T W^T (k x n)
+            let lt = solve::<Fixed<S, F>, B>(&tr(&m, k, k), &tr(&w, n, k), k, n)?;
+            let l = tr(&lt, k, n);
+            let x = mm(&lt, k, n, &l, k)?;
+            let root_of_one_plus = |x: &[B]| -> R<Vec<B>> {
+                let mut y = x.to_vec();
+                for i in 0..k { y[i * k + i] = y[i * k + i].add(idk[i * k + i])?; }
+                let bound = -norm_below::<Fixed<S, F>, B>(&y, k).ok_or(MpfErr::Undecided)?;
+                sqrt_num::<Fixed<S, F>, B>(y, k, bound)
+            };
+            if self.map == GrMap::Transport {
+                let d = load(self.d)?;
+                let ltd = mm(&lt, k, n, &d, k)?;
+                let r = root_of_one_plus(&x)?;
+                let along = mm(&q1, n, k, &solve::<Fixed<S, F>, B>(&r, &ltd, k, k)?, k)?;
+                let mut r1 = r.clone();
+                for i in 0..k { r1[i * k + i] = r1[i * k + i].add(idk[i * k + i])?; }
+                let within = mm(&l, n, k, &solve::<Fixed<S, F>, B>(&kk(&r, &r1)?, &ltd, k, k)?, k)?;
+                let mut out = Vec::with_capacity(n * k);
+                for t in 0..n * k { out.push(d[t].sub(along[t])?.sub(within[t])?); }
+                return Ok(store(&out));
+            }
+            // h(X): half-angle steps, then the series
+            let want = 3i64;
+            let mut xc = x;
+            let mut factor = idk.clone();
+            let mut steps = 0;
+            let q = loop {
+                match norm_below::<Fixed<S, F>, B>(&xc, k) {
+                    None => break i64::MAX,
+                    Some(q) if q >= want => break q,
+                    _ => {}
+                }
+                if steps >= 96 { return Err(if p >= 1088 { MpfErr::Unsupported } else { MpfErr::Undecided }); }
+                let mut r1 = root_of_one_plus(&xc)?;
+                for i in 0..k { r1[i * k + i] = r1[i * k + i].add(idk[i * k + i])?; }
+                let g = solve::<Fixed<S, F>, B>(&r1, &idk, k, k)?;
+                xc = kk(&kk(&g, &xc)?, &g)?;
+                factor = kk(&factor, &g)?;
+                for v in factor.iter_mut() { *v = v.add(*v)?; }
+                steps += 1;
+            };
+            let mut h = idk.clone();
+            if q != i64::MAX {
+                let m = (p + 3 + q - 1) / q;
+                let mut term = idk.clone();
+                for j in 1..=m {
+                    term = kk(&term, &xc)?;
+                    for t in 0..k * k {
+                        let v = term[t].div_small((2 * j + 1) as u64)?;
+                        h[t] = if j % 2 == 1 { h[t].sub(v)? } else { h[t].add(v)? };
+                    }
+                }
+                for v in h.iter_mut() { *v = v.widen(1 - q * (m + 1)); }
+            }
+            let log = mm(&l, n, k, &kk(&factor, &h)?, k)?;
+            if self.map == GrMap::Distance { return Ok(vec![dot::<S, F, B>(&log, &log)?.sqrt()?]); }
+            Ok(store(&log))
+        }
+    }
+
+    /// A Grassmannian map through the exact evaluation; `None` where it did
+    /// not decide (the caller's SVD form stands).
+    pub(super) fn gr_map<S: Storage, const F: u32>(n: usize, k: usize, map: GrMap, q1: &FixedVector<Fixed<S, F>>, x: &FixedVector<Fixed<S, F>>, d: Option<&FixedVector<Fixed<S, F>>>) -> Option<Result<FixedVector<Fixed<S, F>>, OverflowDetected>>
+    where Fixed<S, F>: FixedNum<Storage = S> {
+        if q1.len() != n * k || x.len() != n * k || d.map_or(false, |d| d.len() != n * k) { return None; }
+        let raws = |v: &FixedVector<Fixed<S, F>>| -> Vec<S> { (0..v.len()).map(|i| v[i].raw()).collect() };
+        let (a, b, c) = (raws(q1), raws(x), d.map(raws).unwrap_or_default());
+        match settle::<Fixed<S, F>, _>(&Gr { q1: &a, x: &b, d: &c, n, k, map }) {
+            Ok(v) => Some(Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::<S, F>::from_raw).collect::<Vec<_>>()))),
+            Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
+            Err(_) => None,
         }
     }
 
