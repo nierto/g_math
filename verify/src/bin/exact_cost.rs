@@ -8,6 +8,8 @@
 
 use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, matrix_log, matrix_pow, matrix_sqrt, MatrixFunctions};
 use g_math::fixed_point::imperative::{decompose, derived};
+use g_math::fixed_point::imperative::lie_group::{GLn, SOn};
+use g_math::fixed_point::imperative::manifold::{Manifold, SPDManifold};
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, I256};
 use std::time::Instant;
 
@@ -87,6 +89,36 @@ macro_rules! suite {
                         let (exact, ok) = time(|| matrix_pow(a, third).is_ok());
                         println!("{:<9} pow  {:<8} n={:<3} iter {:>10} certified {:>11} {} x{}", $label, kind, n, old, exact, if ok { "ok " } else { "err" }, exact / old.max(1));
                     }
+                }
+                // the manifold and group maps on the certified matrix functions (no
+                // older form to put beside them: absolute nanoseconds per call)
+                for n in [2usize, 3, 4] {
+                    let bm: Vec<X> = (0..n * n).map(|_| X::from_int((next() % 255) as i32 - 127) / X::from_int(256)).collect();
+                    let b = FixedMatrix::from_slice(n, n, &bm);
+                    let pack = |m: &FixedMatrix<X>| FixedVector::from_slice(&(0..n).flat_map(|i| (i..n).map(move |j| (i, j))).map(|(i, j)| m.get(i, j)).collect::<Vec<_>>());
+                    let p = pack(&(&(&b * &b.transpose()) + &FixedMatrix::identity(n)));
+                    let q = pack(&(&(&b.transpose() * &b) + &FixedMatrix::identity(n)));
+                    let v = pack(&(&b + &b.transpose()));
+                    let spd = SPDManifold { n };
+                    let (e, _) = time(|| spd.exp_map(&p, &v).is_ok());
+                    let (l, _) = time(|| spd.log_map(&p, &q).is_ok());
+                    let (d, _) = time(|| spd.distance(&p, &q).is_ok());
+                    let (t, _) = time(|| spd.parallel_transport(&p, &q, &v).is_ok());
+                    println!("{:<9} maps SPD n={:<2} exp_map {:>10} log_map {:>10} distance {:>10} transport {:>10}", $label, n, e, l, d, t);
+                    let dim = n * (n - 1) / 2;
+                    let (a, c) = (FixedVector::from_slice(&bm[..dim]), FixedVector::from_slice(&bm[dim..2 * dim]));
+                    let so = SOn { n };
+                    let (e, _) = time(|| Manifold::<X>::exp_map(&so, &a, &c).is_ok());
+                    let (l, _) = time(|| Manifold::<X>::log_map(&so, &a, &c).is_ok());
+                    let (d, _) = time(|| Manifold::<X>::distance(&so, &a, &c).is_ok());
+                    let (t, _) = time(|| Manifold::<X>::parallel_transport(&so, &a, &c, &a).is_ok());
+                    println!("{:<9} maps SOn n={:<2} exp_map {:>10} log_map {:>10} distance {:>10} transport {:>10}", $label, n, e, l, d, t);
+                    let (a, c) = (FixedVector::from_slice(&bm), FixedVector::from_slice(&bm.iter().rev().cloned().collect::<Vec<_>>()));
+                    let gl = GLn { n };
+                    let (e, _) = time(|| Manifold::<X>::exp_map(&gl, &a, &c).is_ok());
+                    let (l, _) = time(|| Manifold::<X>::log_map(&gl, &a, &c).is_ok());
+                    let (d, _) = time(|| Manifold::<X>::distance(&gl, &a, &c).is_ok());
+                    println!("{:<9} maps GLn n={:<2} exp_map {:>10} log_map {:>10} distance {:>10}", $label, n, e, l, d);
                 }
                 for n in [2usize, 4, 6, 8, 10, 12] {
                     // Hilbert: 1 / (i + j + 1), rounded to the format
