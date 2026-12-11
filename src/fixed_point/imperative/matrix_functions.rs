@@ -529,11 +529,13 @@ pub(crate) mod exact_forms {
                 let q = match norm_below::<T, B>(&y, n) { Some(q) => q, None => i64::MAX };
                 let improved = best.as_ref().map_or(true, |b| q > b.0);
                 // ||Y|| not below 1 while Y is known to a small bound, twenty
-                // steps running: the iteration is not converging (an eigenvalue
-                // on the negative axis), and more precision will not change it
+                // steps running: the iteration is not converging. The matrix has
+                // an eigenvalue on the closed negative real axis (or too near it
+                // to tell): no principal root exists, which is a domain error,
+                // as the square root of a negative number is
                 if q < 1 && y.iter().all(|x| x.err_log2().map_or(true, |e| e < -8)) {
                     stalled += 1;
-                    if stalled >= 20 { return Err(MpfErr::Unsupported); }
+                    if stalled >= 20 { return Err(MpfErr::Domain); }
                 } else {
                     stalled = 0;
                 }
@@ -686,10 +688,12 @@ pub(crate) fn matrix_sqrt_compute<T: MatrixFunctionsCompute>(a: &ComputeMatrix<T
 /// exactly, with the last factor by a binomial series whose remainder is
 /// bounded by a norm the evaluation certifies (`exact_forms::Sqrt`). It runs
 /// with a carried error bound at the compute tier first and at higher
-/// precision where an entry lands too close to a rounding boundary. Where the
-/// certificate is not reached at any precision (an eigenvalue on the closed
-/// negative axis; otherwise not observed), the iteration on the working matrix
-/// answers as before, within 1 unit or with its error.
+/// precision where an entry lands too close to a rounding boundary. A matrix
+/// with an eigenvalue on the closed negative real axis (or zero) has no
+/// principal value: `Err(DomainError)`, as for the scalar function. (Through
+/// 0.7.8 the iteration returned a value for it: `sqrt(diag(-1/4, 1))` came
+/// back as `diag(1/2, 1)`.) Where no precision reaches the certificate for
+/// another reason (not observed), the iteration on the working matrix answers.
 ///
 /// # Errors
 /// - `TierOverflow`: an entry of the result is outside the format.
@@ -707,6 +711,8 @@ where
     match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Sqrt { a: &raws, n }) {
         Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        // no principal value: an eigenvalue on the closed negative real axis, or zero
+        Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
         Err(_) => <Fixed<S, F> as MatrixFunctions>::sqrt(a),
     }
 }
@@ -775,10 +781,12 @@ pub(crate) fn matrix_log_compute<T: MatrixFunctionsCompute>(a: &ComputeMatrix<T>
 ///
 /// `log A = 2^j log(A^(1/2^j))` on certified square roots (see
 /// [`matrix_sqrt`]), then the series of `log(I + Y)` with its remainder
-/// bounded by a certified norm (`exact_forms::log_num`). Where the
-/// certificate is not reached at any precision (an eigenvalue on the closed
-/// negative axis; otherwise not observed), the iteration on the working matrix
-/// answers as before, within 1 unit or with its error.
+/// bounded by a certified norm (`exact_forms::log_num`). A matrix
+/// with an eigenvalue on the closed negative real axis (or zero) has no
+/// principal value: `Err(DomainError)`, as for the scalar function. (Through
+/// 0.7.8 the iteration returned a value for it: `sqrt(diag(-1/4, 1))` came
+/// back as `diag(1/2, 1)`.) Where no precision reaches the certificate for
+/// another reason (not observed), the iteration on the working matrix answers.
 ///
 /// # Errors
 /// - `TierOverflow`: an entry of the result is outside the format.
@@ -796,6 +804,8 @@ where
     match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Log { a: &raws, n }) {
         Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        // no principal value: an eigenvalue on the closed negative real axis, or zero
+        Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
         Err(_) => <Fixed<S, F> as MatrixFunctions>::log(a),
     }
 }
@@ -804,10 +814,12 @@ where
 /// +infinity) for the matrix and exponent as given: the certified logarithm,
 /// the product and the certified exponential are one evaluation with one
 /// rounding. `p` of 0, 1 and -1 are the identity, `A` and
-/// [`derived::inverse`](super::derived::inverse). Where the
-/// certificate is not reached at any precision (an eigenvalue on the closed
-/// negative axis; otherwise not observed), the iteration on the working matrix
-/// answers as before, within 1 unit or with its error.
+/// [`derived::inverse`](super::derived::inverse). A matrix
+/// with an eigenvalue on the closed negative real axis (or zero) has no
+/// principal value: `Err(DomainError)`, as for the scalar function. (Through
+/// 0.7.8 the iteration returned a value for it: `sqrt(diag(-1/4, 1))` came
+/// back as `diag(1/2, 1)`.) Where no precision reaches the certificate for
+/// another reason (not observed), the iteration on the working matrix answers.
 ///
 /// # Panics
 /// Panics if the matrix is not square.
@@ -831,6 +843,8 @@ where
     match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Pow { a: &raws, p: p.raw(), n }) {
         Ok(v) => Ok(FixedMatrix::from_slice(n, n, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
         Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        // no principal value: an eigenvalue on the closed negative real axis, or zero
+        Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
         Err(_) => <Fixed<S, F> as MatrixFunctions>::pow(a, p),
     }
 }

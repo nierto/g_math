@@ -492,3 +492,30 @@ fn delegating_items_equal_what_they_delegate_to() {
     let first = Manifold::<R>::log_map(&Sphere { dim: 2 }, &FixedVector::from_slice(&base[..3]), &FixedVector::from_slice(&whole.as_slice()[..3])).expect("sphere");
     assert_eq!(&back.as_slice()[..3], first.as_slice());
 }
+
+#[test]
+fn a_matrix_without_a_principal_root_is_a_domain_error() {
+    // through 0.7.8: sqrt(diag(-1/4, 1)) = diag(1/2, 1) and log = diag(ln(1/4)-ish, 0),
+    // the functions of some other matrix, with no error (found by CI's pinned
+    // sample once orders 5 to 7 were in it: three matrices with one negative
+    // real eigenvalue)
+    use g_math::fixed_point::imperative::matrix_functions::{matrix_log, matrix_pow, matrix_sqrt};
+    use g_math::fixed_point::OverflowDetected;
+    type R = Fixed<i128, 64>;
+    let quarter = R::one() / R::from_int(4);
+    let d = FixedMatrix::from_slice(2, 2, &[-quarter, R::ZERO, R::ZERO, R::one()]);
+    assert_eq!(matrix_sqrt(&d).err(), Some(OverflowDetected::DomainError));
+    assert_eq!(matrix_log(&d).err(), Some(OverflowDetected::DomainError));
+    assert_eq!(matrix_pow(&d, quarter).err(), Some(OverflowDetected::DomainError));
+    // eigenvalues 5/4 and -3/4, neither on the diagonal
+    let e = FixedMatrix::from_slice(2, 2, &[quarter, R::one(), R::one(), quarter]);
+    assert_eq!(matrix_sqrt(&e).err(), Some(OverflowDetected::DomainError));
+    assert_eq!(matrix_log(&e).err(), Some(OverflowDetected::DomainError));
+    type N = Fixed<i32, 2>;
+    let n = FixedMatrix::from_slice(2, 2, &[N::from_raw(-1), N::ZERO, N::ZERO, N::from_raw(4)]);
+    assert_eq!(matrix_sqrt(&n).err(), Some(OverflowDetected::DomainError));
+    // complex eigenvalues with a negative real part do have a principal root: a
+    // rotation by 2 radians
+    let (c, s) = (R::from_int(2).cos(), R::from_int(2).sin());
+    assert!(matrix_sqrt(&FixedMatrix::from_slice(2, 2, &[c, -s, s, c])).is_ok());
+}

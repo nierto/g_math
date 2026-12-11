@@ -270,12 +270,43 @@ def exact(name, groups, bits, f):
                 a[i, j] = real(raw[i * d + j])
         if name in ("matrix_exp", "matrix_exp_wide"):
             out = mpmath.expm(a)
-        elif name in ("matrix_log", "matrix_log_spd"):
-            out = mpmath.logm(a)
-        elif name in ("matrix_sqrt", "matrix_sqrt_spd"):
-            out = mpmath.sqrtm(a)
+        elif name == "matrix_pow" and twos(groups[2]) in (0, 1 << f, -(1 << f)):
+            # the exponents 0, 1 and -1 need no logarithm and are defined for
+            # every (invertible) matrix
+            e = twos(groups[2])
+            if e == -(1 << f) and mpmath.det(a) == 0:
+                return None
+            out = mpmath.eye(d) if e == 0 else a if e > 0 else mpmath.inverse(a)
         else:
-            out = mpmath.expm(real(twos(groups[2])) * mpmath.logm(a))
+            # The principal root and logarithm exist only off the closed negative
+            # real axis: a matrix with a real eigenvalue <= 0 has none, and the
+            # library must refuse it (mpmath returns a complex or non-principal
+            # matrix there, whose real part is the function of nothing).
+            vals, vecs = mpmath.eig(a)
+            tiny = mpmath.ldexp(1, -(mp.prec // 3))
+            if any(abs(mpmath.im(v)) <= tiny * (1 + abs(v)) and mpmath.re(v) <= tiny for v in vals):
+                return None
+            eye = mpmath.eye(d)
+            near = lambda x, y: mpmath.norm(x - y, 1) < mpmath.ldexp(1 + mpmath.norm(y, 1), -(mp.prec // 2))
+            def checked(candidate, back, branch):
+                """A candidate accepted only if it maps back to `a` and lies on
+                the principal branch; otherwise the eigendecomposition's."""
+                if near(back(candidate), a) and all(branch(e) for e in mpmath.eig(candidate)[0]):
+                    return candidate
+                return None
+            if name in ("matrix_sqrt", "matrix_sqrt_spd"):
+                out = checked(mpmath.sqrtm(a), lambda x: x * x, lambda e: mpmath.re(e) > 0)
+                if out is None:
+                    out = checked(vecs * mpmath.diag([mpmath.sqrt(v) for v in vals]) * mpmath.inverse(vecs), lambda x: x * x, lambda e: mpmath.re(e) > 0)
+            else:
+                inside = lambda e: abs(mpmath.im(e)) < mpmath.pi - tiny
+                lg = checked(mpmath.logm(a), mpmath.expm, inside)
+                if lg is None:
+                    lg = checked(vecs * mpmath.diag([mpmath.log(v) for v in vals]) * mpmath.inverse(vecs), mpmath.expm, inside)
+                out = lg if lg is None or name in ("matrix_log", "matrix_log_spd") else mpmath.expm(real(twos(groups[2])) * lg)
+            if out is None:
+                raise ValueError(f"no checked principal value for {name}")
+            _ = eye
         return [mpmath.ldexp(mpmath.re(out[i, j]), f) for i in range(d) for j in range(d)]
     if name == "entropy":
         ws = words(groups[0])
