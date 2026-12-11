@@ -219,6 +219,58 @@ jobs:
           verify/target/release/geometry_samples "$RUN_ID" 300 > /tmp/geometry-fresh.tsv
           /tmp/verify-venv/bin/python verify/check_geometry_samples.py /tmp/geometry-fresh.tsv 4
 
+  decimal-samples:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Build the dump
+        run: cd verify && cargo build --release --bin decimal_samples
+
+      - name: Pinned sample
+        run: |
+          verify/target/release/decimal_samples 20261211 2000 > /tmp/decimal-pinned.tsv
+          python3 verify/check_decimal_samples.py /tmp/decimal-pinned.tsv
+
+      - name: Fresh sample
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          echo "seed $RUN_ID"
+          verify/target/release/decimal_samples "$RUN_ID" 2000 > /tmp/decimal-fresh.tsv
+          python3 verify/check_decimal_samples.py /tmp/decimal-fresh.tsv
+
+  ternary-samples:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (plain git - no external actions)
+        run: |
+          git init -q
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Build the dump
+        run: cd verify && cargo build --release --bin ternary_samples
+
+      - name: Pinned sample
+        run: |
+          verify/target/release/ternary_samples 20261211 3000 > /tmp/ternary-pinned.tsv
+          python3 verify/check_ternary_samples.py /tmp/ternary-pinned.tsv
+
+      - name: Fresh sample
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          echo "seed $RUN_ID"
+          verify/target/release/ternary_samples "$RUN_ID" 3000 > /tmp/ternary-fresh.tsv
+          python3 verify/check_ternary_samples.py /tmp/ternary-fresh.tsv
+
   conformance-corpus:
     runs-on: ubuntu-latest
     steps:

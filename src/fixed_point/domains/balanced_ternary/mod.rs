@@ -44,13 +44,13 @@ pub use ternary_multiplication::{
     multiply_ternary_tq10_10, multiply_ternary_tq20_20, multiply_ternary_tq40_40, multiply_ternary_tq80_80,
     multiply_ternary_tq80_80_checked,
     multiply_ternary_tq160_160,
-    multiply_ternary_tq320_320,
+    multiply_ternary_tq320_320, multiply_ternary_tq320_320_checked,
 };
 pub use ternary_division::{
     divide_ternary_tq10_10, divide_ternary_tq20_20, divide_ternary_tq40_40, divide_ternary_tq80_80,
     divide_ternary_tq80_80_checked,
     divide_ternary_tq160_160,
-    divide_ternary_tq320_320,
+    divide_ternary_tq320_320, divide_ternary_tq320_320_checked,
 };
 pub use ternary_negation::{
     negate_ternary_tq10_10, negate_ternary_tq20_20, negate_ternary_tq40_40, negate_ternary_tq80_80,

@@ -67,13 +67,30 @@ where
 // Least squares
 // ============================================================================
 
-/// Least-squares solve: min ||Ax - b||_2 via QR decomposition.
+/// Least-squares solve: min ||Ax - b||_2, every component correctly rounded
+/// (nearest, ties toward +infinity) for the system as given, through the
+/// normal equations in the exact tree evaluation. A rank-deficient system is
+/// answered by the QR form, as before.
 ///
 /// Works for m >= n (overdetermined or square systems).
 pub fn least_squares<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
+    // The minimiser solves the normal equations (A^T A) x = A^T b, which are
+    // rational in the entries: one exact evaluation, every component rounded
+    // once. A rank-deficient or non-deciding system goes to the QR form below.
+    let (m, n) = (a.rows(), a.cols());
+    if m >= n && n > 0 && b.len() == m {
+        use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+        let aw: Vec<S> = (0..m * n).map(|k| a.get(k / n, k % n).raw()).collect();
+        let bw: Vec<S> = b.as_slice().iter().map(|v| v.raw()).collect();
+        match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::LeastSquares { a: &aw, b: &bw, m, n }) {
+            Ok(v) => return Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
+            Err(MpfErr::Overflow) => return Err(OverflowDetected::TierOverflow),
+            Err(_) => {}
+        }
+    }
     let qr = qr_decompose(a)?;
     qr.solve(b)
 }
@@ -82,25 +99,18 @@ where
 // SPD inverse
 // ============================================================================
 
-/// Inverse of a symmetric positive-definite matrix via Cholesky.
-///
-/// Approximately 2× faster than LU-based inverse for SPD matrices.
+/// Inverse of a symmetric positive-definite matrix, correctly rounded:
+/// [`inverse`] after a Cholesky factorisation has shown the matrix positive
+/// definite (its error otherwise). (Through 0.7.8: columns solved against the
+/// storage Cholesky factors, not correctly rounded.)
 pub fn inverse_spd<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let chol = cholesky_decompose(a)?;
-    let n = a.rows();
-    let mut inv = FixedMatrix::<Fixed<S, F>>::new(n, n);
-    for j in 0..n {
-        let mut e_j = FixedVector::<Fixed<S, F>>::new(n);
-        e_j[j] = Fixed::one();
-        let col = chol.solve(&e_j)?;
-        for i in 0..n {
-            inv.set(i, j, col[i]);
-        }
-    }
-    Ok(inv)
+    // the factorisation decides that the matrix is positive definite (its
+    // error otherwise); the inverse is the correctly rounded one of `inverse`
+    cholesky_decompose(a)?;
+    inverse(a)
 }
 
 // ============================================================================
@@ -261,6 +271,22 @@ pub(crate) mod exact_forms {
         raws.iter().map(|&x| B::from_word(x, T::FRAC_BITS)).collect()
     }
 
+    /// The least-squares solution: `x` with `(A^T A) x = A^T b` for an `m x n`
+    /// matrix, row-major.
+    pub(super) struct LeastSquares<'a, S> { pub a: &'a [S], pub b: &'a [S], pub m: usize, pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for LeastSquares<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            let (m, n) = (self.m, self.n);
+            let (a, b) = (words::<T, B>(self.a)?, words::<T, B>(self.b)?);
+            // the columns of A as rows
+            let cols: Vec<Vec<B>> = (0..n).map(|j| (0..m).map(|i| a[i * n + j]).collect()).collect();
+            let mut normal = Vec::with_capacity(n * n);
+            for i in 0..n { for j in 0..n { normal.push(B::dot(&cols[i], &cols[j])?); } }
+            let rhs: Vec<B> = cols.iter().map(|c| B::dot(c, &b)).collect::<R<_>>()?;
+            solve::<T, B>(&normal, &rhs, n, 1)
+        }
+    }
+
     /// `x` with `A x = b`.
     pub(super) struct Solve<'a, S> { pub a: &'a [S], pub b: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Solve<'a, T::Storage> {
@@ -381,13 +407,17 @@ where
     }
 }
 
-/// Solve Ax = b for SPD matrix using Cholesky.
+/// Solve `A x = b` for a symmetric positive-definite matrix, correctly
+/// rounded: [`solve`] after a Cholesky factorisation has shown the matrix
+/// positive definite (its error otherwise).
 pub fn solve_spd<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let chol = cholesky_decompose(a)?;
-    chol.solve(b)
+    // the factorisation decides that the matrix is positive definite (its
+    // error otherwise); the solution is the correctly rounded one of `solve`
+    cholesky_decompose(a)?;
+    solve(a, b)
 }
 
 /// Determinant, correctly rounded (nearest, ties toward +infinity) for the

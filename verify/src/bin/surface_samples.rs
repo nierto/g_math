@@ -18,6 +18,7 @@ use g_math::fixed_point::imperative::{derived, fused};
 use g_math::fixed_point::imperative::projective::{compose_projective, cross_ratio, cross_ratio_1d, from_homogeneous, projective_transform, projective_transform_homogeneous, stereo_project, stereo_unproject, Moebius, MoebiusComplex};
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
 use g_math::fixed_point::imperative::fiber_bundle::{vector_bundle_curvature, BundleConnection, VectorBundle};
+use g_math::fixed_point::imperative::tensor::{self, Tensor};
 use std::io::Write;
 
 struct Rng(u64);
@@ -216,6 +217,45 @@ macro_rules! suite {
                     let flat_path: Vec<X> = path.iter().flatten().cloned().collect();
                     emit(out, "bundle_transport", &[g(&coeffs), g(&flat_path), g(&fiber0), dims[0].clone(), dims[1].clone()], res(bundle().parallel_transport_along(&path.iter().map(|p| fv(p)).collect::<Vec<_>>(), &fv(&fiber0)).map(|v| v.as_slice().to_vec())));
                     emit(out, "bundle_curvature", &[g(&coeffs), dims[0].clone(), dims[1].clone()], res(vector_bundle_curvature(&bundle(), &fv(&tangent)).map(|t| t.data().to_vec())));
+                    // positive definite systems B B^T + I and least squares (m rows, n unknowns)
+                    if int_bits >= 4 {
+                        let pn = 1 + r.below(4) as usize;
+                        let bm = FixedMatrix::from_slice(pn, pn, &vec_of(&mut r, pn * pn, unit));
+                        let spd_m = &(&bm * &bm.transpose()) + &FixedMatrix::identity(pn);
+                        let (sv, rhs) = (mat_out(&spd_m), vec_of(&mut r, pn, unit));
+                        emit(out, "inverse_spd", &[g(&sv), format!("#{pn}")], res(derived::inverse_spd(&spd_m).map(|i| mat_out(&i))));
+                        emit(out, "solve_spd", &[g(&sv), format!("#{pn}"), g(&rhs)], res(derived::solve_spd(&spd_m, &fv(&rhs)).map(|x| x.as_slice().to_vec())));
+                        let (ln, extra) = (1 + r.below(3) as usize, r.below(3) as usize);
+                        let lm = ln + extra;
+                        let (la, lb) = (vec_of(&mut r, lm * ln, unit), vec_of(&mut r, lm, unit));
+                        emit(out, "least_squares", &[g(&la), g(&lb), format!("#{lm}"), format!("#{ln}")], res(derived::least_squares(&FixedMatrix::from_slice(lm, ln, &la), &fv(&lb)).map(|x| x.as_slice().to_vec())));
+                    }
+                    // tensors of rank 1 and 2, the outer and Kronecker products: exact
+                    // sums and products, each entry rounded once
+                    let (tr_, tc_, tk_) = (1 + r.below(3) as usize, 1 + r.below(3) as usize, 1 + r.below(3) as usize);
+                    let (ta, tb) = (vec_of(&mut r, tr_ * tc_, unit), vec_of(&mut r, tc_ * tk_, unit));
+                    let td = [format!("#{tr_}"), format!("#{tc_}"), format!("#{tk_}")];
+                    { let (a, b) = (Tensor::from_data(&[tr_, tc_], &ta), Tensor::from_data(&[tc_, tk_], &tb));
+                      emit(out, "tensor_contract", &[g(&ta), g(&tb), td[0].clone(), td[1].clone(), td[2].clone()], caught(move || tensor::contract(&a, &b, &[(1, 0)]).data().to_vec())); }
+                    { let (a, b) = (Tensor::from_data(&[tr_, tc_], &ta), Tensor::from_data(&[tc_, tk_], &tb));
+                      emit(out, "tensor_outer", &[g(&ta), g(&tb)], caught(move || tensor::outer(&a, &b).data().to_vec())); }
+                    { let a = Tensor::from_data(&[tr_, tc_], &ta);
+                      emit(out, "tensor_transpose", &[g(&ta), td[0].clone(), td[1].clone()], caught(move || tensor::transpose(&a, &[1, 0]).data().to_vec())); }
+                    let tsq = vec_of(&mut r, tc_ * tc_, unit);
+                    { let a = Tensor::from_data(&[tc_, tc_], &tsq);
+                      emit(out, "tensor_trace", &[g(&tsq), td[1].clone()], caught(move || tensor::trace(&a, 0, 1).data().to_vec())); }
+                    { let a = Tensor::from_data(&[tc_, tc_], &tsq);
+                      emit(out, "tensor_antisymmetrize", &[g(&tsq), td[1].clone()], caught(move || tensor::antisymmetrize(&a, &[0, 1]).data().to_vec())); }
+                    { let a = Tensor::from_data(&[tc_, tc_], &tsq);
+                      emit(out, "tensor_symmetrize", &[g(&tsq), td[1].clone()], caught(move || tensor::symmetrize(&a, &[0, 1]).data().to_vec())); }
+                    { let (a, b) = (fv(&ta), fv(&tb)); emit(out, "outer_product", &[g(&ta), g(&tb)], caught(move || mat_out(&a.outer_product(&b)))); }
+                    { let (a, b) = (FixedMatrix::from_slice(tr_, tc_, &ta), FixedMatrix::from_slice(tc_, tk_, &tb));
+                      emit(out, "kronecker", &[g(&ta), g(&tb), td[0].clone(), td[1].clone(), td[2].clone()], caught(move || mat_out(&a.kronecker(&b)))); }
+                    // integers and magnitudes: exact
+                    let k = (r.next() as i32) >> (r.below(31) as u32);
+                    emit(out, "from_int", &[format!("#{k}")], res(X::try_from_int(k).map(|v| vec![v])));
+                    let xa = X::from_raw(bounded::<S>(&mut r, <S as WideInt>::BITS - 1));
+                    emit(out, "abs", &[w(xa)], caught(move || vec![xa.abs()]));
                     // complex Moebius maps: coefficients (re, im) of a, b, c, d
                     let (k8, e8, z) = (vec_of(&mut r, 8, unit), vec_of(&mut r, 8, unit), vec_of(&mut r, 2, small));
                     let mc = |c: &[X]| MoebiusComplex::new((c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7]));

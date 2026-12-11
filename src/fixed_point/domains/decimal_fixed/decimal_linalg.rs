@@ -98,6 +98,18 @@ fn dot_slices_d256<const D: u8>(
     Ok(DecimalFixed::from_raw(raw))
 }
 
+/// The exact sum of scaled values: accumulated at 256 bits, so that a partial
+/// sum beyond the word does not fail a total that fits (through 0.7.8 the
+/// chain of `try_add` returned `TierOverflow` for `-a - b + c` with `a + b`
+/// beyond the word and the total inside it).
+fn exact_sum<const D: u8>(values: impl Iterator<Item = DecimalFixed<D>>) -> Result<DecimalFixed<D>, OverflowDetected> {
+    let mut acc = D256::zero();
+    for v in values {
+        acc = checked_add_d256(acc, D256::from_i128(v.raw_value())).ok_or(OverflowDetected::TierOverflow)?;
+    }
+    if acc.fits_in_i128() { Ok(DecimalFixed::from_raw(acc.as_i128())) } else { Err(OverflowDetected::TierOverflow) }
+}
+
 // ============================================================================
 // DecimalVector<D>
 // ============================================================================
@@ -202,11 +214,7 @@ impl<const D: u8> DecimalVector<D> {
 
     /// Exact sum of all components (no rounding; fails on overflow).
     pub fn try_sum(&self) -> Result<DecimalFixed<D>, OverflowDetected> {
-        let mut acc = DecimalFixed::ZERO;
-        for &v in &self.data {
-            acc = acc.try_add(v)?;
-        }
-        Ok(acc)
+        exact_sum(self.data.iter().copied())
     }
 
     /// Exact sum of all components, panicking on overflow.
@@ -400,11 +408,7 @@ impl<const D: u8> DecimalMatrix<D> {
     /// Trace of a square matrix (exact sum of diagonal).
     pub fn try_trace(&self) -> Result<DecimalFixed<D>, OverflowDetected> {
         assert_eq!(self.rows, self.cols, "DecimalMatrix::trace: matrix is not square");
-        let mut acc = DecimalFixed::ZERO;
-        for i in 0..self.rows {
-            acc = acc.try_add(self.get(i, i))?;
-        }
-        Ok(acc)
+        exact_sum((0..self.rows).map(|i| self.get(i, i)))
     }
 
     /// Trace of a square matrix, panicking on overflow.

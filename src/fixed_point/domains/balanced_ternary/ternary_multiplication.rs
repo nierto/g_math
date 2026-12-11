@@ -98,29 +98,15 @@ pub fn multiply_ternary_tq40_40(a: i128, b: i128) -> Result<i128, OverflowDetect
 // TIER 4: TQ80.80 MULTIPLICATION (I256 storage, NEVER FAILS)
 // ============================================================================
 
-/// TQ80.80 multiplication (maximum precision, never fails)
+/// TQ80.80 multiplication: the product divided by 3^80, rounded to the
+/// nearest value (the scale is odd: no ties).
 ///
-/// **ALGORITHM**: Uses I512 intermediate for overflow prevention
-/// **SCALING**: Divides by 3^64 to maintain fixed-point format
-/// **GUARANTEE**: Never fails, uses saturation for extreme cases
+/// Panics when the result is outside the tier (through 0.7.8 it returned the
+/// word's maximum or minimum, a silent wrong value); the fallible form is
+/// [`multiply_ternary_tq80_80_checked`].
 #[inline]
 pub fn multiply_ternary_tq80_80(a: I256, b: I256) -> I256 {
-    // Extend to I512 for overflow-safe multiplication
-    let a_extended = I512::from_i256(a);
-    let b_extended = I512::from_i256(b);
-    let product = a_extended * b_extended;
-
-    // Scale down by 3^64 — nearest, tie-free (odd scale; 0.5.0 unification)
-    let scale = compute_3_pow_80_i512();
-    let (mut scaled, rem) =
-        crate::fixed_point::domains::binary_fixed::i512::divmod_i512_by_i512(product, scale);
-    let rem_abs = if rem.is_negative() { -rem } else { rem };
-    if rem_abs + rem_abs > scale {
-        scaled = if rem.is_negative() { scaled - I512::from_i128(1) } else { scaled + I512::from_i128(1) };
-    }
-
-    // Saturate back to I256
-    scaled.as_i256_saturating()
+    multiply_ternary_tq80_80_checked(a, b).expect("multiply_ternary_tq80_80: result exceeds the tier")
 }
 
 // ============================================================================
@@ -183,14 +169,24 @@ pub fn multiply_ternary_tq160_160(a: I512, b: I512) -> Result<I512, OverflowDete
 // TIER 6: TQ320.320 MULTIPLICATION (I1024 storage, saturating — NEVER FAILS)
 // ============================================================================
 
-/// TQ320.320 multiplication (maximum precision, never fails)
+/// TQ320.320 multiplication: the product divided by 3^320, rounded to the
+/// nearest value (the scale is odd: no ties).
 ///
-/// **ALGORITHM**: Uses I2048 intermediate via mul_unsigned_to_i2048()
-/// **CHALLENGE**: I2048 has no Div: use two-stage I1024 division
-/// Product / 3^256 = (Product / 3^128) / 3^128
-/// Since 3^128 fits in I512, each stage is I2048/I1024->I1024 (tractable)
+/// Panics when the result is outside the tier (through 0.7.8 the high words
+/// were dropped, a silent wrong value); the fallible form is
+/// [`multiply_ternary_tq320_320_checked`].
 #[inline]
 pub fn multiply_ternary_tq320_320(a: I1024, b: I1024) -> I1024 {
+    multiply_ternary_tq320_320_checked(a, b).expect("multiply_ternary_tq320_320: result exceeds the tier")
+}
+
+/// TQ320.320 multiplication with overflow detection: `Err(TierOverflow)` when
+/// the rounded result is outside the tier.
+///
+/// The product is formed at 2048 bits and divided by 3^320 = (3^160)^2 in two
+/// stages (a 2048-bit value by a 1024-bit divisor each).
+#[inline]
+pub fn multiply_ternary_tq320_320_checked(a: I1024, b: I1024) -> Result<I1024, OverflowDetected> {
     // mul_unsigned_to_i2048 is UNSIGNED word arithmetic by house convention — call
     // sites must sign-wrap (see stack_evaluator/compute.rs "MUST use signed
     // multiply" and decimal_compute.rs). This site did not: a negative
@@ -209,7 +205,8 @@ pub fn multiply_ternary_tq320_320(a: I1024, b: I1024) -> I1024 {
     // Stage 2: stage1 / 3^128 -> I1024 quotient
     // stage1 is I2048 but should fit close to I1024 range now
     let stage2 = i2048_div_by_i1024(stage1, scale_128);
-    // Result should fit in I1024
+    // the quotient as a 1024-bit magnitude: beyond it the result is outside the tier
+    if !stage2.fits_in_i1024() { return Err(OverflowDetected::TierOverflow); }
     let mut magnitude = stage2.as_i1024();
     // Nearest, tie-free (odd scale 3^256; 0.5.0 unification): compare the
     // true remainder product - q*3^256 against half the scale, all on
@@ -217,10 +214,15 @@ pub fn multiply_ternary_tq320_320(a: I1024, b: I1024) -> I1024 {
     let s256 = scale_128 * scale_128; // 3^256 ≈ 2^406, exact in I1024
     let qs = magnitude.mul_unsigned_to_i2048(s256); // both non-negative — safe
     let rem = product - qs;
+    let mut wide = I2048::from_i1024(magnitude);
     if rem + rem > I2048::from_i1024(s256) {
-        magnitude = magnitude + I1024::from_i128(1);
+        wide = wide + I2048::from_i1024(I1024::from_i128(1));
     }
-    if negative { -magnitude } else { magnitude }
+    // the signed result at 2048 bits, then the fit (which admits the minimum)
+    let signed = if negative { -wide } else { wide };
+    if !signed.fits_in_i1024() { return Err(OverflowDetected::TierOverflow); }
+    magnitude = signed.as_i1024();
+    Ok(magnitude)
 }
 
 // ============================================================================
@@ -375,7 +377,9 @@ impl UniversalTernaryFixed {
                 }
             }
             (TernaryValue::Tier6(a), TernaryValue::Tier6(b)) => {
-                let result = multiply_ternary_tq320_320(a.raw().clone(), b.raw().clone());
+                // the top of the ladder: a product beyond it is an error (it was a
+                // wrapped value), which the canonical evaluator answers exactly
+                let result = multiply_ternary_tq320_320_checked(a.raw().clone(), b.raw().clone())?;
                 Ok(Self { value: TernaryValue::Tier6(TernaryTier6::from_raw(result)), current_tier: TernaryTier::Tier6 })
             }
             _ => unreachable!("align_to_common_tier should ensure matching tiers")

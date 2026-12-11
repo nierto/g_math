@@ -119,33 +119,15 @@ pub fn divide_ternary_tq40_40(a: i128, b: i128) -> Result<i128, OverflowDetected
 // TIER 4: TQ80.80 DIVISION (I256 storage, NEVER FAILS)
 // ============================================================================
 
-/// TQ80.80 division (maximum precision, never fails)
+/// TQ80.80 division: `a 3^80 / b` rounded to the nearest value, ties toward
+/// +infinity.
+///
+/// Panics on a zero divisor and when the result is outside the tier (through
+/// 0.7.8 it returned the word's maximum or minimum for both); the fallible
+/// form is [`divide_ternary_tq80_80_checked`].
 #[inline]
 pub fn divide_ternary_tq80_80(a: I256, b: I256) -> I256 {
-    if b.is_zero() {
-        // Return signed infinity representation for division by zero
-        return I256::signed_infinity(a.is_negative());
-    }
-
-    // Use I512 for precision preservation
-    let a_extended = I512::from_i256(a);
-    let b_extended = I512::from_i256(b);
-    let scale = compute_3_pow_80_i512();
-
-    // Scale numerator and divide — nearest, ties toward +∞ (0.5.0)
-    let scaled_a = a_extended * scale;
-    let (mut result, rem) =
-        crate::fixed_point::domains::binary_fixed::i512::divmod_i512_by_i512(scaled_a, b_extended);
-    let rem_abs = if rem.is_negative() { -rem } else { rem };
-    let den_abs = if b_extended.is_negative() { -b_extended } else { b_extended };
-    let positive = scaled_a.is_negative() == b_extended.is_negative();
-    let rem2 = rem_abs + rem_abs;
-    if if positive { rem2 >= den_abs } else { rem2 > den_abs } {
-        result = if positive { result + I512::from_i128(1) } else { result - I512::from_i128(1) };
-    }
-
-    // Saturate back to I256
-    result.as_i256_saturating()
+    divide_ternary_tq80_80_checked(a, b).expect("divide_ternary_tq80_80: division by zero or result exceeds the tier")
 }
 
 // ============================================================================
@@ -223,15 +205,25 @@ pub fn divide_ternary_tq160_160(a: I512, b: I512) -> Result<I512, OverflowDetect
 
 /// TQ320.320 division (maximum precision, never fails)
 ///
-/// a / b in TQ320.320: (a * 3^256) / b
-/// Since both a and 3^256 are I1024, a * 3^256 needs I2048.
-/// Then I2048 / I1024 -> I1024.
+/// TQ320.320 division: `a 3^320 / b` rounded to the nearest value, ties
+/// toward +infinity.
+///
+/// Panics on a zero divisor and when the result is outside the tier (through
+/// 0.7.8 it returned the word's maximum for a zero divisor and dropped the
+/// high words of a result beyond the tier); the fallible form is
+/// [`divide_ternary_tq320_320_checked`].
 #[inline]
 pub fn divide_ternary_tq320_320(a: I1024, b: I1024) -> I1024 {
-    // Check for division by zero -- return max/min as infinity representation
-    let b_i512 = b.as_i512();
-    if b_i512.is_zero() && b.fits_in_i512() {
-        return I1024::max_value();
+    divide_ternary_tq320_320_checked(a, b).expect("divide_ternary_tq320_320: division by zero or result exceeds the tier")
+}
+
+/// TQ320.320 division with error detection: `Err(DivisionByZero)` for a zero
+/// divisor, `Err(TierOverflow)` when the rounded result is outside the tier.
+/// The numerator `a 3^320` is formed at 2048 bits.
+#[inline]
+pub fn divide_ternary_tq320_320_checked(a: I1024, b: I1024) -> Result<I1024, OverflowDetected> {
+    if b == I1024::zero() {
+        return Err(OverflowDetected::DivisionByZero);
     }
 
     // a * 3^256 using I2048
@@ -261,7 +253,8 @@ pub fn divide_ternary_tq320_320(a: I1024, b: I1024) -> I1024 {
     } else {
         q
     };
-    bumped.as_i1024()
+    if !bumped.fits_in_i1024() { return Err(OverflowDetected::TierOverflow); }
+    Ok(bumped.as_i1024())
 }
 
 // ============================================================================
@@ -425,7 +418,7 @@ impl UniversalTernaryFixed {
                 if b.raw().clone() == I1024::zero() {
                     return Err(OverflowDetected::DivisionByZero);
                 }
-                let result = divide_ternary_tq320_320(a.raw().clone(), b.raw().clone());
+                let result = divide_ternary_tq320_320_checked(a.raw().clone(), b.raw().clone())?;
                 Ok(Self { value: TernaryValue::Tier6(TernaryTier6::from_raw(result)), current_tier: TernaryTier::Tier6 })
             }
             _ => unreachable!("align_to_common_tier should ensure matching tiers")

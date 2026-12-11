@@ -564,11 +564,11 @@ Modules: g_math::fixed_point::imperative::decompose, g_math::fixed_point::impera
 | `frobenius_norm` | fn | Frobenius norm: \|\|A\|\|_F = sqrt(sum of squares of all entries). |
 | `norm_1` | fn | 1-norm: max absolute column sum, accumulated at compute tier. |
 | `norm_inf` | fn | Infinity-norm: max absolute row sum, accumulated at compute tier. |
-| `least_squares` | fn | Least-squares solve: min \|\|Ax - b\|\|_2 via QR decomposition. |
-| `inverse_spd` | fn | Inverse of a symmetric positive-definite matrix via Cholesky. |
+| `least_squares` | fn | Least-squares solve: min \|\|Ax - b\|\|_2, every component correctly rounded (nearest, ties toward +infinity) for the system as given, through the normal equations in the exact tree evaluation. |
+| `inverse_spd` | fn | Inverse of a symmetric positive-definite matrix, correctly rounded: [`inverse`] after a Cholesky factorisation has shown the matrix positive definite (its error otherwise). |
 | `condition_number_1` | fn | 1-norm condition number `kappa_1(A) = \|\|A\|\|_1 * \|\|A^-1\|\|_1`, correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
 | `solve` | fn | Solve `A x = b`, every component correctly rounded (nearest, ties toward +infinity) for the system as given. |
-| `solve_spd` | fn | Solve Ax = b for SPD matrix using Cholesky. |
+| `solve_spd` | fn | Solve `A x = b` for a symmetric positive-definite matrix, correctly rounded: [`solve`] after a Cholesky factorisation has shown the matrix positive definite (its error otherwise). |
 | `determinant` | fn | Determinant, correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
 | `inverse` | fn | Matrix inverse, every entry correctly rounded (nearest, ties toward +infinity) for the matrix as given. |
 | `pseudoinverse` | fn | Moore-Penrose pseudoinverse: A⁺ = V Σ⁺ Uᵀ. |
@@ -1175,6 +1175,7 @@ Modules: g_math::fixed_point::domains::balanced_ternary
 | `multiply_ternary_tq80_80_checked` | `ternary_multiplication` |
 | `multiply_ternary_tq160_160` | `ternary_multiplication` |
 | `multiply_ternary_tq320_320` | `ternary_multiplication` |
+| `multiply_ternary_tq320_320_checked` | `ternary_multiplication` |
 | `divide_ternary_tq10_10` | `ternary_division` |
 | `divide_ternary_tq20_20` | `ternary_division` |
 | `divide_ternary_tq40_40` | `ternary_division` |
@@ -1182,6 +1183,7 @@ Modules: g_math::fixed_point::domains::balanced_ternary
 | `divide_ternary_tq80_80_checked` | `ternary_division` |
 | `divide_ternary_tq160_160` | `ternary_division` |
 | `divide_ternary_tq320_320` | `ternary_division` |
+| `divide_ternary_tq320_320_checked` | `ternary_division` |
 | `negate_ternary_tq10_10` | `ternary_negation` |
 | `negate_ternary_tq20_20` | `ternary_negation` |
 | `negate_ternary_tq40_40` | `ternary_negation` |

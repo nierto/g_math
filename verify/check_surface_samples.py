@@ -35,6 +35,9 @@ BOUND = {
     "compose_projective": 0, "cross_ratio": 0, "stereo_project": 0, "stereo_unproject": 0,
     "moebius_complex_apply": 0, "moebius_complex_compose": 0,
     "bundle_horizontal_lift": 0, "bundle_curvature": 0, "bundle_transport": 0,
+    "tensor_contract": 0, "tensor_outer": 0, "tensor_transpose": 0, "tensor_trace": 0,
+    "tensor_antisymmetrize": 0, "tensor_symmetrize": 0, "outer_product": 0, "kronecker": 0,
+    "from_int": 0, "abs": 0, "inverse_spd": 0, "solve_spd": 0, "least_squares": 0,
     "sigmoid_mul": 0, "entropy": 0, "normalized": 0,
     "condition_number_1": 0, "determinant": 0, "inverse": 0, "solve": 0,
     "matrix_exp": 0, "matrix_log": 0, "matrix_sqrt": 0, "matrix_pow": 0,
@@ -163,6 +166,44 @@ def exact(name, groups, bits, f):
         if name == "projective_transform_homogeneous":
             return [row(i, v) * one for i in range(d1)]
         return [sum((h[i * d1 + t] * v[t * d1 + j] for t in range(d1)), Fraction(0)) * one for i in range(d1) for j in range(d1)]
+    if name in ("inverse_spd", "solve_spd"):
+        a, n = fr(words(groups[0])), int(groups[1][1:])
+        rows = [[a[i * n + j] for j in range(n)] for i in range(n)]
+        if name == "solve_spd":
+            x = solve_exact(rows, [fr(words(groups[2]))])
+            return None if x is None else [v * one for v in x[0]]
+        cols = solve_exact(rows, [[Fraction(int(i == j)) for i in range(n)] for j in range(n)])
+        return None if cols is None else [cols[j][i] * one for i in range(n) for j in range(n)]
+    if name == "least_squares":
+        a, b, m_, n = fr(words(groups[0])), fr(words(groups[1])), int(groups[2][1:]), int(groups[3][1:])
+        normal = [[sum((a[t * n + i] * a[t * n + j] for t in range(m_)), Fraction(0)) for j in range(n)] for i in range(n)]
+        rhs = [sum((a[t * n + i] * b[t] for t in range(m_)), Fraction(0)) for i in range(n)]
+        x = solve_exact(normal, [rhs])
+        return None if x is None else [v * one for v in x[0]]
+    if name == "from_int":
+        return [Fraction(int(groups[0][1:])) * one]
+    if name == "abs":
+        return [abs(Fraction(twos(groups[0]), one)) * one]
+    if name.startswith("tensor_") or name in ("outer_product", "kronecker"):
+        a = fr(words(groups[0]))
+        if name in ("tensor_outer", "outer_product"):
+            b = fr(words(groups[1]))
+            return [x * y * one for x in a for y in b]
+        if name == "tensor_transpose":
+            rr, cc = int(groups[1][1:]), int(groups[2][1:])
+            return [a[i * cc + j] * one for j in range(cc) for i in range(rr)]
+        if name in ("tensor_trace", "tensor_antisymmetrize", "tensor_symmetrize"):
+            n = int(groups[1][1:])
+            if name == "tensor_trace":
+                return [sum((a[i * n + i] for i in range(n)), Fraction(0)) * one]
+            sign = -1 if name == "tensor_antisymmetrize" else 1
+            return [(a[i * n + j] + sign * a[j * n + i]) / 2 * one for i in range(n) for j in range(n)]
+        b = fr(words(groups[1]))
+        rr, cc, kk = int(groups[2][1:]), int(groups[3][1:]), int(groups[4][1:])
+        if name == "tensor_contract":
+            return [sum((a[i * cc + t] * b[t * kk + j] for t in range(cc)), Fraction(0)) * one for i in range(rr) for j in range(kk)]
+        # kronecker: (rr x cc) (x) (cc x kk)
+        return [a[(r // cc) * cc + (c // kk)] * b[(r % cc) * kk + (c % kk)] * one for r in range(rr * cc) for c in range(cc * kk)]
     if name.startswith("bundle_"):
         # A^a_{bi} at [a k n + b n + i]; base dimension n, fiber dimension k
         n, k = int(groups[-2][1:]), int(groups[-1][1:])

@@ -52,6 +52,10 @@ gate surface-fresh    surface_samples  "$((SEED + 2))" 300 -- check_surface_samp
 gate geometry-pinned  geometry_samples 20261210 300        -- check_geometry_samples.py 4
 gate geometry-fresh   geometry_samples "$((SEED + 3))" 150 -- check_geometry_samples.py 4
 gate fixed            fixed_samples    "$((SEED + 4))" 500 -- check_fixed_samples.py 4
+gate decimal-pinned   decimal_samples  20261211 2000       -- check_decimal_samples.py
+gate decimal-fresh    decimal_samples  "$((SEED + 5))" 2000 -- check_decimal_samples.py
+gate ternary-pinned   ternary_samples  20261211 3000       -- check_ternary_samples.py
+gate ternary-fresh    ternary_samples  "$((SEED + 6))" 3000 -- check_ternary_samples.py
 
 # --- differential against the published releases, six profiles ----------------
 for cfg in "compact" "realtime 10" "realtime 16" "embedded" "balanced" "scientific"; do

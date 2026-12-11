@@ -381,3 +381,74 @@ fn grassmannian_maps_on_a_line_in_the_plane() {
     assert!((d - want).raw().unsigned_abs() <= 1, "{d:?} {want:?}");
     assert_eq!(gr.distance(&q, &q).expect("distance").raw(), 0);
 }
+
+#[test]
+fn curvature_contractions_are_exact_sums_and_one_rounded_dot() {
+    use g_math::fixed_point::imperative::curvature::{ricci_from_riemann, scalar_from_ricci};
+    use g_math::fixed_point::imperative::tensor::Tensor;
+    type R = Fixed<i32, 16>;
+    // Ricci_ij = sum_k Riemann[k, i, k, j]: stored values added, nothing rounded
+    let n = 2;
+    let mut riemann = Tensor::<R>::new(&[n, n, n, n]);
+    let mut raw = 1i32;
+    for a in 0..n { for b in 0..n { for c in 0..n { for d in 0..n {
+        riemann.set(&[a, b, c, d], R::from_raw(raw * 7919 - 30011));
+        raw += 1;
+    } } } }
+    let ricci = ricci_from_riemann(&riemann, n);
+    for i in 0..n { for j in 0..n {
+        let want: i32 = (0..n).map(|k| riemann.get(&[k, i, k, j]).raw()).sum();
+        assert_eq!(ricci.get(i, j).raw(), want);
+    } }
+    // R = sum g^ij Ricci_ij: the exact sum of products, rounded once.
+    // g^-1 = [[3, 1], [1, 1]] / 2^16 (raw units), Ricci raws r: sum = (3 r00 + r01 + r10 + r11) / 2^16
+    let g_inv = FixedMatrix::from_slice(2, 2, &[R::from_raw(3), R::from_raw(1), R::from_raw(1), R::from_raw(1)]);
+    let r = [ricci.get(0, 0).raw() as i64, ricci.get(0, 1).raw() as i64, ricci.get(1, 0).raw() as i64, ricci.get(1, 1).raw() as i64];
+    let exact = 3 * r[0] + r[1] + r[2] + r[3]; // in units of 2^-32
+    let want = (exact + (1 << 15)).div_euclid(1 << 16); // nearest, ties toward +infinity
+    assert_eq!(scalar_from_ricci(&g_inv, &ricci).raw() as i64, want);
+}
+
+#[test]
+fn a_decimal_sum_fails_only_when_the_total_leaves_the_word() {
+    // -a - b + c with a + b beyond i128 and the total inside it: through 0.7.8
+    // the chained additions returned TierOverflow
+    use g_math::fixed_point::{DecimalFixed, DecimalMatrix, DecimalVector, OverflowDetected};
+    type D = DecimalFixed<2>;
+    let big = i128::MAX - 5;
+    let v = DecimalVector::<2>::from_slice(&[D::from_raw(big), D::from_raw(100), D::from_raw(-200)]);
+    assert_eq!(v.try_sum().map(|x| x.raw_value()), Ok(big - 100));
+    let m = DecimalMatrix::<2>::from_slice(3, 3, &[D::from_raw(-big), D::ZERO, D::ZERO, D::ZERO, D::from_raw(-100), D::ZERO, D::ZERO, D::ZERO, D::from_raw(300)]);
+    assert_eq!(m.try_trace().map(|x| x.raw_value()), Ok(200 - big));
+    // a total outside the word is still an error
+    let w = DecimalVector::<2>::from_slice(&[D::from_raw(big), D::from_raw(100)]);
+    assert_eq!(w.try_sum(), Err(OverflowDetected::TierOverflow));
+}
+
+#[test]
+fn wide_ternary_products_and_quotients_fail_outside_the_tier() {
+    // through 0.7.8: the word's maximum or minimum (TQ80.80), dropped high
+    // words (TQ320.320), and the maximum for a zero divisor
+    use g_math::fixed_point::domains::balanced_ternary::*;
+    use g_math::fixed_point::{I1024, I256, OverflowDetected};
+    let big = I256::from_words([0, 0, 0, 1u64 << 62]); // 2^254: its square over 3^80 is far outside
+    assert_eq!(multiply_ternary_tq80_80_checked(big, big), Err(OverflowDetected::TierOverflow));
+    assert!(std::panic::catch_unwind(|| multiply_ternary_tq80_80(big, big)).is_err());
+    assert_eq!(divide_ternary_tq80_80_checked(big, I256::from_i128(0)), Err(OverflowDetected::DivisionByZero));
+    assert!(std::panic::catch_unwind(|| divide_ternary_tq80_80(big, I256::from_i128(0))).is_err());
+    assert_eq!(divide_ternary_tq80_80_checked(big, I256::from_i128(1)), Err(OverflowDetected::TierOverflow));
+    let mut w = [0u64; 16];
+    w[15] = 1u64 << 62; // 2^1022
+    let huge = I1024::from_words(w);
+    assert_eq!(multiply_ternary_tq320_320_checked(huge, huge), Err(OverflowDetected::TierOverflow));
+    assert!(std::panic::catch_unwind(|| multiply_ternary_tq320_320(huge, huge)).is_err());
+    assert_eq!(divide_ternary_tq320_320_checked(huge, I1024::from_i128(0)), Err(OverflowDetected::DivisionByZero));
+    assert_eq!(divide_ternary_tq320_320_checked(huge, I1024::from_i128(1)), Err(OverflowDetected::TierOverflow));
+    assert!(std::panic::catch_unwind(|| divide_ternary_tq320_320(huge, I1024::from_i128(0))).is_err());
+    // inside the tier nothing changed: 2 * 3 = 6 and 6 / 3 = 2 at TQ80.80 (scale 3^80)
+    let s = 147_808_829_414_345_923_316_083_210_206_383_297_601_i128;
+    let (two, three) = (I256::from_i128(2) * I256::from_i128(s), I256::from_i128(3) * I256::from_i128(s));
+    let six = multiply_ternary_tq80_80(two, three);
+    assert_eq!(six, I256::from_i128(6) * I256::from_i128(s));
+    assert_eq!(divide_ternary_tq80_80(six, three), two);
+}

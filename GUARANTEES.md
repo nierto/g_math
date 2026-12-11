@@ -21,22 +21,22 @@ The last column says what the item does when it cannot return a value: `error` (
 | Section | Exact | Correctly rounded | Enclosure | Bounded | Deterministic only | Structural | Type | Items |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Canonical (g_math::canonical) | 0 | 2 | 0 | 0 | 5 | 6 | 12 | 25 |
-| Fixed | 3 | 50 | 0 | 5 | 4 | 10 | 28 | 100 |
-| FixedVector | 0 | 13 | 0 | 0 | 2 | 10 | 0 | 25 |
-| FixedMatrix | 1 | 2 | 0 | 0 | 2 | 16 | 0 | 21 |
-| DecimalFixed | 8 | 59 | 0 | 0 | 39 | 31 | 8 | 145 |
+| Fixed | 6 | 50 | 0 | 5 | 1 | 10 | 28 | 100 |
+| FixedVector | 0 | 14 | 0 | 0 | 1 | 10 | 0 | 25 |
+| FixedMatrix | 1 | 3 | 0 | 0 | 1 | 16 | 0 | 21 |
+| DecimalFixed | 17 | 72 | 0 | 0 | 17 | 31 | 8 | 145 |
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 4 | 9 | 0 | 13 | 9 | 0 | 4 | 39 |
-| Geometry | 2 | 132 | 0 | 6 | 10 | 102 | 5 | 257 |
+| Linear algebra | 4 | 12 | 0 | 13 | 6 | 0 | 4 | 39 |
+| Geometry | 3 | 133 | 0 | 6 | 8 | 102 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
-| Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
-| Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
+| Tensors | 1 | 4 | 0 | 5 | 4 | 14 | 0 | 28 |
+| Balanced ternary | 20 | 16 | 0 | 0 | 2 | 2 | 15 | 55 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **52** | **321** | **22** | **56** | **104** | **233** | **87** | **875** |
+| **All** | **74** | **354** | **22** | **57** | **49** | **234** | **87** | **877** |
 
 ## Canonical (g_math::canonical)
 
@@ -108,11 +108,11 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Fixed::from_raw_slice_mut` | Structural |  |  |  |
 | `Fixed::ZERO` | Structural |  |  |  |
 | `Fixed::one` | Structural |  |  |  |
-| `Fixed::from_int` | Deterministic only | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |  | panics; `try_from_int` returns the error |
-| `Fixed::try_from_int` | Deterministic only | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |  | error |
+| `Fixed::from_int` | Exact | the integer or the magnitude itself, or an error / panic outside the format | `verify/src/bin/surface_samples.rs` | panics; `try_from_int` returns the error |
+| `Fixed::try_from_int` | Exact | the integer or the magnitude itself, or an error / panic outside the format | `verify/src/bin/surface_samples.rs` | error |
 | `Fixed::to_int` | Correctly rounded | floor | `narrowing_defects_validation.rs` | panics; `try_to_int` returns the error |
 | `Fixed::try_to_int` | Correctly rounded | floor | `narrowing_defects_validation.rs` | error |
-| `Fixed::abs` | Deterministic only | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |  |  |
+| `Fixed::abs` | Exact | the integer or the magnitude itself, or an error / panic outside the format | `verify/src/bin/surface_samples.rs` |  |
 | `Fixed::is_negative` | Structural |  |  |  |
 | `Fixed::is_zero` | Structural |  |  |  |
 | `Fixed::try_convert` | Correctly rounded | exact when widening; narrowing: nearest, ties toward +infinity | `cross_format_conversion_validation.rs` | error |
@@ -198,7 +198,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedVector::distance_to` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/kernel_samples.rs` |  |
 | `FixedVector::dot_precise` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `verify/src/bin/kernel_samples.rs` |  |
 | `FixedVector::cross` | Correctly rounded | nearest, ties toward +infinity, per component, from the exact difference of products | `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
-| `FixedVector::outer_product` | Deterministic only | exact integer cases only | `linalg_validation.rs` |  |
+| `FixedVector::outer_product` | Correctly rounded | each product nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `linalg_validation.rs` |  |
 | `FixedVector::as_slice` | Structural |  |  |  |
 | `FixedVector::as_mut_slice` | Structural |  |  |  |
 | `FixedVector::rotate_pairs` | Correctly rounded | nearest, ties toward +infinity, from the exact sum of products | `one_rounding_validation.rs` | panics (documented), no fallible form |
@@ -226,7 +226,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedMatrix::try_mul_vector` | Correctly rounded | as `mul_vector` (equality with it is gated) | `verify/src/bin/kernel_samples.rs`, `panic_contract_validation.rs` | error |
 | `FixedMatrix::submatrix` | Structural |  |  | panics (documented), no fallible form |
 | `FixedMatrix::set_submatrix` | Structural |  |  | panics (documented), no fallible form |
-| `FixedMatrix::kronecker` | Deterministic only | exact integer cases only | `linalg_validation.rs`, `width_types_validation.rs` |  |
+| `FixedMatrix::kronecker` | Correctly rounded | each product nearest, ties toward +infinity (exact-rational gate) | `verify/src/bin/surface_samples.rs` |  |
 | `FixedMatrix::swap_rows` | Structural |  |  |  |
 
 ## DecimalFixed
@@ -340,21 +340,21 @@ The last column says what the item does when it cannot return a value: `error` (
 | `DecimalVector::is_empty` | Structural |  |  |  |
 | `DecimalVector::as_slice` | Structural |  |  |  |
 | `DecimalVector::as_mut_slice` | Structural |  |  |  |
-| `DecimalVector::try_add` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::try_sub` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::try_neg` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::try_scale_with` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::try_scale` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::scale` | Deterministic only | no gate names it |  | panics; `try_scale` returns the error |
-| `DecimalVector::try_sum` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::sum` | Deterministic only | no gate names it |  | panics; `try_sum` returns the error |
-| `DecimalVector::try_dot_with` | Correctly rounded | one rounding of the exact value, half to even by default | `decimal_extensions_validation.rs` | error |
-| `DecimalVector::try_dot` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::dot` | Correctly rounded | one rounding of the exact value, half to even by default | `decimal_extensions_validation.rs` | panics; `try_dot` returns the error |
-| `DecimalVector::try_length_squared` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::length_squared` | Deterministic only | no gate names it |  | panics; `try_length_squared` returns the error |
-| `DecimalVector::try_length` | Deterministic only | no gate names it |  | error |
-| `DecimalVector::length` | Correctly rounded | one rounding of the exact value, half to even by default | `decimal_extensions_validation.rs` | panics; `try_length` returns the error |
+| `DecimalVector::try_add` | Exact | sums and differences of scaled integers, or an error when the result is outside the word (a partial sum beyond it does not fail a total that fits) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::try_sub` | Exact | sums and differences of scaled integers, or an error when the result is outside the word (a partial sum beyond it does not fail a total that fits) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::try_neg` | Exact | sums and differences of scaled integers, or an error when the result is outside the word (a partial sum beyond it does not fail a total that fits) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::try_scale_with` | Correctly rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::try_scale` | Correctly rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::scale` | Correctly rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics; `try_scale` returns the error |
+| `DecimalVector::try_sum` | Exact | sums and differences of scaled integers, or an error when the result is outside the word (a partial sum beyond it does not fail a total that fits) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::sum` | Exact | sums and differences of scaled integers, or an error when the result is outside the word (a partial sum beyond it does not fail a total that fits) | `verify/src/bin/decimal_samples.rs` | panics; `try_sum` returns the error |
+| `DecimalVector::try_dot_with` | Correctly rounded | one rounding of the exact value, half to even by default (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | error |
+| `DecimalVector::try_dot` | Correctly rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::dot` | Correctly rounded | one rounding of the exact value, half to even by default (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | panics; `try_dot` returns the error |
+| `DecimalVector::try_length_squared` | Correctly rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::length_squared` | Correctly rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics; `try_length_squared` returns the error |
+| `DecimalVector::try_length` | Correctly rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalVector::length` | Correctly rounded | one rounding of the exact value, half to even by default (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | panics; `try_length` returns the error |
 | `DecimalVector::map` | Structural |  |  |  |
 | `DecimalVector::iter` | Structural |  |  |  |
 | `DecimalVector::iter_mut` | Structural |  |  |  |
@@ -368,16 +368,16 @@ The last column says what the item does when it cannot return a value: `error` (
 | `DecimalMatrix::get` | Structural |  |  |  |
 | `DecimalMatrix::set` | Structural |  |  |  |
 | `DecimalMatrix::transpose` | Structural |  |  |  |
-| `DecimalMatrix::try_trace` | Deterministic only | no reference gate (identity products only) |  | error |
-| `DecimalMatrix::trace` | Deterministic only | one hand-computed case each | `decimal_extensions_validation.rs` | panics; `try_trace` returns the error |
-| `DecimalMatrix::try_add` | Deterministic only | no reference gate (identity products only) |  | error |
-| `DecimalMatrix::try_sub` | Deterministic only | no reference gate (identity products only) |  | error |
-| `DecimalMatrix::try_mul_vector_with` | Deterministic only | one hand-computed case each | `decimal_extensions_validation.rs` | error |
-| `DecimalMatrix::try_mul_vector` | Deterministic only | no reference gate (identity products only) |  | error |
-| `DecimalMatrix::mul_vector` | Deterministic only | one hand-computed case each | `decimal_extensions_validation.rs` | panics; `try_mul_vector` returns the error |
-| `DecimalMatrix::try_mat_mul_with` | Deterministic only | no reference gate (identity products only) |  | error |
-| `DecimalMatrix::try_mat_mul` | Deterministic only | no reference gate (identity products only) |  | error |
-| `DecimalMatrix::mat_mul` | Deterministic only | no reference gate (identity products only) |  | panics; `try_mat_mul` returns the error |
+| `DecimalMatrix::try_trace` | Exact | sums and differences of scaled integers, or an error when the result is outside the word | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalMatrix::trace` | Exact | as `try_trace` | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | panics; `try_trace` returns the error |
+| `DecimalMatrix::try_add` | Exact | sums and differences of scaled integers, or an error when the result is outside the word | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalMatrix::try_sub` | Exact | sums and differences of scaled integers, or an error when the result is outside the word | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalMatrix::try_mul_vector_with` | Correctly rounded | each entry one rounding of its exact sum of products (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | error |
+| `DecimalMatrix::try_mul_vector` | Correctly rounded | each entry one rounding of its exact sum of products (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalMatrix::mul_vector` | Correctly rounded | each entry one rounding of its exact sum of products (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | panics; `try_mul_vector` returns the error |
+| `DecimalMatrix::try_mat_mul_with` | Correctly rounded | each entry one rounding of its exact sum of products (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalMatrix::try_mat_mul` | Correctly rounded | each entry one rounding of its exact sum of products (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
+| `DecimalMatrix::mat_mul` | Correctly rounded | each entry one rounding of its exact sum of products (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics; `try_mat_mul` returns the error |
 
 ## Fused operations
 
@@ -509,11 +509,11 @@ The last column says what the item does when it cannot return a value: `error` (
 | `frobenius_norm` | Correctly rounded | nearest, from the exact sum of squares (a root is never a tie) | `verify/src/bin/surface_samples.rs` |  |
 | `norm_1` | Exact | the largest column / row sum of magnitudes | `verify/src/bin/surface_samples.rs` |  |
 | `norm_inf` | Exact | the largest column / row sum of magnitudes | `verify/src/bin/surface_samples.rs` |  |
-| `least_squares` | Deterministic only | one case at 0 units | `api_gaps_validation.rs` | error |
-| `inverse_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
+| `least_squares` | Correctly rounded | nearest, ties toward +infinity, for the system as given (the normal equations, or `inverse` / `solve` after the Cholesky test for positive definiteness, through the exact tree evaluation; exact-rational gate) | `verify/src/bin/surface_samples.rs` | error |
+| `inverse_spd` | Correctly rounded | nearest, ties toward +infinity, for the system as given (the normal equations, or `inverse` / `solve` after the Cholesky test for positive definiteness, through the exact tree evaluation; exact-rational gate) | `verify/src/bin/surface_samples.rs` | error |
 | `condition_number_1` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (evaluated with a carried error bound, at growing precision where needed) | `verify/src/bin/surface_samples.rs` | error |
 | `solve` | Correctly rounded | nearest, ties toward +infinity, per component, for the system as given (a carried error bound, then exact fraction-free elimination; a component on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
-| `solve_spd` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
+| `solve_spd` | Correctly rounded | nearest, ties toward +infinity, for the system as given (the normal equations, or `inverse` / `solve` after the Cholesky test for positive definiteness, through the exact tree evaluation; exact-rational gate) | `verify/src/bin/surface_samples.rs` | error |
 | `determinant` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given, zero for a singular one (exact fraction-free elimination; a determinant on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
 | `inverse` | Correctly rounded | nearest, ties toward +infinity, per component, for the system as given (a carried error bound, then exact fraction-free elimination; a component on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
 | `pseudoinverse` | Deterministic only | checked within the SVD contract only | `projective_tensor_compute_tier_validation.rs` | error |
@@ -548,9 +548,9 @@ The last column says what the item does when it cannot return a value: `error` (
 | `christoffel` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
 | `riemann_curvature` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
 | `ricci_tensor` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
-| `ricci_from_riemann` | Deterministic only | checked to a decimal tolerance only | `l3b_curvature_validation.rs` |  |
+| `ricci_from_riemann` | Exact | sums stored entries (a sum beyond the format panics) | `surface_gate_defects_validation.rs`, `l3b_curvature_validation.rs` |  |
 | `scalar_curvature` | Correctly rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | `curvature_compute_tier_validation.rs` | error |
-| `scalar_from_ricci` | Deterministic only | checked to a decimal tolerance only | `l3b_curvature_validation.rs` |  |
+| `scalar_from_ricci` | Correctly rounded | nearest, ties toward +infinity: the exact sum of products rounded once (the kernel dot product) | `surface_gate_defects_validation.rs`, `verify/src/bin/kernel_samples.rs` |  |
 | `sectional_curvature` | Bounded | within 2 units of the central-difference scheme the function defines (0 for orthogonal directions, 2 for near-parallel ones) | `curvature_compute_tier_validation.rs` | error |
 | `geodesic_integrate` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error |
 | `parallel_transport_ode` | Bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | `ode_compute_state_validation.rs` | error |
@@ -821,14 +821,14 @@ The last column says what the item does when it cannot return a value: `error` (
 
 | Item | Class | Rule, bound or note | Gate | On failure |
 | --- | --- | --- | --- | --- |
-| `contract` | Deterministic only | integer cases to a decimal tolerance only | `tensor_validation.rs` |  |
-| `outer` | Deterministic only | integer cases to a decimal tolerance only | `tensor_validation.rs` |  |
-| `transpose` | Deterministic only | integer cases to a decimal tolerance only | `tensor_validation.rs` |  |
-| `trace` | Deterministic only | integer cases to a decimal tolerance only | `tensor_validation.rs` |  |
+| `contract` | Correctly rounded | each entry one rounding of its exact sum of products (exact-rational gate on ranks 1 and 2) | `verify/src/bin/surface_samples.rs`, `tensor_validation.rs` |  |
+| `outer` | Correctly rounded | each entry one rounding of its exact sum of products (exact-rational gate on ranks 1 and 2) | `verify/src/bin/surface_samples.rs`, `tensor_validation.rs` |  |
+| `transpose` | Structural | permutes entries |  |  |
+| `trace` | Exact | sums stored entries (a sum beyond the format panics) | `verify/src/bin/surface_samples.rs`, `tensor_validation.rs` |  |
 | `raise_index` | Correctly rounded | nearest, ties toward +infinity (one gated configuration per format) | `api_gaps_validation.rs` |  |
 | `lower_index` | Correctly rounded | nearest, ties toward +infinity (one gated configuration per format) | `api_gaps_validation.rs` |  |
-| `symmetrize` | Bounded | within 1 unit | `one_rounding_validation.rs` |  |
-| `antisymmetrize` | Deterministic only | integer cases to a decimal tolerance only | `tensor_validation.rs` |  |
+| `symmetrize` | Bounded | within 1 unit; the nearest value for a pair of indices (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `one_rounding_validation.rs` |  |
+| `antisymmetrize` | Bounded | within 1 unit; the nearest value for a pair of indices (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `tensor_validation.rs` |  |
 | `truncated_svd` | Deterministic only | run and checked through `reconstruct` | `api_gaps_validation.rs` | error |
 | `truncated_svd_auto` | Deterministic only | run and checked through `reconstruct` | `api_gaps_validation.rs` | error |
 | `tucker_decompose` | Deterministic only | run and checked through `reconstruct` | `api_gaps_validation.rs` | error |
@@ -872,31 +872,33 @@ The last column says what the item does when it cannot return a value: `error` (
 | `add_ternary_tq10_10` | Exact |  | `ternary_domain_validation.rs` |  |
 | `add_ternary_tq20_20` | Exact |  | `ternary_domain_validation.rs` |  |
 | `add_ternary_tq40_40` | Exact |  | `ternary_domain_validation.rs` |  |
-| `add_ternary_tq80_80` | Deterministic only | checked equal to the wide integer's checked add or subtract | `api_gaps_validation.rs` |  |
+| `add_ternary_tq80_80` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
 | `subtract_ternary_tq10_10` | Exact |  | `ternary_domain_validation.rs` |  |
 | `subtract_ternary_tq20_20` | Exact |  | `ternary_domain_validation.rs` |  |
 | `subtract_ternary_tq40_40` | Exact |  | `ternary_domain_validation.rs` |  |
-| `subtract_ternary_tq80_80` | Deterministic only | checked equal to the wide integer's checked add or subtract | `api_gaps_validation.rs` |  |
-| `add_ternary_tq80_80_checked` | Deterministic only | no gate names it |  |  |
-| `subtract_ternary_tq80_80_checked` | Deterministic only | no gate names it |  |  |
-| `add_ternary_tq160_160` | Deterministic only | no gate names it |  |  |
-| `subtract_ternary_tq160_160` | Deterministic only | no gate names it |  |  |
-| `add_ternary_tq320_320` | Deterministic only | checked equal to the wide integer's checked add or subtract | `api_gaps_validation.rs` |  |
-| `subtract_ternary_tq320_320` | Deterministic only | checked equal to the wide integer's checked add or subtract | `api_gaps_validation.rs` |  |
+| `subtract_ternary_tq80_80` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `add_ternary_tq80_80_checked` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `subtract_ternary_tq80_80_checked` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `add_ternary_tq160_160` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `subtract_ternary_tq160_160` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `add_ternary_tq320_320` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `subtract_ternary_tq320_320` | Exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
 | `multiply_ternary_tq10_10` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity) | `ternary_domain_validation.rs` |  |
 | `multiply_ternary_tq20_20` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity) | `ternary_domain_validation.rs` |  |
-| `multiply_ternary_tq40_40` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
-| `multiply_ternary_tq80_80` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
-| `multiply_ternary_tq80_80_checked` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
-| `multiply_ternary_tq160_160` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
-| `multiply_ternary_tq320_320` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
+| `multiply_ternary_tq40_40` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `multiply_ternary_tq80_80` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `multiply_ternary_tq80_80_checked` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `multiply_ternary_tq160_160` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `multiply_ternary_tq320_320` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `multiply_ternary_tq320_320_checked` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
 | `divide_ternary_tq10_10` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity) | `ternary_domain_validation.rs` |  |
 | `divide_ternary_tq20_20` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity) | `ternary_domain_validation.rs` |  |
-| `divide_ternary_tq40_40` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
-| `divide_ternary_tq80_80` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
-| `divide_ternary_tq80_80_checked` | Deterministic only | no gate names it |  |  |
-| `divide_ternary_tq160_160` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
-| `divide_ternary_tq320_320` | Deterministic only | gated only where the product or quotient is exact | `ternary_domain_validation.rs` |  |
+| `divide_ternary_tq40_40` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `divide_ternary_tq80_80` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `divide_ternary_tq80_80_checked` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `divide_ternary_tq160_160` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `divide_ternary_tq320_320` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
+| `divide_ternary_tq320_320_checked` | Correctly rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | `verify/src/bin/ternary_samples.rs` |  |
 | `negate_ternary_tq10_10` | Exact |  | `ternary_domain_validation.rs` |  |
 | `negate_ternary_tq20_20` | Exact |  | `ternary_domain_validation.rs` |  |
 | `negate_ternary_tq40_40` | Exact |  | `ternary_domain_validation.rs` |  |

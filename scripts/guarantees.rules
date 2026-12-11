@@ -38,7 +38,7 @@ Canonical* | - | evaluate_sincos_in evaluate_sinhcosh_in | deterministic | no ga
 # ---------------------------------------------------------------------------
 Fixed | - | * | type | |
 Fixed | Fixed | from_raw raw raw_slice from_raw_slice raw_slice_mut from_raw_slice_mut ZERO one is_negative is_zero | structural | |
-Fixed | Fixed | abs from_int try_from_int | deterministic | exact by construction (a negation, a checked shift); used throughout, no dedicated gate |
+Fixed | Fixed | abs from_int try_from_int | exact | the integer or the magnitude itself, or an error / panic outside the format | verify/src/bin/surface_samples.rs
 Fixed | Fixed | to_int try_to_int | rounded | floor | narrowing_defects_validation.rs
 Fixed | Fixed | try_convert convert | rounded | exact when widening; narrowing: nearest, ties toward +infinity | cross_format_conversion_validation.rs
 Fixed | Fixed | from_f32 try_from_f32 from_f64 try_from_f64 | rounded | truncation toward zero | float_boundary_validation.rs
@@ -60,10 +60,10 @@ Fixed | Fixed | try_mul try_div | rounded | nearest, ties toward +infinity, from
 FixedVector | FixedVector | new from_slice len dimension is_empty map iter iter_mut as_slice as_mut_slice | structural | |
 FixedVector | FixedVector | from_f32_slice | rounded | truncation toward zero, per component | api_gaps_validation.rs
 FixedVector | FixedVector | dot rotate_pairs | rounded | nearest, ties toward +infinity, from the exact sum of products | one_rounding_validation.rs
-FixedVector | FixedVector | outer_product | deterministic | exact integer cases only | linalg_validation.rs
+FixedVector | FixedVector | outer_product | rounded | each product nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs linalg_validation.rs
 FixedVector | FixedVector | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedVector
 FixedMatrix | FixedMatrix | new rows cols get set from_slice from_fn identity diagonal transpose is_square row col submatrix set_submatrix swap_rows | structural | |
-FixedMatrix | FixedMatrix | mul_vector kronecker | deterministic | exact integer cases only | linalg_validation.rs#mul_vector width_types_validation.rs
+FixedMatrix | FixedMatrix | kronecker | rounded | each product nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs
 FixedMatrix | FixedMatrix | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedMatrix
 
 # ---------------------------------------------------------------------------
@@ -88,11 +88,14 @@ DecimalFixed | DecimalFixed | exp ln sqrt sin cos tan atan atan2 asin acos sinh 
 DecimalFixed | DecimalFixed | sincos try_sincos sinhcosh try_sinhcosh | deterministic | checked equal to the separate functions and at trivial arguments | decimal_try_transcendentals_validation.rs
 DecimalFixed | DecimalFixed | powf exp2 log2 log10 log try_powf try_exp2 try_log2 try_log10 try_log | rounded | half to even at the type's scale | decimal_extensions_validation.rs
 DecimalFixed | DecimalVector | new from_slice from_vec len is_empty as_slice as_mut_slice map iter iter_mut | structural | |
-DecimalFixed | DecimalVector | try_add try_sub try_neg try_scale_with try_scale scale try_sum sum try_dot try_length_squared length_squared try_length | deterministic | no gate names it |
-DecimalFixed | DecimalVector | try_dot_with dot length | rounded | one rounding of the exact value, half to even by default | decimal_extensions_validation.rs
+DecimalFixed | DecimalVector | try_add try_sub try_neg try_sum sum | exact | sums and differences of scaled integers, or an error when the result is outside the word (a partial sum beyond it does not fail a total that fits) | verify/src/bin/decimal_samples.rs
+DecimalFixed | DecimalVector | try_scale_with try_scale scale try_dot try_length_squared length_squared try_length | rounded | one rounding of the exact value: half to even by default, half away from zero with `HalfUp`; the length is the nearest integer to the exact root (exact-integer gate) | verify/src/bin/decimal_samples.rs
+DecimalFixed | DecimalVector | try_dot_with dot length | rounded | one rounding of the exact value, half to even by default (exact-integer gate) | verify/src/bin/decimal_samples.rs decimal_extensions_validation.rs
 DecimalFixed | DecimalMatrix | new from_slice from_fn identity rows cols as_slice get set transpose | structural | |
-DecimalFixed | DecimalMatrix | try_trace try_add try_sub try_mul_vector try_mat_mul_with try_mat_mul mat_mul | deterministic | no reference gate (identity products only) |
-DecimalFixed | DecimalMatrix | trace try_mul_vector_with mul_vector | deterministic | one hand-computed case each | decimal_extensions_validation.rs
+DecimalFixed | DecimalMatrix | try_trace try_add try_sub | exact | sums and differences of scaled integers, or an error when the result is outside the word | verify/src/bin/decimal_samples.rs
+DecimalFixed | DecimalMatrix | try_mul_vector try_mat_mul_with try_mat_mul mat_mul | rounded | each entry one rounding of its exact sum of products (exact-integer gate) | verify/src/bin/decimal_samples.rs
+DecimalFixed | DecimalMatrix | trace | exact | as `try_trace` | verify/src/bin/decimal_samples.rs decimal_extensions_validation.rs
+DecimalFixed | DecimalMatrix | try_mul_vector_with mul_vector | rounded | each entry one rounding of its exact sum of products (exact-integer gate) | verify/src/bin/decimal_samples.rs decimal_extensions_validation.rs
 
 # ---------------------------------------------------------------------------
 # Fused operations
@@ -121,10 +124,10 @@ Certified and* | * | flip is_proven_positive_definite | structural | |
 # ---------------------------------------------------------------------------
 Linear* | - | lu_decompose qr_decompose cholesky_decompose | bounded | factors within 1 unit on the gated well-conditioned cases | one_rounding_validation.rs
 Linear* | - | eigen_symmetric svd_decompose schur_decompose | bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | decomposition_convergence_validation.rs
-Linear* | - | least_squares | deterministic | one case at 0 units | api_gaps_validation.rs
-Linear* | - | inverse_spd solve_spd pseudoinverse_with_threshold condition_number_2 rank nullspace | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) |
+Linear* | - | pseudoinverse_with_threshold condition_number_2 rank nullspace | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) | 
 Linear* | - | pseudoinverse | deterministic | checked within the SVD contract only | projective_tensor_compute_tier_validation.rs
 Linear* | - | matrix_exp matrix_sqrt matrix_log matrix_pow | rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate: an eigenvalue on the closed negative axis, otherwise not observed) | verify/src/bin/surface_samples.rs surface_gate_defects_validation.rs
+Linear* | - | least_squares inverse_spd solve_spd | rounded | nearest, ties toward +infinity, for the system as given (the normal equations, or `inverse` / `solve` after the Cholesky test for positive definiteness, through the exact tree evaluation; exact-rational gate) | verify/src/bin/surface_samples.rs
 Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
 Linear* | LUDecomposition | solve determinant inverse | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 Linear* | LUDecomposition | try_determinant | bounded | as `determinant` (the same value, an error where it leaves the format) | panic_contract_validation.rs
@@ -158,7 +161,8 @@ Geometry | * | eval try_eval | deterministic | evaluation node of the exact eval
 Geometry | - | differentiation_step | structural | returns the step `2^-k` |
 Geometry | - | christoffel riemann_curvature ricci_tensor scalar_curvature | rounded | nearest, ties toward +infinity, of the central-difference scheme the function defines; the scheme's own discretization error is not part of the claim | curvature_compute_tier_validation.rs
 Geometry | - | sectional_curvature | bounded | within 2 units of the central-difference scheme the function defines (0 for orthogonal directions, 2 for near-parallel ones) | curvature_compute_tier_validation.rs
-Geometry | - | ricci_from_riemann scalar_from_ricci | deterministic | checked to a decimal tolerance only | l3b_curvature_validation.rs
+Geometry | - | ricci_from_riemann | exact | sums stored entries (a sum beyond the format panics) | surface_gate_defects_validation.rs l3b_curvature_validation.rs
+Geometry | - | scalar_from_ricci | rounded | nearest, ties toward +infinity: the exact sum of products rounded once (the kernel dot product) | surface_gate_defects_validation.rs verify/src/bin/kernel_samples.rs#dot
 Geometry | - | geodesic_integrate parallel_transport_ode | bounded | within 1 unit of the discrete scheme the function defines (RK4, Euler transport) | ode_compute_state_validation.rs
 Geometry | - | to_homogeneous is_at_infinity | structural | |
 Geometry | - | apply_representation change_chart | rounded | `FixedMatrix::mul_vector`, which the kernel gate holds to the nearest value | l4b_projective_validation.rs#from_homogeneous l5a_fiber_bundle_validation.rs#change_chart verify/src/bin/kernel_samples.rs#mul_vector
@@ -236,8 +240,11 @@ ODE | * | eval new | structural | |
 ODE | - | rk4_integrate rk45_integrate verlet_integrate | bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | ode_compute_state_validation.rs
 ODE | - | rk4_step verlet_step monitor_invariant | deterministic | checked against closed forms to a tolerance of a few units or a decimal one | l2a_ode_validation.rs
 Tensors | Tensor | * | structural | |
-Tensors | - | contract outer transpose trace antisymmetrize | deterministic | integer cases to a decimal tolerance only | tensor_validation.rs
-Tensors | - | symmetrize | bounded | within 1 unit | one_rounding_validation.rs
+Tensors | - | contract outer | rounded | each entry one rounding of its exact sum of products (exact-rational gate on ranks 1 and 2) | verify/src/bin/surface_samples.rs#tensor::contract tensor_validation.rs
+Tensors | - | transpose | structural | permutes entries |
+Tensors | - | trace | exact | sums stored entries (a sum beyond the format panics) | verify/src/bin/surface_samples.rs#tensor::trace tensor_validation.rs
+Tensors | - | antisymmetrize | bounded | within 1 unit; the nearest value for a pair of indices (exact-rational gate) | verify/src/bin/surface_samples.rs#tensor::antisymmetrize tensor_validation.rs
+Tensors | - | symmetrize | bounded | within 1 unit; the nearest value for a pair of indices (exact-rational gate) | verify/src/bin/surface_samples.rs#tensor::symmetrize one_rounding_validation.rs
 Tensors | - | raise_index lower_index | rounded | nearest, ties toward +infinity (one gated configuration per format) | api_gaps_validation.rs#lower_index
 Tensors | - | truncated_svd_auto truncated_svd tucker_decompose | deterministic | run and checked through `reconstruct` | api_gaps_validation.rs
 Tensors | - | cp_decompose | deterministic | gated through `reconstruct` | projective_tensor_compute_tier_validation.rs
@@ -251,10 +258,9 @@ Balanced* | - | UniversalTernaryFixed TernaryTier TernaryTier1 TernaryTier2 Tern
 Balanced* | - | pack_trits unpack_trits | deterministic | no integration gate names it |
 Balanced* | Trit | from_i8 as_i8 | structural | |
 Balanced* | - | add_ternary_tq10_10 add_ternary_tq20_20 add_ternary_tq40_40 subtract_ternary_tq10_10 subtract_ternary_tq20_20 subtract_ternary_tq40_40 negate_ternary_tq* | exact | | ternary_domain_validation.rs
-Balanced* | - | add_ternary_tq80_80 subtract_ternary_tq80_80 add_ternary_tq320_320 subtract_ternary_tq320_320 | deterministic | checked equal to the wide integer's checked add or subtract | api_gaps_validation.rs
-Balanced* | - | add_ternary_tq80_80_checked subtract_ternary_tq80_80_checked add_ternary_tq160_160 subtract_ternary_tq160_160 divide_ternary_tq80_80_checked | deterministic | no gate names it |
+Balanced* | - | add_ternary_tq80_80 subtract_ternary_tq80_80 add_ternary_tq320_320 subtract_ternary_tq320_320 add_ternary_tq80_80_checked subtract_ternary_tq80_80_checked add_ternary_tq160_160 subtract_ternary_tq160_160 | exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | verify/src/bin/ternary_samples.rs
 Balanced* | - | multiply_ternary_tq10_10 multiply_ternary_tq20_20 divide_ternary_tq10_10 divide_ternary_tq20_20 | rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity) | ternary_domain_validation.rs
-Balanced* | - | multiply_ternary_tq40_40 multiply_ternary_tq80_80 multiply_ternary_tq80_80_checked multiply_ternary_tq160_160 multiply_ternary_tq320_320 divide_ternary_tq40_40 divide_ternary_tq80_80 divide_ternary_tq160_160 divide_ternary_tq320_320 | deterministic | gated only where the product or quotient is exact | ternary_domain_validation.rs
+Balanced* | - | multiply_ternary_tq40_40 multiply_ternary_tq80_80 multiply_ternary_tq80_80_checked multiply_ternary_tq160_160 multiply_ternary_tq320_320 multiply_ternary_tq320_320_checked divide_ternary_tq40_40 divide_ternary_tq80_80 divide_ternary_tq80_80_checked divide_ternary_tq160_160 divide_ternary_tq320_320 divide_ternary_tq320_320_checked | rounded | nearest (products have no ties at an odd scale; quotient ties toward +infinity), or a panic / error outside the tier and for a zero divisor (exact-integer gate) | verify/src/bin/ternary_samples.rs
 
 # ---------------------------------------------------------------------------
 # Compute tier, wide tier
