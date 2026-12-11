@@ -353,15 +353,20 @@ pub(crate) mod exact_forms {
     use crate::fixed_point::width::WideInt;
 
     type R<X> = Result<X, MpfErr>;
+    /// The exponential scales to `||B|| <= 2^-k`, `k = sqrt(bits) / EXP_KDIV`, and
+    /// the logarithm takes roots until `||Y|| < 2^-q`, `q = sqrt(bits) / LOG_WANT_DIV`
+    /// (at least 2). With the series by Paterson and Stockmeyer's scheme a long
+    /// series is cheaper than squarings or roots; measured over 1, 2, 4 and 3, 6
+    /// (`verify/src/bin/exact_cost.rs`).
+    const EXP_KDIV: i64 = 2;
+    const LOG_WANT_DIV: i64 = 6;
 
     pub(crate) fn mat_mul<T: FixedNum, B: Num<T>>(a: &[B], b: &[B], n: usize) -> R<Vec<B>> {
+        // the columns of b as rows, so that every entry is one dot product
+        let bt: Vec<B> = (0..n * n).map(|k| b[(k % n) * n + k / n]).collect();
         let mut out = Vec::with_capacity(n * n);
         for i in 0..n {
-            for j in 0..n {
-                let mut acc = a[i * n].mul(b[j])?;
-                for k in 1..n { acc = acc.add(a[i * n + k].mul(b[k * n + j])?)?; }
-                out.push(acc);
-            }
+            for j in 0..n { out.push(B::dot(&a[i * n..(i + 1) * n], &bt[j * n..(j + 1) * n])?); }
         }
         Ok(out)
     }
@@ -389,6 +394,48 @@ pub(crate) mod exact_forms {
         }
     }
 
+    /// `sum_j c_j Y^j` for `j <= m = c.len() - 1` by Paterson and Stockmeyer's
+    /// scheme: the powers `Y^1 .. Y^s` with `s^2 > m`, each block
+    /// `sum_{i<s} c_{bs+i} Y^i` as scalar combinations of them, and Horner in
+    /// `Y^s` over the blocks: about `2 sqrt(m)` matrix products where the term
+    /// recurrence takes `m`. The second value is true when a power of `Y` is
+    /// exactly zero in exact arithmetic (a nilpotent `Y`): the sum then stops
+    /// there and is the whole series, with no remainder.
+    pub(crate) fn poly<T: FixedNum, B: Num<T>>(y: &[B], n: usize, c: &[B]) -> R<(Vec<B>, bool)> {
+        let m = c.len() - 1;
+        let s = ((m as u64).isqrt() as usize + 1).min(m.max(1));
+        let mut powers: Vec<Vec<B>> = Vec::with_capacity(s + 1);
+        powers.push(identity::<T, B>(n)?);
+        powers.push(y.to_vec());
+        let mut ended = None;
+        for i in 2..=s {
+            let next = mat_mul::<T, B>(&powers[i - 1], y, n)?;
+            if B::exact_arithmetic() && next.iter().all(|x| x.is_exact_zero()) { ended = Some(i); break; }
+            powers.push(next);
+        }
+        if B::exact_arithmetic() && powers[1].iter().all(|x| x.is_exact_zero()) { ended = Some(1); }
+        // one entry of sum_{i < count} c[from + i] powers[i]
+        let block = |from: usize, count: usize| -> R<Vec<B>> {
+            let mut out = Vec::with_capacity(n * n);
+            let mut column = Vec::with_capacity(count);
+            for e in 0..n * n {
+                column.clear();
+                for i in 0..count { column.push(powers[i][e]); }
+                out.push(B::dot(&c[from..from + count], &column)?);
+            }
+            Ok(out)
+        };
+        if let Some(i) = ended { return Ok((block(0, i.min(m + 1))?, true)); }
+        let blocks = m / s;
+        let mut acc = block(blocks * s, m - blocks * s + 1)?;
+        for b in (0..blocks).rev() {
+            acc = mat_mul::<T, B>(&acc, &powers[s], n)?;
+            let low = block(b * s, s)?;
+            for e in 0..n * n { acc[e] = acc[e].add(low[e])?; }
+        }
+        Ok((acc, false))
+    }
+
     /// `exp(A)` for a matrix of backend values with `||A||_1 < 2^l` certain.
     pub(crate) fn exp_num<T: FixedNum, B: Num<T>>(mut b: Vec<B>, n: usize, l: i64) -> R<Vec<B>> {
         {
@@ -396,7 +443,7 @@ pub(crate) mod exact_forms {
             let p = B::working_bits();
             // k near sqrt(p) balances the degree against the squarings (measured:
             // verify/src/bin/exact_cost.rs)
-            let k = ((p as u64).isqrt() as i64).max(1);
+            let k = ((p as u64).isqrt() as i64 / EXP_KDIV).max(1);
             let s = (l + k).max(0);
             let kk = s - l; // ||B||_1 < 2^-kk, kk >= k
             // the smallest m with 1 - kk (m + 1) - log2 (m + 1)! <= -(p + 2)
@@ -408,16 +455,11 @@ pub(crate) mod exact_forms {
             let remainder = 1 - kk * (m + 1) - lg_fact;
 
             for _ in 0..s { for x in b.iter_mut() { *x = x.half(); } }
-            let mut term = b.clone();
-            let mut total: Vec<B> = Vec::with_capacity(n * n);
-            for i in 0..n * n { total.push(identity[i].add(term[i])?); }
-            let mut ended = false;
-            for j in 2..=m {
-                term = mat_mul::<T, B>(&term, &b, n)?;
-                for x in term.iter_mut() { *x = x.div_small(j as u64)?; }
-                if B::exact_arithmetic() && term.iter().all(|x| x.is_exact_zero()) { ended = true; break; }
-                for i in 0..n * n { total[i] = total[i].add(term[i])?; }
-            }
+            let _ = identity;
+            let mut coefficients = Vec::with_capacity(m as usize + 1);
+            coefficients.push(B::int(1)?);
+            for j in 1..=m as usize { let next = coefficients[j - 1].div_small(j as u64)?; coefficients.push(next); }
+            let (mut total, ended) = poly::<T, B>(&b, n, &coefficients)?;
             if !ended { for x in total.iter_mut() { *x = x.widen(remainder); } }
             for _ in 0..s { total = mat_mul::<T, B>(&total, &total, n)?; }
             Ok(total)
@@ -506,13 +548,14 @@ pub(crate) mod exact_forms {
             let mut total = id.clone();
             if q != i64::MAX {
                 let m = (p + 3 + q - 1) / q; // 1 - q (m + 1) <= -(p + 2)
-                let mut term = id.clone();
-                for k in 1..=m {
-                    term = mat_mul::<T, B>(&term, &y, n)?;
-                    let num = B::int(2 * k as i128 - 1)?;
-                    for x in term.iter_mut() { *x = x.mul(num)?.div_small(2 * k as u64)?.neg(); }
-                    for i in 0..n * n { total[i] = total[i].add(term[i])?; }
+                // binom(-1/2, k) = binom(-1/2, k - 1) * -(2k - 1) / (2k)
+                let mut coefficients = Vec::with_capacity(m as usize + 1);
+                coefficients.push(B::int(1)?);
+                for k in 1..=m as usize {
+                    let next = coefficients[k - 1].mul(B::int(2 * k as i128 - 1)?)?.div_small(2 * k as u64)?.neg();
+                    coefficients.push(next);
                 }
+                total = poly::<T, B>(&y, n, &coefficients)?.0;
                 for x in total.iter_mut() { *x = x.widen(1 - q * (m + 1)); }
             }
             let mut root = mat_mul::<T, B>(&mat_mul::<T, B>(&c, &z, n)?, &total, n)?;
@@ -532,7 +575,7 @@ pub(crate) mod exact_forms {
     pub(crate) fn log_num<T: FixedNum, B: Num<T>>(a: Vec<B>, n: usize) -> R<Vec<B>> {
         let id = identity::<T, B>(n)?;
         let p = B::working_bits();
-        let want = ((p as u64).isqrt() as i64 / 3).max(2);
+        let want = ((p as u64).isqrt() as i64 / LOG_WANT_DIV).max(2);
         let mut r = a;
         let mut j = 0i64;
         let (q, y) = loop {
@@ -552,15 +595,12 @@ pub(crate) mod exact_forms {
             j += 1;
         };
         let m = (p + 3 + j + q - 1) / q; // 1 - q (m + 1) <= -(p + 2 + j)
-        let mut term = y.clone();
-        let mut total = y.clone();
-        for k in 2..=m {
-            term = mat_mul::<T, B>(&term, &y, n)?;
-            for i in 0..n * n {
-                let t = term[i].div_small(k as u64)?;
-                total[i] = if k % 2 == 0 { total[i].sub(t)? } else { total[i].add(t)? };
-            }
-        }
+        // (-1)^(k+1) / k
+        let one = B::int(1)?;
+        let mut coefficients = Vec::with_capacity(m as usize + 1);
+        coefficients.push(B::int(0)?);
+        for k in 1..=m as u64 { let c = one.div_small(k)?; coefficients.push(if k % 2 == 0 { c.neg() } else { c }); }
+        let mut total = poly::<T, B>(&y, n, &coefficients)?.0;
         for x in total.iter_mut() { *x = x.widen(1 - q * (m + 1)); }
         for _ in 0..j { for x in total.iter_mut() { *x = x.add(*x)?; } }
         Ok(total)

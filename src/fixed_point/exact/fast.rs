@@ -12,6 +12,8 @@
 //! calibration test below (compute-precision arguments at every format), the
 //! full-range corpora and `tests/chain_correct_rounding_validation.rs`.
 
+#[cfg(not(feature = "std"))]
+use crate::alloc_prelude::*;
 use super::Num;
 use crate::fixed_point::domains::binary_fixed::transcendental::mpf::{emul, p2, scale, sum, sums, top, MpfErr, E};
 use crate::fixed_point::fixed_num::{Compute, FixedNum};
@@ -147,6 +149,24 @@ impl<T: FixedNum> Num<T> for Fast<T> {
     fn mag_log2(&self) -> Option<i64> { top(sum(self.vb(), self.err)) }
 
     fn is_exact(&self) -> bool { self.err.is_none() }
+
+    /// The products exact on the accumulator, one rounding to the compute
+    /// tier: half a unit where the chain of products carries half a unit each.
+    fn dot(a: &[Self], b: &[Self]) -> R<Self> {
+        use crate::fixed_point::imperative::kernels::{exact_dot_compute, narrow_product_to_compute};
+        let mut err: E = None;
+        let (mut av, mut bv) = (Vec::with_capacity(a.len()), Vec::with_capacity(b.len()));
+        for (x, y) in a.iter().zip(b) {
+            if x.err.is_some() || y.err.is_some() {
+                err = sums(&[err, emul(x.vb(), y.err), emul(y.vb(), x.err), emul(x.err, y.err)]);
+            }
+            av.push(x.v);
+            bv.push(y.v);
+        }
+        let exact = exact_dot_compute::<T>(&av, &bv).map_err(|_| MpfErr::Undecided)?;
+        let v = narrow_product_to_compute::<T>(exact).map_err(|_| MpfErr::Undecided)?;
+        Ok(Fast::of(v, sum(err, Self::half_unit())))
+    }
 
     fn err_log2(&self) -> Option<i64> { top(self.err) }
 

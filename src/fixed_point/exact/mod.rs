@@ -62,6 +62,13 @@ pub(crate) trait Num<T: FixedNum>: Copy + Sized {
     fn err_log2(&self) -> Option<i64>;
     /// Whether the value carries no error.
     fn is_exact(&self) -> bool;
+    /// `sum a_i b_i`. The default is the chain of products and sums; the
+    /// backends form the products exactly and round the sum once.
+    fn dot(a: &[Self], b: &[Self]) -> R<Self> {
+        let mut acc = Self::int(0)?;
+        for (x, y) in a.iter().zip(b) { acc = acc.add(x.mul(*y)?)?; }
+        Ok(acc)
+    }
     /// `self / d` for a small positive count.
     fn div_small(self, d: u64) -> R<Self> { self.div(Self::int(d as i128)?) }
     fn round(&self, tie: bool) -> R<T::Storage>;
@@ -146,6 +153,7 @@ impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
     fn widen(self, log2: i64) -> Self { let e = sum(self.err(), p2(log2)); self.with_err(e) }
     fn working_bits() -> i64 { Mpf::<C>::P }
     fn div_small(self, d: u64) -> R<Self> { Ok(self.div_u64(d)) }
+    fn dot(a: &[Self], b: &[Self]) -> R<Self> { Ok(Mpf::dot(a, b)) }
     fn mag_log2(&self) -> Option<i64> { Mpf::mag_log2(self) }
     fn is_exact(&self) -> bool { Mpf::is_exact(self) }
     fn err_log2(&self) -> Option<i64> { Mpf::err_log2(self) }

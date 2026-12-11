@@ -1810,12 +1810,9 @@ mod exact_forms {
             };
             // (ra x ca) (ca x cb), row-major
             let mm = |a: &[B], ra: usize, ca: usize, b: &[B], cb: usize| -> R<Vec<B>> {
+                let bt: Vec<B> = (0..cb).flat_map(|j| (0..ca).map(move |t| (t, j))).map(|(t, j)| b[t * cb + j]).collect();
                 let mut out = Vec::with_capacity(ra * cb);
-                for i in 0..ra { for j in 0..cb {
-                    let mut acc = a[i * ca].mul(b[j])?;
-                    for t in 1..ca { acc = acc.add(a[i * ca + t].mul(b[t * cb + j])?)?; }
-                    out.push(acc);
-                } }
+                for i in 0..ra { for j in 0..cb { out.push(B::dot(&a[i * ca..(i + 1) * ca], &bt[j * ca..(j + 1) * ca])?); } }
                 Ok(out)
             };
             let tr = |a: &[B], r: usize, c: usize| -> Vec<B> { (0..r * c).map(|t| a[(t % r) * c + t / r]).collect() };

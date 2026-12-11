@@ -468,6 +468,77 @@ impl<C: Cap> Mpf<C> {
         r.with_err(sum(err, round))
     }
 
+    /// `sum a_i b_i`: every product formed exactly, the products added on one
+    /// aligned accumulator, and the sum normalised once. The same value and
+    /// bound as the chain of `mul` and `add` would carry, with one rounding
+    /// where that chain has one per term and per sum.
+    ///
+    /// The accumulator holds the product with the largest exponent `E` at
+    /// full length (2P bits) above `log2 n` spare bits; a product whose
+    /// exponent is lower by `d` is shifted right by `d`, and what falls below
+    /// the last place is at most one last place per term, counted as error.
+    pub fn dot(a: &[Self], b: &[Self]) -> Self {
+        debug_assert_eq!(a.len(), b.len());
+        let l = C::L;
+        let mut err: E = None;
+        let mut top: Option<i64> = None;
+        for (x, y) in a.iter().zip(b) {
+            if x.err.is_some() || y.err.is_some() {
+                err = sums(&[err, emul(x.vb(), y.err), emul(y.vb(), x.err), emul(x.err, y.err)]);
+            }
+            if !x.is_zero() && !y.is_zero() { top = Some(top.map_or(x.e + y.e, |t| t.max(x.e + y.e))); }
+        }
+        let Some(top) = top else { return Self::zero().with_err(err) };
+        let (mut pos, mut neg) = (C::w(), C::w());
+        let mut prod = C::w();
+        let mut shifted = C::w();
+        let mut dropped = 0u64;
+        for (x, y) in a.iter().zip(b) {
+            if x.is_zero() || y.is_zero() { continue; }
+            mul_to(x.m.as_ref(), y.m.as_ref(), &mut prod.as_mut()[..2 * l]);
+            let d = top - (x.e + y.e);
+            let acc = if x.neg != y.neg { &mut neg } else { &mut pos };
+            if d == 0 {
+                add_in(acc.as_mut(), prod.as_ref());
+            } else if d >= 2 * Self::P {
+                // wholly below the accumulator: its own size (|x y| < 2^(e_x + e_y + 2))
+                err = sum(err, p2(x.e + y.e + 2));
+            } else {
+                if low_any(prod.as_ref(), d) { dropped += 1; }
+                shr_to(prod.as_ref(), d, shifted.as_mut());
+                add_in(acc.as_mut(), shifted.as_ref());
+            }
+        }
+        // the last place of the accumulator: 2^(top - 2 (P - 1))
+        let sc = top - 2 * (Self::P - 1);
+        if dropped != 0 { err = sum(err, Some(bnorm(dropped as u128, sc))); }
+        let negative = cmp_limbs(pos.as_ref(), neg.as_ref()) == Ordering::Less;
+        if negative { sub_in(neg.as_mut(), pos.as_ref()); pos = neg; } else { sub_in(pos.as_mut(), neg.as_ref()); }
+        let (r, round) = Self::norm(negative, pos.as_ref(), sc);
+        // The normalisation truncates. What it discarded, `low` of `cut` bits,
+        // is rounded to nearest here, and the bound is its distance to the side
+        // taken: far below the last place when one large exact term stands
+        // over small ones (of either sign).
+        let Some(_) = round else { return r.with_err(err) };
+        let cut = bitlen(pos.as_ref()) - Self::P;
+        let top_word = ((cut - 1) / 64) as usize;
+        let mask = if cut % 64 == 0 { u64::MAX } else { (1u64 << (cut % 64)) - 1 };
+        let up = (pos.as_ref()[top_word] >> ((cut - 1) % 64)) & 1 == 1;
+        // bit length of `low` (down) or of `2^cut - low` (up: the complement, plus one)
+        let mut len = 0i64;
+        for i in (0..=top_word).rev() {
+            let raw = if up { !pos.as_ref()[i] } else { pos.as_ref()[i] };
+            let w = if i == top_word { raw & mask } else { raw };
+            if w != 0 { len = 64 * i as i64 + 64 - w.leading_zeros() as i64; break; }
+        }
+        let bound = Bound { m: 1, x: sc + len + up as i64 };
+        let r = if up {
+            let ulp = Mpf::<C>::from_int(1).shl(r.ulp_exp());
+            r.add(if negative { ulp.neg() } else { ulp })
+        } else { r };
+        r.with_err(sum(err, Some(bound)))
+    }
+
     /// `self * k` for a small integer (the product rounded once).
     pub fn mul_int(self, k: i64) -> Self { self.mul(Self::from_int(k as i128)) }
 
@@ -1270,6 +1341,53 @@ mod tests {
         let w17 = check_cap!(C17);
         // the bounds stay within 64 bits of each precision
         assert!(w3 < 64 && w9 < 64 && w17 < 64, "bound slack {w3} {w9} {w17}");
+    }
+
+    /// `dot` against the chain of `mul` and `add`, and against the exact value
+    /// where the capacity holds it: random signs and exponents (terms far
+    /// below the largest, cancellation to zero, inexact factors).
+    #[test]
+    fn dot_agrees_with_the_chain_within_both_bounds() {
+        fn check<C: Cap>() {
+            let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+            let mut next = move || { seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27; seed.wrapping_mul(0x2545_F491_4F6C_DD1D) };
+            for round in 0..400 {
+                let n = 1 + (next() % 7) as usize;
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                for _ in 0..n {
+                    let mk = |x: u64, sh: u64, inexact: bool| -> Mpf<C> {
+                        let v = Mpf::<C>::from_int((x >> 8) as i128 - (1i128 << 54)).shl((sh % 240) as i64 - 120);
+                        if inexact { v.div_u64(3) } else { v }
+                    };
+                    a.push(mk(next(), next(), round % 3 == 1));
+                    b.push(if round % 5 == 4 { Mpf::<C>::from_int((next() % 5) as i128 - 2) } else { mk(next(), next(), round % 3 == 2) });
+                }
+                if round % 7 == 6 && n >= 2 { a[1] = a[0].neg(); b[1] = b[0]; } // exact cancellation of two terms
+                let fused = Mpf::<C>::dot(&a, &b);
+                let mut chain = Mpf::<C>::zero();
+                for (x, y) in a.iter().zip(&b) { chain = chain.add(x.mul(*y)); }
+                // |fused - chain| <= bound(fused) + bound(chain)
+                let diff = fused.with_err(None).sub(chain.with_err(None)).abs();
+                let room = sum(sum(fused.err, chain.err), diff.err);
+                if !diff.is_zero() {
+                    let top_room = top(room).unwrap_or_else(|| panic!("exact values differ: {fused:?} {chain:?}"));
+                    assert!(diff.e < top_room, "round {round}: fused {fused:?} chain {chain:?}");
+                }
+                // the fused bound is not looser than the chain's, except far below
+                // the result (truncated terms that cancel: beyond 2P - 4 places)
+                if let (Some(tf), Some(tc)) = (top(fused.err), top(chain.err)) {
+                    assert!(tf <= (tc + 2).max(fused.e - 2 * Mpf::<C>::P + 4), "round {round}: bound {tf} vs {tc}, result exponent {}", fused.e);
+                }
+            }
+            // an exactly representable sum stays exact: 3 * 5 - 7 * 2 + 1 * 4 = 5
+            let i = |k: i128| Mpf::<C>::from_int(k);
+            let d = Mpf::<C>::dot(&[i(3), i(-7), i(1)], &[i(5), i(2), i(4)]);
+            assert!(d.is_exact() && d.sub(i(5)).is_zero());
+            assert!(Mpf::<C>::dot(&[i(2), i(-2)], &[i(3), i(3)]).is_zero());
+        }
+        check::<C2>();
+        check::<C3>();
+        check::<C9>();
     }
 
     #[test]
