@@ -321,3 +321,42 @@ fn the_spd_exponential_on_an_ill_conditioned_point() {
     let e = SPDManifold { n: 2 }.exp_map(&v([1202, 1, 1]), &v([13, 15, 15])).expect("exp");
     assert_eq!([e[0].raw(), e[1].raw(), e[2].raw()], [3270216, 3269017, 3269017]);
 }
+
+#[test]
+fn group_maps_on_commuting_elements_are_exact() {
+    // diagonal (commuting) algebra elements: log(exp(a) exp(b)) = a + b and
+    // log(exp(a)^-1 exp(b)) = b - a, exactly representable, so every map must
+    // return them bit for bit
+    use g_math::fixed_point::imperative::lie_group::{GLn, On, SOn};
+    use g_math::fixed_point::imperative::manifold::Manifold;
+    type R = Fixed<i128, 64>;
+    let q = |n: i32, d: i32| R::from_int(n) / R::from_int(d);
+    let gl = GLn { n: 2 };
+    let a = FixedVector::from_slice(&[q(1, 4), R::ZERO, R::ZERO, q(-3, 8)]);
+    let b = FixedVector::from_slice(&[q(5, 16), R::ZERO, R::ZERO, q(1, 2)]);
+    let sum = Manifold::<R>::exp_map(&gl, &a, &b).expect("exp_map");
+    assert_eq!(sum.as_slice(), FixedVector::from_slice(&[q(9, 16), R::ZERO, R::ZERO, q(1, 8)]).as_slice());
+    let diff = Manifold::<R>::log_map(&gl, &a, &b).expect("log_map");
+    assert_eq!(diff.as_slice(), FixedVector::from_slice(&[q(1, 16), R::ZERO, R::ZERO, q(7, 8)]).as_slice());
+    // rotations about one axis commute: SO(3) coordinates (x_01, x_02, x_12)
+    let so = SOn { n: 3 };
+    let (a, b) = (FixedVector::from_slice(&[q(1, 4), R::ZERO, R::ZERO]), FixedVector::from_slice(&[q(1, 2), R::ZERO, R::ZERO]));
+    assert_eq!(Manifold::<R>::exp_map(&so, &a, &b).expect("exp_map").as_slice(), FixedVector::from_slice(&[q(3, 4), R::ZERO, R::ZERO]).as_slice());
+    assert_eq!(Manifold::<R>::distance(&so, &a, &b).expect("distance").raw(), q(1, 4).raw());
+    assert_eq!(Manifold::<R>::distance(&On { n: 3 }, &a, &b).expect("distance").raw(), q(1, 4).raw());
+    assert_eq!(Manifold::<R>::distance(&so, &a, &a).expect("distance").raw(), 0);
+}
+
+#[test]
+fn a_certain_overflow_in_one_output_settles_the_call() {
+    // exp_map at diag(1.16, 2^-16) along (0, 0, 0.05): the (1, 1) entry is
+    // 2^-16 e^3296, far outside Q32.32, and next to it no precision bounds the
+    // small entries below a unit. Before the fix no stage decided and the
+    // compute-tier form answered.
+    use g_math::fixed_point::imperative::manifold::{Manifold, SPDManifold};
+    use g_math::fixed_point::OverflowDetected;
+    type R = Fixed<i64, 32>;
+    let p = FixedVector::from_slice(&[R::from_raw(0x1_295a_ff6f), R::ZERO, R::from_raw(0x1_0000)]);
+    let v = FixedVector::from_slice(&[R::ZERO, R::ZERO, R::from_raw(0x0cdf_8b7f)]);
+    assert_eq!(SPDManifold { n: 2 }.exp_map(&p, &v), Err(OverflowDetected::TierOverflow));
+}

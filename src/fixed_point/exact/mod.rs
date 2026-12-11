@@ -178,19 +178,29 @@ pub(crate) fn settle<T: FixedNum, G: Formula<T>>(g: &G) -> R<Vec<T::Storage>> {
     r
 }
 
+/// Every output rounded. An output that is certainly outside the format
+/// settles the call, whatever the others are: next to an entry of size 2^4755
+/// the bound on a small entry of the same matrix is above a unit at every
+/// precision (SPD exp_map of diag(1.16, 2^-16) along (0, 0, 0.05) at Q32.32).
+fn round_all<T: FixedNum, B: Num<T>>(v: R<Vec<B>>, tie: bool) -> R<Vec<T::Storage>> {
+    let v = v?;
+    let rounded: Vec<R<T::Storage>> = v.iter().map(|x| x.round(tie)).collect();
+    if rounded.iter().any(|r| matches!(r, Err(MpfErr::Overflow))) { return Err(MpfErr::Overflow); }
+    rounded.into_iter().collect()
+}
+
 /// `settle` and the stage that answered: 0 the compute tier, 1 to 7 the `Mpf`
-/// capacities in order, -1 none (undecided), -2 a domain or overflow answer.
+/// capacities in order, -1 none (undecided), -2 a domain or overflow answer,
+/// -3 given up (`Unsupported`: the caller's own form answers).
 fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) {
-    fn all<T: FixedNum, B: Num<T>>(v: R<Vec<B>>, tie: bool) -> R<Vec<T::Storage>> {
-        v?.iter().map(|x| x.round(tie)).collect()
-    }
-    if let Ok(r) = all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false) { return (Ok(r), 0); }
+    if let Ok(r) = round_all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false) { return (Ok(r), 0); }
     let bits = <T::Storage as WideInt>::BITS;
     macro_rules! attempt {
         ($C:ty, $tie:expr, $stage:expr) => {
-            match all::<T, Mpf<$C>>(g.eval::<Mpf<$C>>(), $tie) {
+            match round_all::<T, Mpf<$C>>(g.eval::<Mpf<$C>>(), $tie) {
                 Ok(r) => return (Ok(r), $stage),
                 Err(MpfErr::Undecided) | Err(MpfErr::NearTie) => {}
+                Err(MpfErr::Unsupported) => return (Err(MpfErr::Unsupported), -3),
                 Err(x) => return (Err(x), -2),
             }
         };

@@ -11,7 +11,7 @@
 //! rounded), and one case in four is degenerate: the same point twice, the
 //! antipode, a zero tangent.
 
-use g_math::fixed_point::imperative::lie_group::{SOn, SE3, SO3};
+use g_math::fixed_point::imperative::lie_group::{GLn, SLn, SOn, SE3, SO3};
 use g_math::fixed_point::imperative::manifold::{HyperbolicSpace, Manifold, SPDManifold, Sphere};
 use g_math::fixed_point::imperative::verify_hook;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
@@ -178,6 +178,24 @@ macro_rules! suite {
                     emit(out, &mut stages, "son_log_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::log_map(&son, &a, &b)));
                     emit(out, &mut stages, "son_distance", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::distance(&son, &a, &b).map(|d| V::from_slice(&[d]))));
                     emit(out, &mut stages, "son_transport", &[g(&a), g(&b), g(&c), nn.clone()], res(Manifold::<X>::parallel_transport(&son, &a, &b, &c)));
+                }
+                // GL(n) and SL(n), n = 2 or 3: coordinates of the algebra element
+                // (GL: all entries row by row; SL: the first n - 1 diagonal entries,
+                // then the off-diagonal entries row by row)
+                for _ in 0..cases {
+                    let _ = verify_hook::take_exact();
+                    let n = 2 + r.below(2) as usize;
+                    let nn = format!("#{n}");
+                    let gl = GLn { n };
+                    let (a, b) = (vec_of(&mut r, n * n, comp), vec_of(&mut r, n * n, comp));
+                    emit(out, &mut stages, "gln_exp_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::exp_map(&gl, &a, &b)));
+                    emit(out, &mut stages, "gln_log_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::log_map(&gl, &a, &b)));
+                    emit(out, &mut stages, "gln_distance", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::distance(&gl, &a, &b).map(|d| V::from_slice(&[d]))));
+                    let sl = SLn { n };
+                    let (a, b) = (vec_of(&mut r, n * n - 1, comp), vec_of(&mut r, n * n - 1, comp));
+                    emit(out, &mut stages, "sln_exp_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::exp_map(&sl, &a, &b)));
+                    emit(out, &mut stages, "sln_log_map", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::log_map(&sl, &a, &b)));
+                    emit(out, &mut stages, "sln_distance", &[g(&a), g(&b), nn.clone()], res(Manifold::<X>::distance(&sl, &a, &b).map(|d| V::from_slice(&[d]))));
                 }
                 // symmetric positive definite matrices B B^T + I, packed as the upper
                 // triangle row by row; tangents are symmetric matrices

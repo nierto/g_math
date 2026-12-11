@@ -1750,7 +1750,12 @@ mod exact_forms {
         };
         let (p, xw) = (full(base), full(x));
         let vw = v.map(full).unwrap_or_default();
-        settled(&Spd { p: &p, x: &xw, v: &vw, n, map }, fallback)
+        match settle::<Fixed<S, F>, _>(&Spd { p: &p, x: &xw, v: &vw, n, map }) {
+            Ok(v) => Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::<S, F>::from_raw).collect::<Vec<_>>())),
+            Err(MpfErr::Domain) => Err(OverflowDetected::DomainError),
+            Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+            Err(_) => fallback(),
+        }
     }
 
     /// Sphere: the angle `atan2(sqrt(pp qq - c^2), c)`.

@@ -499,7 +499,10 @@ pub(crate) mod exact_forms {
                 if q >= want || (!improved && best.as_ref().map_or(false, |b| b.0 >= 1)) { break; }
             }
             let (q, z, y) = best.ok_or(MpfErr::Undecided)?;
-            if q < 1 { return Err(MpfErr::Undecided); }
+            // 64 steps without the certificate: undecided while more precision
+            // can still help, given up from 1088 bits on (no matrix a format
+            // holds needs that many steps)
+            if q < 1 { return Err(if p >= 1088 { MpfErr::Unsupported } else { MpfErr::Undecided }); }
             let mut total = id.clone();
             if q != i64::MAX {
                 let m = (p + 3 + q - 1) / q; // 1 - q (m + 1) <= -(p + 2)
@@ -540,7 +543,9 @@ pub(crate) mod exact_forms {
                 Some(q) if q >= want => break (q, y),
                 _ => {}
             }
-            if j >= 4 * 64 { return Err(MpfErr::Undecided); }
+            // the roots needed grow as log2 of |log| of the eigenvalues, which
+            // the format bounds far below this; beyond it the input is given up
+            if j >= want + 24 { return Err(if p >= 1088 { MpfErr::Unsupported } else { MpfErr::Undecided }); }
             // ||R||_1 < 2^l from its entries
             let l = -norm_below::<T, B>(&r, n).ok_or(MpfErr::Undecided)?;
             r = sqrt_num::<T, B>(r, n, l)?;

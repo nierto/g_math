@@ -142,7 +142,7 @@ macro_rules! suite {
                         let _ = g_math::fixed_point::imperative::verify_hook::take_exact();
                         let r = matrix_exp(&FixedMatrix::from_slice(k, k, m)).map(|m| mat_out(&m));
                         let st = g_math::fixed_point::imperative::verify_hook::take_exact();
-                        if st.contains(&-1) { tally[2] += 1; return "err:Undecided".to_string(); }
+                        if st.contains(&-1) || st.contains(&-3) { tally[2] += 1; return "err:Undecided".to_string(); }
                         if st.contains(&0) { tally[0] += 1 } else { tally[1] += 1 }
                         res(r)
                     };
@@ -162,16 +162,16 @@ macro_rules! suite {
                         let b = FixedMatrix::from_slice(k, k, &vec_of(&mut r, k * k, F + 1));
                         let spd = &(&b * &b.transpose()) + &FixedMatrix::identity(k);
                         let sin = [g(&mat_out(&spd)), format!("#{k}")];
-                        emit(out, "matrix_sqrt_spd", &sin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_sqrt(&spd).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { sqrt_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { sqrt_tally[0] += 1 } else { sqrt_tally[1] += 1 } res(rr) } });
-                        emit(out, "matrix_log_spd", &sin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_log(&spd).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
+                        emit(out, "matrix_sqrt_spd", &sin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_sqrt(&spd).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-3) { sqrt_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { sqrt_tally[0] += 1 } else { sqrt_tally[1] += 1 } res(rr) } });
+                        emit(out, "matrix_log_spd", &sin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_log(&spd).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-3) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
                     }
                     if int_bits >= 2 {
                         let nm = FixedMatrix::from_slice(k, k, &near_one);
                         let nin = [g(&near_one), format!("#{k}")];
-                        emit(out, "matrix_log", &nin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_log(&nm).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
-                        emit(out, "matrix_sqrt", &nin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_sqrt(&nm).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { sqrt_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { sqrt_tally[0] += 1 } else { sqrt_tally[1] += 1 } res(rr) } });
+                        emit(out, "matrix_log", &nin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_log(&nm).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-3) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
+                        emit(out, "matrix_sqrt", &nin, { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_sqrt(&nm).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-3) { sqrt_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { sqrt_tally[0] += 1 } else { sqrt_tally[1] += 1 } res(rr) } });
                         let pw = X::from_raw(bounded::<S>(&mut r, unit));
-                        emit(out, "matrix_pow", &[nin[0].clone(), nin[1].clone(), w(pw)], { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_pow(&nm, pw).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-2) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
+                        emit(out, "matrix_pow", &[nin[0].clone(), nin[1].clone(), w(pw)], { let _ = g_math::fixed_point::imperative::verify_hook::take_exact(); let rr = matrix_pow(&nm, pw).map(|m| mat_out(&m)); let st = g_math::fixed_point::imperative::verify_hook::take_exact(); if st.contains(&-1) || st.contains(&-3) { log_tally[2] += 1; "err:Undecided".to_string() } else { if st.contains(&0) { log_tally[0] += 1 } else { log_tally[1] += 1 } res(rr) } });
                     }
 
                     // Moebius maps of the line and the cross ratio

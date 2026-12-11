@@ -819,8 +819,8 @@ SO(n): General special orthogonal group.
 | `dimension` |  |
 | `inner_product` |  |
 | `exp_map` | log(exp(base) exp(tangent)): both matrix exps, the product, the matrix log and its skew part at the compute tier, rounded once. |
-| `log_map` | log(exp(base)ᵀ exp(target)) at the compute tier, rounded once. |
-| `distance` | \|log_map\| from the compute-tier log, one rounding. |
+| `log_map` | log(exp(base)ᵀ exp(target)), as [`exp_map`](Manifold::exp_map). |
+| `distance` | \|log_map\|, as [`exp_map`](Manifold::exp_map): the logarithm, its norm and the root are one evaluation. |
 | `parallel_transport` | Parallel transport along the geodesic from `base` to `target` for the bi-invariant metric: `vee(G c^ G^T)` with `G = exp(log_map / 2)`, the logarithm, the half-way rotation and the conjugation at the compute tier, each component rounded once (`SO3` is the closed form of the same map). |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
@@ -847,13 +847,13 @@ GL(n): General linear group of invertible n×n matrices.
 | `inner_product` |  |
 | `exp_map` | log(exp(base) exp(tangent)) with the exps, the product and the log at the compute tier, rounded once. |
 | `log_map` | log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse (the storage LU inverse carried O(κ) units into the log before 0.6.4), rounded once. |
-| `distance` | \|log_map\| from the compute-tier log, one rounding. |
+| `distance` | \|log_map\|: the logarithm, its norm and the root as one evaluation. |
 | `parallel_transport` | No parallel transport is defined here: GL(n) has no bi-invariant metric, so the transport depends on a choice this type does not make. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
 | `compose` |  |
-| `group_inverse` | g⁻¹ from a compute-tier LU, each entry rounded once. |
+| `group_inverse` | g⁻¹, correctly rounded ([`derived::inverse`](super::derived::inverse)). |
 | `lie_exp` |  |
 | `lie_log` |  |
 | `hat` |  |
@@ -899,14 +899,14 @@ SL(n): Special linear group: n×n matrices with det = 1.
 | `dimension` |  |
 | `inner_product` |  |
 | `exp_map` | log(exp(base) exp(tangent)), projected traceless, at the compute tier; rounded once. |
-| `log_map` | log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse, projected traceless at the compute tier; rounded once. |
-| `distance` | \|log_map\| from the compute-tier log, one rounding. |
+| `log_map` | log(exp(base)⁻¹ exp(target)), projected traceless, as [`exp_map`](Manifold::exp_map). |
+| `distance` | \|log_map\|: the logarithm, its norm and the root as one evaluation. |
 | `parallel_transport` | No parallel transport is defined here: SL(n) has no bi-invariant metric, so the transport depends on a choice this type does not make. |
 | `algebra_dim` |  |
 | `matrix_dim` |  |
 | `identity_element` |  |
 | `compose` |  |
-| `group_inverse` | g⁻¹ from a compute-tier LU, each entry rounded once. |
+| `group_inverse` | g⁻¹, correctly rounded ([`derived::inverse`](super::derived::inverse)). |
 | `lie_exp` |  |
 | `lie_log` | vee(project_traceless(log g)) with the matrix log and the projection at the compute tier, each component rounded once. |
 | `hat` |  |

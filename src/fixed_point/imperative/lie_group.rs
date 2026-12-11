@@ -66,6 +66,21 @@ where
     Ok(out)
 }
 
+/// A matrix group's map through the exact evaluation (`exact_forms::Group`):
+/// `None` where it did not decide.
+#[allow(clippy::too_many_arguments)]
+fn certified_group_map<S: Storage, const F: u32>(
+    n: usize, map: exact_forms::GroupMap, orthogonal: bool, project: exact_forms::Project, pick: &[(usize, usize)],
+    a: &FixedMatrix<Fixed<S, F>>, b: Option<&FixedMatrix<Fixed<S, F>>>, c: Option<&FixedMatrix<Fixed<S, F>>>,
+) -> Option<Result<FixedVector<Fixed<S, F>>, OverflowDetected>>
+where
+    Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+{
+    let raws = |m: &FixedMatrix<Fixed<S, F>>| -> Vec<S> { (0..n * n).map(|k| m.get(k / n, k % n).raw()).collect() };
+    let (aw, bw, cw) = (raws(a), b.map(raws).unwrap_or_default(), c.map(raws).unwrap_or_default());
+    exact_forms::group_map(&exact_forms::Group { a: &aw, b: &bw, c: &cw, n, map, orthogonal, project, pick })
+}
+
 /// |v| of a compute-tier vector: squares, sum and root at the compute tier,
 /// one rounding.
 fn norm_to_storage<S: Storage, const F: u32>(v: &[Compute<Fixed<S, F>>]) -> Result<Fixed<S, F>, OverflowDetected>
@@ -889,6 +904,19 @@ impl SOn {
         self.try_hat_son(xi).expect("SOn::hat_son: the negative of an entry leaves the format")
     }
 
+    /// The coordinates of a skew matrix: its upper triangle, row by row.
+    fn pick(&self) -> Vec<(usize, usize)> { (0..self.n).flat_map(|i| ((i + 1)..self.n).map(move |j| (i, j))).collect() }
+
+    /// A map through the exact evaluation; `Ok(None)` where it did not decide.
+    #[allow(clippy::type_complexity)]
+    fn certified<S: Storage, const F: u32>(&self, map: exact_forms::GroupMap, a: &FixedVector<Fixed<S, F>>, b: Option<&FixedVector<Fixed<S, F>>>, c: Option<&FixedVector<Fixed<S, F>>>) -> Result<Option<Result<FixedVector<Fixed<S, F>>, OverflowDetected>>, OverflowDetected>
+    where
+        Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+        {
+        let (ha, hb, hc) = (self.try_hat_son(a)?, b.map(|x| self.try_hat_son(x)).transpose()?, c.map(|x| self.try_hat_son(x)).transpose()?);
+        Ok(certified_group_map(self.n, map, true, exact_forms::Project::Skew, &self.pick(), &ha, hb.as_ref(), hc.as_ref()))
+    }
+
     /// [`hat_son`](Self::hat_son) for the fallible maps: `Err(TierOverflow)`
     /// for an entry equal to the word's minimum, whose negative does not exist.
     fn try_hat_son<S: Storage, const F: u32>(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
@@ -979,17 +1007,22 @@ where
     /// log(exp(base) exp(tangent)): both matrix exps, the product, the matrix
     /// log and its skew part at the compute tier, rounded once.
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = self.certified(exact_forms::GroupMap::Exp, base, Some(tangent), None)? { return r; }
         let g = self.exp_compute(base)?.try_mat_mul(&self.exp_compute(tangent)?)?;
         down_vector(&self.log_compute(&g)?)
     }
 
-    /// log(exp(base)ᵀ exp(target)) at the compute tier, rounded once.
+    /// log(exp(base)ᵀ exp(target)), as [`exp_map`](Manifold::exp_map).
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = self.certified(exact_forms::GroupMap::Log, base, Some(target), None)? { return r; }
         down_vector(&self.log_map_compute(base, target)?)
     }
 
-    /// |log_map| from the compute-tier log, one rounding.
+    /// |log_map|, as [`exp_map`](Manifold::exp_map): the logarithm, its norm
+    /// and the root are one evaluation. Zero between a point and itself.
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
+        if vraws(p) == vraws(q) { return Ok(Fixed::ZERO); }
+        if let Some(r) = self.certified(exact_forms::GroupMap::Distance, p, Some(q), None)? { return r.map(|v| v[0]); }
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
 
@@ -1001,6 +1034,7 @@ where
     /// (Through 0.7.8 this returned the tangent unchanged for any two points.)
     fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         if vraws(base) == vraws(target) { return Ok(tangent.clone()); }
+        if let Some(r) = self.certified(exact_forms::GroupMap::Transport, base, Some(target), Some(tangent))? { return r; }
         let omega = self.log_map_compute(base, target)?;
         let n = self.n;
         let mut half = ComputeMatrix::<Fixed<S, F>>::new(n, n);
@@ -1036,6 +1070,7 @@ where
     /// vee((log g - (log g)ᵀ) / 2) with the matrix log and the skew part at
     /// the compute tier, each component rounded once.
     fn lie_log(&self, g: &FixedMatrix<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = certified_group_map(self.n, exact_forms::GroupMap::LieLog, true, exact_forms::Project::Skew, &self.pick(), g, None, None) { return r; }
         down_vector(&self.log_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(g))?)
     }
 
@@ -1099,6 +1134,16 @@ impl GLn {
         v
     }
 
+    /// A map through the exact evaluation; `None` where it did not decide.
+    fn certified<S: Storage, const F: u32>(&self, map: exact_forms::GroupMap, a: &FixedVector<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> Option<Result<FixedVector<Fixed<S, F>>, OverflowDetected>>
+    where
+        Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+        {
+        let n = self.n;
+        let pick: Vec<(usize, usize)> = (0..n * n).map(|k| (k / n, k % n)).collect();
+        certified_group_map(n, map, false, exact_forms::Project::None, &pick, &self.hat_gln(a), Some(&self.hat_gln(b)), None)
+    }
+
     fn vee_gln_compute<S: Storage, const F: u32>(&self, m: &ComputeMatrix<Fixed<S, F>>) -> Vec<Compute<Fixed<S, F>>>
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
@@ -1136,6 +1181,7 @@ where
     /// log(exp(base) exp(tangent)) with the exps, the product and the log at
     /// the compute tier, rounded once.
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = self.certified(exact_forms::GroupMap::Exp, base, tangent) { return r; }
         let g = self.exp_compute(base)?.try_mat_mul(&self.exp_compute(tangent)?)?;
         down_vector(&self.vee_gln_compute(&matrix_log_compute(&g)?))
     }
@@ -1144,11 +1190,15 @@ where
     /// storage LU inverse carried O(κ) units into the log before 0.6.4),
     /// rounded once.
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = self.certified(exact_forms::GroupMap::Log, base, target) { return r; }
         down_vector(&self.log_map_compute(base, target)?)
     }
 
-    /// |log_map| from the compute-tier log, one rounding.
+    /// |log_map|: the logarithm, its norm and the root as one evaluation.
+    /// Zero between a point and itself.
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
+        if vraws(p) == vraws(q) { return Ok(Fixed::ZERO); }
+        if let Some(r) = self.certified(exact_forms::GroupMap::Distance, p, q) { return r.map(|v| v[0]); }
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
 
@@ -1170,9 +1220,9 @@ where
     fn matrix_dim(&self) -> usize { self.n }
     fn identity_element(&self) -> FixedMatrix<Fixed<S, F>> { FixedMatrix::<Fixed<S, F>>::identity(self.n) }
     fn compose(&self, g1: &FixedMatrix<Fixed<S, F>>, g2: &FixedMatrix<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>> { g1 * g2 }
-    /// g⁻¹ from a compute-tier LU, each entry rounded once.
+    /// g⁻¹, correctly rounded ([`derived::inverse`](super::derived::inverse)).
     fn group_inverse(&self, g: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> {
-        down_matrix(&inverse_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(g))?)
+        crate::fixed_point::imperative::derived::inverse(g)
     }
     fn lie_exp(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> { matrix_exp(&self.hat_gln(xi)) }
     fn lie_log(&self, g: &FixedMatrix<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { Ok(self.vee_gln(&matrix_log(g)?)) }
@@ -1217,7 +1267,7 @@ where
     fn inner_product(&self, _base: &FixedVector<Fixed<S, F>>, u: &FixedVector<Fixed<S, F>>, v: &FixedVector<Fixed<S, F>>) -> Fixed<S, F> { u.dot_precise(v) }
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.exp_map(base, tangent) }
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.log_map(base, target) }
-    fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> { self.log_map(p, q)?.try_length() }
+    fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> { SOn { n: self.n }.distance(p, q) }
     /// The transport of `SOn` (the same algebra and metric).
     fn parallel_transport(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> { SOn { n: self.n }.parallel_transport(base, target, tangent) }
 }
@@ -1268,6 +1318,22 @@ impl SLn {
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
         self.try_hat_sln(xi).expect("SLn::hat_sln: the trace term leaves the format")
+    }
+
+    /// The coordinates of a traceless matrix: the first n - 1 diagonal
+    /// entries, then the off-diagonal entries row by row.
+    fn pick(&self) -> Vec<(usize, usize)> {
+        let n = self.n;
+        (0..n - 1).map(|i| (i, i)).chain((0..n * n).map(move |k| (k / n, k % n)).filter(|&(i, j)| i != j)).collect()
+    }
+
+    /// A map through the exact evaluation; `Ok(None)` where it did not decide.
+    #[allow(clippy::type_complexity)]
+    fn certified<S: Storage, const F: u32>(&self, map: exact_forms::GroupMap, a: &FixedVector<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> Result<Option<Result<FixedVector<Fixed<S, F>>, OverflowDetected>>, OverflowDetected>
+    where
+        Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+        {
+        Ok(certified_group_map(self.n, map, false, exact_forms::Project::Traceless, &self.pick(), &self.try_hat_sln(a)?, Some(&self.try_hat_sln(b)?), None))
     }
 
     /// [`hat_sln`](Self::hat_sln) for the fallible maps: `Err(TierOverflow)`
@@ -1387,18 +1453,23 @@ where
     /// log(exp(base) exp(tangent)), projected traceless, at the compute tier;
     /// rounded once.
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = self.certified(exact_forms::GroupMap::Exp, base, tangent)? { return r; }
         let g = self.exp_compute(base)?.try_mat_mul(&self.exp_compute(tangent)?)?;
         down_vector(&self.log_compute(&g)?)
     }
 
-    /// log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse, projected
-    /// traceless at the compute tier; rounded once.
+    /// log(exp(base)⁻¹ exp(target)), projected traceless, as
+    /// [`exp_map`](Manifold::exp_map).
     fn log_map(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = self.certified(exact_forms::GroupMap::Log, base, target)? { return r; }
         down_vector(&self.log_map_compute(base, target)?)
     }
 
-    /// |log_map| from the compute-tier log, one rounding.
+    /// |log_map|: the logarithm, its norm and the root as one evaluation.
+    /// Zero between a point and itself.
     fn distance(&self, p: &FixedVector<Fixed<S, F>>, q: &FixedVector<Fixed<S, F>>) -> Result<Fixed<S, F>, OverflowDetected> {
+        if vraws(p) == vraws(q) { return Ok(Fixed::ZERO); }
+        if let Some(r) = self.certified(exact_forms::GroupMap::Distance, p, q)? { return r.map(|v| v[0]); }
         norm_to_storage(&self.log_map_compute(p, q)?)
     }
     /// No parallel transport is defined here: SL(n) has no bi-invariant metric, so the
@@ -1419,15 +1490,16 @@ where
     fn matrix_dim(&self) -> usize { self.n }
     fn identity_element(&self) -> FixedMatrix<Fixed<S, F>> { FixedMatrix::<Fixed<S, F>>::identity(self.n) }
     fn compose(&self, g1: &FixedMatrix<Fixed<S, F>>, g2: &FixedMatrix<Fixed<S, F>>) -> FixedMatrix<Fixed<S, F>> { g1 * g2 }
-    /// g⁻¹ from a compute-tier LU, each entry rounded once.
+    /// g⁻¹, correctly rounded ([`derived::inverse`](super::derived::inverse)).
     fn group_inverse(&self, g: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> {
-        down_matrix(&inverse_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(g))?)
+        crate::fixed_point::imperative::derived::inverse(g)
     }
     fn lie_exp(&self, xi: &FixedVector<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected> { matrix_exp(&self.try_hat_sln(xi)?) }
 
     /// vee(project_traceless(log g)) with the matrix log and the projection at
     /// the compute tier, each component rounded once.
     fn lie_log(&self, g: &FixedMatrix<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = certified_group_map(self.n, exact_forms::GroupMap::LieLog, false, exact_forms::Project::Traceless, &self.pick(), g, None, None) { return r; }
         down_vector(&self.log_compute(&ComputeMatrix::<Fixed<S, F>>::from_fixed_matrix(g))?)
     }
 
@@ -1468,6 +1540,104 @@ pub(crate) mod exact_forms {
     use crate::fixed_point::exact::{settle, Formula, Num};
 
     type R<X> = Result<X, MpfErr>;
+
+    /// The maps of the matrix groups SO(n), O(n), GL(n) and SL(n) on the
+    /// certified matrix functions (`matrix_functions::exact_forms`), each one
+    /// evaluation with one rounding. `a`, `b`, `c` are `n x n` matrices,
+    /// row-major: the hats of the coordinate vectors (for `LieLog`, `a` is the
+    /// group element itself).
+    ///
+    /// - `Exp`: `log(exp(a) exp(b))`
+    /// - `Log`: `log(exp(a)^-1 exp(b))`; `Distance`: the norm of its coordinates
+    /// - `Transport` (orthogonal groups): `G c G^T`, `G = exp(Log / 2)`
+    /// - `LieLog`: `log(a)`
+    ///
+    /// `orthogonal` takes the inverse as the transpose; `project` is the
+    /// algebra's projection of the logarithm (skew part, or traceless part);
+    /// `pick` lists the entries that are the coordinates, in order.
+    #[derive(Clone, Copy, PartialEq)]
+    pub(super) enum GroupMap { Exp, Log, Distance, Transport, LieLog }
+    #[derive(Clone, Copy, PartialEq)]
+    pub(super) enum Project { None, Skew, Traceless }
+    pub(super) struct Group<'a, S> {
+        pub a: &'a [S], pub b: &'a [S], pub c: &'a [S], pub n: usize,
+        pub map: GroupMap, pub orthogonal: bool, pub project: Project, pub pick: &'a [(usize, usize)],
+    }
+    impl<'a, T: FixedNum> Formula<T> for Group<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            use crate::fixed_point::imperative::derived::exact_forms::{solve, words};
+            use crate::fixed_point::imperative::matrix_functions::exact_forms::{exp_num, identity, log_num, mat_mul, norm_below};
+            let n = self.n;
+            let exp = |m: Vec<B>| -> R<Vec<B>> {
+                match norm_below::<T, B>(&m, n) {
+                    None => identity::<T, B>(n),
+                    Some(q) => exp_num::<T, B>(m, n, -q),
+                }
+            };
+            let transpose = |m: &[B]| -> Vec<B> { (0..n * n).map(|k| m[(k % n) * n + k / n]).collect() };
+            // an algebra element whose norm is beyond twice the word's bits: the
+            // exponential is outside the format or a rotation by thousands of
+            // turns, and the evaluation would spend its squarings on nothing
+            if self.map != GroupMap::LieLog {
+                use crate::fixed_point::width::WideInt;
+                let bits = <T::Storage as WideInt>::BITS as i64;
+                let limit = (63 - (bits as u64).leading_zeros() as i64) + 1;
+                for m in [self.a, self.b] {
+                    let mag = m.iter().map(|w| w.magnitude_bit_length() as i64).max().unwrap_or(0);
+                    if mag + (usize::BITS - (n.max(1) - 1).leading_zeros()) as i64 - T::FRAC_BITS as i64 > limit { return Err(MpfErr::Unsupported); }
+                }
+            }
+            let g = match self.map {
+                GroupMap::LieLog => words::<T, B>(self.a)?,
+                GroupMap::Exp => mat_mul::<T, B>(&exp(words::<T, B>(self.a)?)?, &exp(words::<T, B>(self.b)?)?, n)?,
+                _ => {
+                    let (ea, eb) = (exp(words::<T, B>(self.a)?)?, exp(words::<T, B>(self.b)?)?);
+                    if self.orthogonal { mat_mul::<T, B>(&transpose(&ea), &eb, n)? } else { solve::<T, B>(&ea, &eb, n, n)? }
+                }
+            };
+            let mut l = log_num::<T, B>(g, n)?;
+            match self.project {
+                Project::None => {}
+                Project::Skew => {
+                    let t = transpose(&l);
+                    for k in 0..n * n { l[k] = l[k].sub(t[k])?.half(); }
+                }
+                Project::Traceless => {
+                    let mut tr = B::int(0)?;
+                    for i in 0..n { tr = tr.add(l[i * n + i])?; }
+                    let share = tr.div_small(n as u64)?;
+                    for i in 0..n { l[i * n + i] = l[i * n + i].sub(share)?; }
+                }
+            }
+            let coords = |m: &[B]| -> Vec<B> { self.pick.iter().map(|&(i, j)| m[i * n + j]).collect() };
+            match self.map {
+                GroupMap::Distance => {
+                    let v = coords(&l);
+                    let mut sum = B::int(0)?;
+                    for x in &v { sum = sum.add(x.mul(*x)?)?; }
+                    Ok(vec![sum.sqrt()?])
+                }
+                GroupMap::Transport => {
+                    let half: Vec<B> = l.iter().map(|x| x.half()).collect();
+                    let gh = exp(half)?;
+                    let moved = mat_mul::<T, B>(&mat_mul::<T, B>(&gh, &words::<T, B>(self.c)?, n)?, &transpose(&gh), n)?;
+                    Ok(coords(&moved))
+                }
+                _ => Ok(coords(&l)),
+            }
+        }
+    }
+
+    /// A group map through the exact evaluation: `None` where it did not
+    /// decide (the caller's compute-tier form stands).
+    pub(super) fn group_map<S: Storage, const F: u32>(g: &Group<'_, S>) -> Option<Result<FixedVector<Fixed<S, F>>, OverflowDetected>>
+    where Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions {
+        match settle::<Fixed<S, F>, _>(g) {
+            Ok(v) => Some(Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::<S, F>::from_raw).collect::<Vec<_>>()))),
+            Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
+            Err(_) => None,
+        }
+    }
     type M3<B> = [[B; 3]; 3];
 
     fn w<T: FixedNum, B: Num<T>>(x: T::Storage) -> R<B> { B::from_word(x, T::FRAC_BITS) }

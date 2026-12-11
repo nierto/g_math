@@ -29,14 +29,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 9 | 0 | 13 | 9 | 0 | 4 | 39 |
-| Geometry | 0 | 76 | 0 | 18 | 76 | 82 | 5 | 257 |
+| Geometry | 0 | 89 | 0 | 10 | 71 | 82 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **265** | **22** | **68** | **170** | **213** | **87** | **875** |
+| **All** | **50** | **278** | **22** | **60** | **165** | **213** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -670,17 +670,17 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SOn::vee_son` | Structural | places or reads entries |  |  |
 | `SOn::dimension` | Structural |  |  |  |
 | `SOn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SOn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
-| `SOn::log_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
-| `SOn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs`, `verify/src/bin/geometry_samples.rs` | error |
-| `SOn::parallel_transport` | Bounded | within 1 unit (the conjugation by exp(log_map / 2), measured against mpmath) | `verify/src/bin/geometry_samples.rs` | error |
+| `SOn::exp_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SOn::log_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SOn::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SOn::parallel_transport` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `SOn::algebra_dim` | Structural |  |  |  |
 | `SOn::matrix_dim` | Structural |  |  |  |
 | `SOn::identity_element` | Structural | places or reads entries |  |  |
 | `SOn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `SOn::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `SOn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `SOn::lie_log` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `SOn::lie_log` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | `lie_fiber_compute_tier_validation.rs` | error |
 | `SOn::hat` | Structural | places or reads entries |  |  |
 | `SOn::vee` | Structural | places or reads entries |  |  |
 | `SOn::adjoint` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
@@ -690,15 +690,15 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GLn::vee_gln` | Structural | places or reads entries |  |  |
 | `GLn::dimension` | Structural |  |  |  |
 | `GLn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `GLn::exp_map` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
-| `GLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
-| `GLn::distance` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `GLn::exp_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `GLn::log_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `GLn::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `GLn::parallel_transport` | Structural | no transport is defined (no bi-invariant metric): the tangent between a point and itself, `DomainError` otherwise |  | error |
 | `GLn::algebra_dim` | Structural |  |  |  |
 | `GLn::matrix_dim` | Structural |  |  |  |
 | `GLn::identity_element` | Structural | places or reads entries |  |  |
 | `GLn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `GLn::group_inverse` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
+| `GLn::group_inverse` | Correctly rounded | `derived::inverse` | `verify/src/bin/surface_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `GLn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `GLn::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `GLn::hat` | Structural | places or reads entries |  |  |
@@ -708,17 +708,17 @@ The last column says what the item does when it cannot return a value: `error` (
 | `GLn::act` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `On::dimension` | Structural |  |  |  |
 | `On::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `On::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::distance` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::parallel_transport` | Bounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
+| `On::exp_map` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
+| `On::log_map` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
+| `On::distance` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
+| `On::parallel_transport` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
 | `On::algebra_dim` | Structural |  |  |  |
 | `On::matrix_dim` | Structural |  |  |  |
 | `On::identity_element` | Structural | places or reads entries |  |  |
 | `On::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
 | `On::group_inverse` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
 | `On::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `On::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `On::lie_log` | Correctly rounded | as `SOn`, which it calls | `verify/src/bin/geometry_samples.rs` | error |
 | `On::hat` | Structural | places or reads entries |  |  |
 | `On::vee` | Structural | places or reads entries |  |  |
 | `On::adjoint` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
@@ -729,17 +729,17 @@ The last column says what the item does when it cannot return a value: `error` (
 | `SLn::project_traceless` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` |  |
 | `SLn::dimension` | Structural |  |  |  |
 | `SLn::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SLn::exp_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
-| `SLn::log_map` | Correctly rounded | nearest, ties toward +infinity, per entry | `lie_fiber_compute_tier_validation.rs` | error |
-| `SLn::distance` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
+| `SLn::exp_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SLn::log_map` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
+| `SLn::distance` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) | `verify/src/bin/geometry_samples.rs` | error |
 | `SLn::parallel_transport` | Structural | no transport is defined (no bi-invariant metric): the tangent between a point and itself, `DomainError` otherwise |  | error |
 | `SLn::algebra_dim` | Structural |  |  |  |
 | `SLn::matrix_dim` | Structural |  |  |  |
 | `SLn::identity_element` | Structural | places or reads entries |  |  |
 | `SLn::compose` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `SLn::group_inverse` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |
+| `SLn::group_inverse` | Correctly rounded | `derived::inverse` | `verify/src/bin/surface_samples.rs`, `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::lie_exp` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `SLn::lie_log` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `SLn::lie_log` | Correctly rounded | nearest, ties toward +infinity (one evaluation on the certified matrix functions through the exact tree evaluation; the compute-tier form, within 1 unit, where no precision reaches the certificate: a rotation by pi or an eigenvalue on the negative axis, otherwise not observed) (the same evaluation as `log_map`, which the gate covers) | `lie_fiber_compute_tier_validation.rs` | error |
 | `SLn::hat` | Structural | places or reads entries |  |  |
 | `SLn::vee` | Structural | places or reads entries |  |  |
 | `SLn::adjoint` | Bounded | within 1 unit | `lie_fiber_compute_tier_validation.rs` | error |

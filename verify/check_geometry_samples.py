@@ -49,7 +49,7 @@ from mpmath import mp, mpf
 
 ALLOW_UNDECIDED = set()
 # maps reported but not held to the nearest value (their class is "within 1 unit")
-MEASURED_ONLY = ("son_",)
+MEASURED_ONLY = ()
 
 
 def twos(text):
@@ -250,10 +250,31 @@ def spd(name, groups, bits, f):
     x = sym(groups[1], n, f)
     if name == "spd_exp":
         return upper(s * mpmath.expm(sinv * x * sinv) * s, n)
-    lg = mpmath.logm(sinv * x * sinv)
+    lg = principal_log(sinv * x * sinv)
     if name == "spd_log":
         return upper(s * lg * s, n)
     return [mpmath.sqrt(sum(mpmath.re(lg[i, j]) ** 2 for i in range(n) for j in range(n)))]
+
+
+def principal_log(g):
+    """The principal logarithm of g, checked: mpmath.logm leaves the principal
+    branch when an eigenvalue is near the negative axis (a rotation by 3.07
+    radians came back with eigenvalues -3.21i and -3.07i, not even skew). A
+    logarithm is accepted only if its eigenvalues have |Im| < pi and its
+    exponential is g; otherwise the eigendecomposition of g is used, and that
+    result checked the same way."""
+    def good(x):
+        if mpmath.norm(mpmath.expm(x) - g, 1) > mpmath.ldexp(1, -(mp.prec // 2)):
+            return False
+        return all(abs(mpmath.im(e)) < mpmath.pi - mpmath.ldexp(1, -(mp.prec // 4)) for e in mpmath.eig(x)[0])
+    x = mpmath.logm(g)
+    if good(x):
+        return x
+    vals, vecs = mpmath.eig(g)
+    x = vecs * mpmath.diag([mpmath.log(v) for v in vals]) * mpmath.inverse(vecs)
+    if good(x):
+        return x
+    raise ValueError("no checked principal logarithm")
 
 
 def son(name, groups, bits, f):
@@ -276,9 +297,9 @@ def son(name, groups, bits, f):
     a, b = [m(x) for x in vec(groups[0], f)], [m(x) for x in vec(groups[1], f)]
     ea, eb = mpmath.expm(hat_n(a)), mpmath.expm(hat_n(b))
     if name == "son_exp_map":
-        return vee_skew(mpmath.logm(ea * eb))
+        return vee_skew(principal_log(ea * eb))
     same = groups[0] == groups[1]
-    omega = [mpf(0)] * len(a) if same else vee_skew(mpmath.logm(ea.T * eb))
+    omega = [mpf(0)] * len(a) if same else vee_skew(principal_log(ea.T * eb))
     if name == "son_log_map":
         return omega
     if name == "son_distance":
@@ -291,11 +312,51 @@ def son(name, groups, bits, f):
     return [mpmath.re(out[i, j]) for i in range(n) for j in range(i + 1, n)]
 
 
+def linear_group(name, groups, bits, f):
+    """GL(n) and SL(n) on the matrix exponential and logarithm. GL coordinates
+    are the entries row by row; SL: the first n - 1 diagonal entries, then the
+    off-diagonal entries row by row (the last diagonal entry makes the trace 0)."""
+    n = int(groups[-1][1:])
+    sl = name.startswith("sln")
+    off = [(i, j) for i in range(n) for j in range(n) if i != j]
+
+    def hat_l(v):
+        a = mpmath.matrix(n, n)
+        if not sl:
+            for k in range(n * n):
+                a[k // n, k % n] = v[k]
+            return a
+        for i in range(n - 1):
+            a[i, i] = v[i]
+        a[n - 1, n - 1] = -sum(v[: n - 1])
+        for k, (i, j) in enumerate(off):
+            a[i, j] = v[n - 1 + k]
+        return a
+
+    def vee_l(x):
+        if not sl:
+            return [mpmath.re(x[k // n, k % n]) for k in range(n * n)]
+        tr = sum(x[i, i] for i in range(n)) / n
+        return [mpmath.re(x[i, i] - tr) for i in range(n - 1)] + [mpmath.re(x[i, j]) for (i, j) in off]
+
+    a, b = [m(x) for x in vec(groups[0], f)], [m(x) for x in vec(groups[1], f)]
+    ea, eb = mpmath.expm(hat_l(a)), mpmath.expm(hat_l(b))
+    if name.endswith("exp_map"):
+        return vee_l(principal_log(ea * eb))
+    same = groups[0] == groups[1]
+    coords = [mpf(0)] * len(a) if same else vee_l(principal_log(mpmath.inverse(ea) * eb))
+    if name.endswith("log_map"):
+        return coords
+    return [mpmath.sqrt(sum(x * x for x in coords))]
+
+
 def exact(name, groups, bits, f):
     """-> ("err",) | list of exact components (Fraction or mpf), in value units."""
     mp.prec = 6 * bits + 600
     if name.startswith("son"):
         return son(name, groups, bits, f)
+    if name.startswith(("gln", "sln")):
+        return linear_group(name, groups, bits, f)
     if name.startswith("spd"):
         return spd(name, groups, bits, f)
     if name.startswith(("so3", "se3")):
@@ -412,7 +473,7 @@ def main(path, jobs):
         if line.startswith("#stage"):
             _, name, _bits, _f, stage, count = line.rstrip("\n").split("\t")
             stage = int(stage)
-            kind = "fast" if stage == 0 else "mpf" if stage > 0 else "undecided" if stage == -1 else "refused"
+            kind = "fast" if stage == 0 else "mpf" if stage > 0 else "undecided" if stage in (-1, -3) else "refused"
             stages.setdefault(name, {}).setdefault(kind, 0)
             stages[name][kind] += int(count)
         else:

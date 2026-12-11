@@ -90,7 +90,10 @@ jobs:
       - name: Full suite with the realtime splits 8, 12, 20, 24
         env:
           RUSTFLAGS: "--cfg gmath_all_splits"
-        run: cargo test --release --features serde --no-fail-fast
+        # two compiler processes at a time: with every split format the test
+        # targets peak at 7.7 GB (transcendentals), 5.6 (linalg), 3.5 and 2.7 GB,
+        # and four at once took the 16 GB runner down (measured 2026-12-11)
+        run: cargo test -j 2 --release --features serde --no-fail-fast
 
   edge-splits:
     runs-on: ubuntu-latest
