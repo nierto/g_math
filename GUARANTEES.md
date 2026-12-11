@@ -22,21 +22,21 @@ The last column says what the item does when it cannot return a value: `error` (
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Canonical (g_math::canonical) | 0 | 2 | 0 | 0 | 5 | 6 | 12 | 25 |
 | Fixed | 6 | 50 | 0 | 5 | 1 | 10 | 28 | 100 |
-| FixedVector | 0 | 14 | 0 | 0 | 1 | 10 | 0 | 25 |
-| FixedMatrix | 1 | 3 | 0 | 0 | 1 | 16 | 0 | 21 |
+| FixedVector | 0 | 15 | 0 | 0 | 0 | 10 | 0 | 25 |
+| FixedMatrix | 1 | 4 | 0 | 0 | 0 | 16 | 0 | 21 |
 | DecimalFixed | 26 | 80 | 0 | 0 | 0 | 31 | 8 | 145 |
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 12 | 0 | 13 | 6 | 0 | 4 | 39 |
-| Geometry | 3 | 133 | 0 | 6 | 8 | 102 | 5 | 257 |
+| Geometry | 4 | 133 | 0 | 6 | 4 | 105 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 1 | 4 | 0 | 5 | 4 | 14 | 0 | 28 |
-| Balanced ternary | 20 | 16 | 0 | 0 | 2 | 2 | 15 | 55 |
+| Balanced ternary | 22 | 16 | 0 | 0 | 0 | 2 | 15 | 55 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **83** | **362** | **22** | **57** | **32** | **234** | **87** | **877** |
+| **All** | **86** | **364** | **22** | **57** | **24** | **237** | **87** | **877** |
 
 ## Canonical (g_math::canonical)
 
@@ -189,7 +189,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedVector::try_length` | Correctly rounded | as `length`, which is this plus a panic | `verify/src/bin/kernel_samples.rs`, `panic_contract_validation.rs` | error |
 | `FixedVector::normalize` | Correctly rounded | nearest, ties toward +infinity, per component, decided exactly against the sum of squares | `verify/src/bin/surface_samples.rs` | panics (documented), no fallible form |
 | `FixedVector::normalized` | Correctly rounded | nearest, ties toward +infinity, per component, decided exactly against the sum of squares | `verify/src/bin/surface_samples.rs` |  |
-| `FixedVector::try_convert` | Deterministic only | round trip only; the scalar conversion is gated | `cross_format_conversion_validation.rs` | error |
+| `FixedVector::try_convert` | Correctly rounded | `Fixed::try_convert` of every entry (asserted equal): exact when widening, nearest with ties toward +infinity when narrowing | `surface_gate_defects_validation.rs` | error |
 | `FixedVector::map` | Structural |  |  |  |
 | `FixedVector::iter` | Structural |  |  |  |
 | `FixedVector::iter_mut` | Structural |  |  |  |
@@ -214,7 +214,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `FixedMatrix::set` | Structural |  |  | panics (documented), no fallible form |
 | `FixedMatrix::from_slice` | Structural |  |  | panics (documented), no fallible form |
 | `FixedMatrix::from_fn` | Structural |  |  |  |
-| `FixedMatrix::try_convert` | Deterministic only | round trip only; the scalar conversion is gated | `cross_format_conversion_validation.rs` | error |
+| `FixedMatrix::try_convert` | Correctly rounded | `Fixed::try_convert` of every entry (asserted equal): exact when widening, nearest with ties toward +infinity when narrowing | `surface_gate_defects_validation.rs` | error |
 | `FixedMatrix::identity` | Structural |  |  |  |
 | `FixedMatrix::diagonal` | Structural |  |  |  |
 | `FixedMatrix::transpose` | Structural |  |  |  |
@@ -615,10 +615,10 @@ The last column says what the item does when it cannot return a value: `error` (
 | `ProductManifold::dimension` | Structural |  |  |  |
 | `ProductManifold::inner_product` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` |  |
 | `ProductManifold::norm` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `ProductManifold::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `ProductManifold::log_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `ProductManifold::exp_map` | Structural | splits the vectors, applies each factor's map to its part (asserted equal) and joins: each part carries its factor's guarantee |  | error |
+| `ProductManifold::log_map` | Structural | splits the vectors, applies each factor's map to its part (asserted equal) and joins: each part carries its factor's guarantee |  | error |
 | `ProductManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
-| `ProductManifold::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `ProductManifold::parallel_transport` | Structural | splits the vectors, applies each factor's map to its part (asserted equal) and joins: each part carries its factor's guarantee |  | error |
 | `SO3::hat_so3` | Structural | places or reads entries |  |  |
 | `SO3::vee_so3` | Structural | places or reads entries |  |  |
 | `SO3::rodrigues_exp` | Correctly rounded | nearest, ties toward +infinity, per entry | `verify/src/bin/geometry_samples.rs` | error |
@@ -757,7 +757,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `HyperbolicMetric::metric` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | panics; `try_metric` returns the error |
 | `HyperbolicMetric::try_metric` | Correctly rounded | as `metric`, which is this plus a panic | `curvature_compute_tier_validation.rs`, `panic_contract_validation.rs` | error |
 | `HyperbolicMetric::christoffel_closed_form` | Correctly rounded | nearest, ties toward +infinity | `curvature_compute_tier_validation.rs` | error |
-| `HyperbolicMetric::scalar_curvature_closed_form` | Deterministic only | no gate names it on this type |  | error |
+| `HyperbolicMetric::scalar_curvature_closed_form` | Exact | the integer -2 | `surface_gate_defects_validation.rs` | error |
 | `GeodesicOde::eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  | panics; `try_eval` returns the error |
 | `GeodesicOde::try_eval` | Deterministic only | evaluation node of the exact evaluator; gated through the map it implements |  | error |
 | `Moebius::new` | Structural |  |  |  |
@@ -854,8 +854,8 @@ The last column says what the item does when it cannot return a value: `error` (
 
 | Item | Class | Rule, bound or note | Gate | On failure |
 | --- | --- | --- | --- | --- |
-| `pack_trits` | Deterministic only | no integration gate names it |  |  |
-| `unpack_trits` | Deterministic only | no integration gate names it |  | error |
+| `pack_trits` | Exact | a lossless encoding, five trits to a byte (round trip at every length to 22) | `surface_gate_defects_validation.rs` |  |
+| `unpack_trits` | Exact | a lossless encoding, five trits to a byte (round trip at every length to 22) | `surface_gate_defects_validation.rs` | error |
 | `UniversalTernaryFixed` | Type |  |  |  |
 | `TernaryTier` | Type |  |  |  |
 | `TernaryTier1` | Type |  |  |  |

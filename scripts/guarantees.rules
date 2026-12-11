@@ -61,10 +61,10 @@ FixedVector | FixedVector | new from_slice len dimension is_empty map iter iter_
 FixedVector | FixedVector | from_f32_slice | rounded | truncation toward zero, per component | api_gaps_validation.rs
 FixedVector | FixedVector | dot rotate_pairs | rounded | nearest, ties toward +infinity, from the exact sum of products | one_rounding_validation.rs
 FixedVector | FixedVector | outer_product | rounded | each product nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs linalg_validation.rs
-FixedVector | FixedVector | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedVector
+FixedVector | FixedVector | try_convert | rounded | `Fixed::try_convert` of every entry (asserted equal): exact when widening, nearest with ties toward +infinity when narrowing | surface_gate_defects_validation.rs
 FixedMatrix | FixedMatrix | new rows cols get set from_slice from_fn identity diagonal transpose is_square row col submatrix set_submatrix swap_rows | structural | |
 FixedMatrix | FixedMatrix | kronecker | rounded | each product nearest, ties toward +infinity (exact-rational gate) | verify/src/bin/surface_samples.rs
-FixedMatrix | FixedMatrix | try_convert | deterministic | round trip only; the scalar conversion is gated | cross_format_conversion_validation.rs#FixedMatrix
+FixedMatrix | FixedMatrix | try_convert | rounded | `Fixed::try_convert` of every entry (asserted equal): exact when widening, nearest with ties toward +infinity when narrowing | surface_gate_defects_validation.rs
 
 # ---------------------------------------------------------------------------
 # DecimalFixed
@@ -142,6 +142,7 @@ Linear* | CholeskyDecomposition | solve determinant | bounded | within 1 unit on
 Geometry | * | dimension algebra_dim matrix_dim base_dim fiber_dim | structural | |
 Geometry | * | hat vee identity_element | structural | places or reads entries |
 Geometry | * | exp_map log_map distance parallel_transport inner_product norm compose group_inverse lie_exp lie_log adjoint bracket act | deterministic | no reference gate in storage units (round trips or decimal tolerances only) |
+Geometry | ProductManifold | exp_map log_map parallel_transport | structural | splits the vectors, applies each factor's map to its part (asserted equal) and joins: each part carries its factor's guarantee | 
 Geometry | * | inner_product | rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | verify/src/bin/geometry_samples.rs
 Geometry | * | compose | rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | verify/src/bin/geometry_samples.rs
 Geometry | * | act | rounded | nearest, ties toward +infinity (exact-rational gate): the matrix applied to the point | verify/src/bin/geometry_samples.rs
@@ -218,7 +219,7 @@ Geometry | SphereMetric | metric christoffel_closed_form scalar_curvature_closed
 Geometry | HyperbolicMetric | metric christoffel_closed_form | rounded | nearest, ties toward +infinity | curvature_compute_tier_validation.rs
 Geometry | SphereMetric | try_metric | rounded | as `metric`, which is this plus a panic | curvature_compute_tier_validation.rs#metric( panic_contract_validation.rs
 Geometry | HyperbolicMetric | try_metric | rounded | as `metric`, which is this plus a panic | curvature_compute_tier_validation.rs#metric( panic_contract_validation.rs
-Geometry | HyperbolicMetric | scalar_curvature_closed_form | deterministic | no gate names it on this type |
+Geometry | HyperbolicMetric | scalar_curvature_closed_form | exact | the integer -2 | surface_gate_defects_validation.rs
 Geometry | Moebius | new identity to_matrix | structural | |
 Geometry | Moebius | apply compose determinant | rounded | nearest, ties toward +infinity | projective_tensor_compute_tier_validation.rs verify/src/bin/surface_samples.rs#Moebius::new
 Geometry | Moebius | inverse | structural | swaps and negates the coefficients (the negative of the word's minimum panics) |
@@ -256,7 +257,7 @@ Tensors | * | compression_ratio | structural | a ratio of element counts (`f64`,
 # Balanced ternary
 # ---------------------------------------------------------------------------
 Balanced* | - | UniversalTernaryFixed TernaryTier TernaryTier1 TernaryTier2 TernaryTier3 TernaryTier4 TernaryTier5 TernaryTier6 TernaryValue TernaryRaw SCALE_TQ10_10 SCALE_TQ20_20 SCALE_TQ40_40 OverflowDetected TritQ1_9 | type | |
-Balanced* | - | pack_trits unpack_trits | deterministic | no integration gate names it |
+Balanced* | - | pack_trits unpack_trits | exact | a lossless encoding, five trits to a byte (round trip at every length to 22) | surface_gate_defects_validation.rs
 Balanced* | Trit | from_i8 as_i8 | structural | |
 Balanced* | - | add_ternary_tq10_10 add_ternary_tq20_20 add_ternary_tq40_40 subtract_ternary_tq10_10 subtract_ternary_tq20_20 subtract_ternary_tq40_40 negate_ternary_tq* | exact | | ternary_domain_validation.rs
 Balanced* | - | add_ternary_tq80_80 subtract_ternary_tq80_80 add_ternary_tq320_320 subtract_ternary_tq320_320 add_ternary_tq80_80_checked subtract_ternary_tq80_80_checked add_ternary_tq160_160 subtract_ternary_tq160_160 | exact | the sum or difference, or a panic / error outside the tier (exact-integer gate) | verify/src/bin/ternary_samples.rs

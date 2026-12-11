@@ -452,3 +452,43 @@ fn wide_ternary_products_and_quotients_fail_outside_the_tier() {
     assert_eq!(six, I256::from_i128(6) * I256::from_i128(s));
     assert_eq!(divide_ternary_tq80_80(six, three), two);
 }
+
+#[test]
+fn delegating_items_equal_what_they_delegate_to() {
+    use g_math::fixed_point::domains::balanced_ternary::{pack_trits, unpack_trits, Trit};
+    use g_math::fixed_point::imperative::curvature::{HyperbolicMetric, MetricProvider};
+    use g_math::fixed_point::imperative::manifold::{EuclideanSpace, Manifold, ProductManifold, Sphere};
+    type R = Fixed<i128, 64>;
+    type N = Fixed<i32, 16>;
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move || { seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27; seed.wrapping_mul(0x2545_F491_4F6C_DD1D) };
+    // the hyperbolic plane's scalar curvature is the integer -2
+    let p = FixedVector::from_slice(&[R::one(), R::one()]);
+    assert_eq!(MetricProvider::<R>::scalar_curvature_closed_form(&HyperbolicMetric, &p), Some(R::from_int(-2)));
+    // trits survive packing, at every length around the five-per-byte boundary
+    for len in 0..23usize {
+        let trits: Vec<Trit> = (0..len).map(|_| Trit::from_i8((next() % 3) as i8 - 1).unwrap()).collect();
+        let back = unpack_trits(&pack_trits(&trits), len).expect("unpack");
+        assert!(back.iter().zip(&trits).all(|(a, b)| a.as_i8() == b.as_i8()) && back.len() == len, "length {len}");
+    }
+    // a vector or matrix conversion is the scalar conversion of every entry
+    for _ in 0..200 {
+        let v: Vec<R> = (0..6).map(|_| R::from_raw((next() as i128) << 20 ^ next() as i128 >> 3)).collect();
+        let each: Result<Vec<N>, _> = v.iter().map(|x| x.try_convert::<i32, 16>()).collect();
+        assert_eq!(FixedVector::from_slice(&v).try_convert::<i32, 16>().map(|w| w.as_slice().to_vec()), each);
+        let m = FixedMatrix::from_slice(2, 3, &v).try_convert::<i32, 16>();
+        let each: Result<Vec<N>, _> = v.iter().map(|x| x.try_convert::<i32, 16>()).collect();
+        assert_eq!(m.map(|w| (0..6).map(|k| w.get(k / 3, k % 3)).collect::<Vec<_>>()), each);
+    }
+    // a product manifold applies each factor's map to its part
+    let product = ProductManifold::<R>::new(Box::new(Sphere { dim: 2 }), 3, Box::new(EuclideanSpace { dim: 2 }), 2);
+    let q = |n: i32, d: i32| R::from_int(n) / R::from_int(d);
+    let (base, tangent) = ([R::one(), R::ZERO, R::ZERO, q(1, 2), q(-1, 4)], [R::ZERO, q(1, 3), q(1, 5), q(3, 4), q(1, 8)]);
+    let whole = product.exp_map(&FixedVector::from_slice(&base), &FixedVector::from_slice(&tangent)).expect("exp");
+    let first = Manifold::<R>::exp_map(&Sphere { dim: 2 }, &FixedVector::from_slice(&base[..3]), &FixedVector::from_slice(&tangent[..3])).expect("sphere");
+    let second = Manifold::<R>::exp_map(&EuclideanSpace { dim: 2 }, &FixedVector::from_slice(&base[3..]), &FixedVector::from_slice(&tangent[3..])).expect("flat");
+    assert_eq!(whole.as_slice(), [first.as_slice(), second.as_slice()].concat().as_slice());
+    let back = product.log_map(&FixedVector::from_slice(&base), &whole).expect("log");
+    let first = Manifold::<R>::log_map(&Sphere { dim: 2 }, &FixedVector::from_slice(&base[..3]), &FixedVector::from_slice(&whole.as_slice()[..3])).expect("sphere");
+    assert_eq!(&back.as_slice()[..3], first.as_slice());
+}
