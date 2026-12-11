@@ -24,7 +24,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Fixed | 6 | 50 | 0 | 5 | 1 | 10 | 28 | 100 |
 | FixedVector | 0 | 14 | 0 | 0 | 1 | 10 | 0 | 25 |
 | FixedMatrix | 1 | 3 | 0 | 0 | 1 | 16 | 0 | 21 |
-| DecimalFixed | 17 | 72 | 0 | 0 | 17 | 31 | 8 | 145 |
+| DecimalFixed | 26 | 80 | 0 | 0 | 0 | 31 | 8 | 145 |
 | Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
@@ -36,7 +36,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **74** | **354** | **22** | **57** | **49** | **234** | **87** | **877** |
+| **All** | **83** | **362** | **22** | **57** | **32** | **234** | **87** | **877** |
 
 ## Canonical (g_math::canonical)
 
@@ -247,27 +247,27 @@ The last column says what the item does when it cannot return a value: `error` (
 | `DecimalFixed::MIN_VALUE` | Structural |  |  |  |
 | `DecimalFixed::ZERO` | Structural |  |  |  |
 | `DecimalFixed::ONE` | Structural |  |  |  |
-| `DecimalFixed::try_rem` | Deterministic only | only the division-by-zero error is gated | `decimal_extensions_validation.rs` | error |
-| `DecimalFixed::rem` | Deterministic only | only the division-by-zero error is gated | `decimal_extensions_validation.rs` | panics; `try_rem` returns the error |
+| `DecimalFixed::try_rem` | Exact | the remainder of the truncated quotient (sign of the dividend), or an error for a zero divisor (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | error |
+| `DecimalFixed::rem` | Exact | the remainder of the truncated quotient (sign of the dividend), or an error for a zero divisor (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `decimal_extensions_validation.rs` | panics; `try_rem` returns the error |
 | `DecimalFixed::from_raw` | Structural |  |  |  |
 | `DecimalFixed::from_integer` | Exact | or an error where the value leaves i128 | `narrowing_defects_validation.rs`, `defects_065_validation.rs` | panics; `try_from_integer` returns the error |
 | `DecimalFixed::try_from_integer` | Exact | or an error where the value leaves i128 | `narrowing_defects_validation.rs`, `defects_065_validation.rs` | error |
 | `DecimalFixed::from_parts` | Exact | or an error where the value leaves i128 | `narrowing_defects_validation.rs`, `defects_065_validation.rs` | panics (documented), no fallible form |
 | `DecimalFixed::from_decimal_str_decimal` | Exact | or an error where the value leaves i128 | `narrowing_defects_validation.rs`, `defects_065_validation.rs` | error |
-| `DecimalFixed::integer_part` | Deterministic only | exact by construction; only the panics outside the range are gated | `narrowing_defects_validation.rs` | panics (documented), no fallible form |
-| `DecimalFixed::fractional_part` | Deterministic only | exact by construction; only the panics outside the range are gated | `narrowing_defects_validation.rs` | panics (documented), no fallible form |
+| `DecimalFixed::integer_part` | Exact | the magnitude, the truncated integer part and the fractional digits, or a panic outside the result type (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `narrowing_defects_validation.rs` | panics (documented), no fallible form |
+| `DecimalFixed::fractional_part` | Exact | the magnitude, the truncated integer part and the fractional digits, or a panic outside the result type (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `narrowing_defects_validation.rs` | panics (documented), no fallible form |
 | `DecimalFixed::raw_value` | Structural |  |  |  |
 | `DecimalFixed::is_zero` | Structural |  |  |  |
 | `DecimalFixed::is_negative` | Structural |  |  |  |
 | `DecimalFixed::is_positive` | Structural |  |  |  |
-| `DecimalFixed::abs` | Deterministic only | exact by construction; only the panics outside the range are gated | `narrowing_defects_validation.rs` | panics (documented), no fallible form |
-| `DecimalFixed::pure_decimal_multiply_decimal` | Deterministic only | older named forms of the arithmetic; no gate names them |  |  |
-| `DecimalFixed::pure_decimal_multiply_optimized_decimal` | Deterministic only | older named forms of the arithmetic; no gate names them |  |  |
-| `DecimalFixed::multiply_exact_decimal` | Deterministic only | older named forms of the arithmetic; no gate names them |  | panics (documented), no fallible form |
-| `DecimalFixed::pure_decimal_add_decimal` | Deterministic only | older named forms of the arithmetic; no gate names them |  | panics (documented), no fallible form |
-| `DecimalFixed::pure_decimal_subtract_decimal` | Deterministic only | older named forms of the arithmetic; no gate names them |  | panics (documented), no fallible form |
-| `DecimalFixed::pure_decimal_negate_decimal` | Deterministic only | older named forms of the arithmetic; no gate names them |  | panics (documented), no fallible form |
-| `DecimalFixed::pure_decimal_divide_decimal` | Deterministic only | older named forms of the arithmetic; no gate names them |  | panics (documented), no fallible form |
+| `DecimalFixed::abs` | Exact | the magnitude, the truncated integer part and the fractional digits, or a panic outside the result type (exact-integer gate) | `verify/src/bin/decimal_samples.rs`, `narrowing_defects_validation.rs` | panics (documented), no fallible form |
+| `DecimalFixed::pure_decimal_multiply_decimal` | Correctly rounded | older names of `try_mul` / `try_div` with a panic on overflow or a zero divisor: nearest, ties to even (exact-integer gate) | `verify/src/bin/decimal_samples.rs` |  |
+| `DecimalFixed::pure_decimal_multiply_optimized_decimal` | Correctly rounded | older names of `try_mul` / `try_div` with a panic on overflow or a zero divisor: nearest, ties to even (exact-integer gate) | `verify/src/bin/decimal_samples.rs` |  |
+| `DecimalFixed::multiply_exact_decimal` | Correctly rounded | older names of `try_mul` / `try_div` with a panic on overflow or a zero divisor: nearest, ties to even (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics (documented), no fallible form |
+| `DecimalFixed::pure_decimal_add_decimal` | Exact | older names of `try_add` / `try_sub` / `try_neg` with a panic on overflow (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics (documented), no fallible form |
+| `DecimalFixed::pure_decimal_subtract_decimal` | Exact | older names of `try_add` / `try_sub` / `try_neg` with a panic on overflow (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics (documented), no fallible form |
+| `DecimalFixed::pure_decimal_negate_decimal` | Exact | older names of `try_add` / `try_sub` / `try_neg` with a panic on overflow (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics (documented), no fallible form |
+| `DecimalFixed::pure_decimal_divide_decimal` | Correctly rounded | older names of `try_mul` / `try_div` with a panic on overflow or a zero divisor: nearest, ties to even (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | panics (documented), no fallible form |
 | `DecimalFixed::try_add` | Exact | or `TierOverflow` | `narrowing_defects_validation.rs` | error |
 | `DecimalFixed::try_sub` | Exact | or `TierOverflow` | `narrowing_defects_validation.rs` | error |
 | `DecimalFixed::try_neg` | Exact | or `TierOverflow` | `narrowing_defects_validation.rs` | error |
@@ -280,7 +280,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `DecimalFixed::mul_div` | Correctly rounded | one rounding with the given tie rule (half to even by default) | `decimal_rounding_mode_validation.rs` | panics; `try_mul_div` returns the error |
 | `DecimalFixed::multiply_batch_decimal` | Correctly rounded | half to even, per element | `api_gaps_validation.rs` |  |
 | `DecimalFixed::to_f64_lossy` | Correctly rounded | nearest binary64, ties to even | `api_gaps_validation.rs` |  |
-| `DecimalFixed::try_convert` | Deterministic only | no gate names it on `DecimalFixed` |  | error |
+| `DecimalFixed::try_convert` | Exact | the same value at the other scale, or `None` when digits would be lost or the word left (exact-integer gate) | `verify/src/bin/decimal_samples.rs` | error |
 | `DecimalFixed::convert_with_rounding` | Correctly rounded | exact when widening; dropped digits round with the given tie rule (half to even by default) | `decimal_rounding_mode_validation.rs` | panics; `try_convert_with_rounding` returns the error |
 | `DecimalFixed::convert_with_rounding_mode` | Correctly rounded | exact when widening; dropped digits round with the given tie rule (half to even by default) | `decimal_rounding_mode_validation.rs` | panics (documented), no fallible form |
 | `DecimalFixed::try_convert_with_rounding` | Correctly rounded | exact when widening; dropped digits round with the given tie rule (half to even by default) | `decimal_rounding_mode_validation.rs` | error |
@@ -297,8 +297,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `DecimalFixed::try_sin` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | error |
 | `DecimalFixed::cos` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | panics; `try_cos` returns the error |
 | `DecimalFixed::try_cos` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | error |
-| `DecimalFixed::sincos` | Deterministic only | checked equal to the separate functions and at trivial arguments | `decimal_try_transcendentals_validation.rs` | panics; `try_sincos` returns the error |
-| `DecimalFixed::try_sincos` | Deterministic only | checked equal to the separate functions and at trivial arguments | `decimal_try_transcendentals_validation.rs` | error |
+| `DecimalFixed::sincos` | Correctly rounded | bit-identical to the separate functions (gate: 24,000 arguments), which the decimal corpus holds to the nearest value | `verify/src/bin/decimal_samples.rs`, `decimal_try_transcendentals_validation.rs` | panics; `try_sincos` returns the error |
+| `DecimalFixed::try_sincos` | Correctly rounded | bit-identical to the separate functions (gate: 24,000 arguments), which the decimal corpus holds to the nearest value | `verify/src/bin/decimal_samples.rs`, `decimal_try_transcendentals_validation.rs` | error |
 | `DecimalFixed::tan` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | panics; `try_tan` returns the error |
 | `DecimalFixed::try_tan` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | error |
 | `DecimalFixed::atan` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | panics; `try_atan` returns the error |
@@ -313,8 +313,8 @@ The last column says what the item does when it cannot return a value: `error` (
 | `DecimalFixed::try_sinh` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | error |
 | `DecimalFixed::cosh` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | panics; `try_cosh` returns the error |
 | `DecimalFixed::try_cosh` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | error |
-| `DecimalFixed::sinhcosh` | Deterministic only | checked equal to the separate functions and at trivial arguments | `decimal_try_transcendentals_validation.rs` | panics; `try_sinhcosh` returns the error |
-| `DecimalFixed::try_sinhcosh` | Deterministic only | checked equal to the separate functions and at trivial arguments | `decimal_try_transcendentals_validation.rs` | error |
+| `DecimalFixed::sinhcosh` | Correctly rounded | bit-identical to the separate functions (gate: 24,000 arguments), which the decimal corpus holds to the nearest value | `verify/src/bin/decimal_samples.rs`, `decimal_try_transcendentals_validation.rs` | panics; `try_sinhcosh` returns the error |
+| `DecimalFixed::try_sinhcosh` | Correctly rounded | bit-identical to the separate functions (gate: 24,000 arguments), which the decimal corpus holds to the nearest value | `verify/src/bin/decimal_samples.rs`, `decimal_try_transcendentals_validation.rs` | error |
 | `DecimalFixed::tanh` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | panics; `try_tanh` returns the error |
 | `DecimalFixed::try_tanh` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | error |
 | `DecimalFixed::asinh` | Correctly rounded | half to even at the type's scale | `decimal_tier_by_d_validation.rs` | panics; `try_asinh` returns the error |

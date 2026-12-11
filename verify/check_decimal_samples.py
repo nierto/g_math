@@ -19,7 +19,7 @@ LO, HI = -(1 << 127), (1 << 127) - 1
 
 def rounded(num, scale, mode):
     """num / scale to the nearest integer; ties to even or away from zero."""
-    neg, mag = num < 0, abs(num)
+    neg, mag, scale = (num < 0) != (scale < 0), abs(num), abs(scale)
     q, rem = divmod(mag, scale)
     if 2 * rem > scale or (2 * rem == scale and (mode == "HalfUp" or q & 1)):
         q += 1
@@ -58,6 +58,35 @@ def expected(name, groups, d):
     if name == "mat_mul":
         b, rows, cols, k, mode = ints(groups[1]), int(groups[2][1:]), int(groups[3][1:]), int(groups[4][1:]), groups[5]
         return [rounded(sum(a[i * cols + t] * b[t * k + j] for t in range(cols)), scale, mode) for i in range(rows) for j in range(k)]
+    b = ints(groups[1])[0] if len(groups) > 1 and groups[1] not in ("HalfEven", "HalfUp") else None
+    x = a[0]
+    trunc_div = lambda p, q: abs(p) // abs(q) * (1 if (p < 0) == (q < 0) else -1)
+    if name == "rem":
+        return None if b == 0 else [x - b * trunc_div(x, b)]
+    if name == "integer_part":
+        q = trunc_div(x, scale)
+        return [q] if -(1 << 63) <= q < (1 << 63) else None
+    if name == "fractional_part":
+        r = abs(x) % scale
+        return [r] if r < (1 << 64) else None
+    if name == "abs":
+        return [abs(x)]
+    if name == "named_multiply":
+        return [rounded(x * b, scale, "HalfEven")] * 3
+    if name == "named_add":
+        return [x + b]
+    if name == "named_subtract":
+        return [x - b]
+    if name == "named_negate":
+        return [-x]
+    if name == "named_divide":
+        return None if b == 0 else [rounded(x * scale, b, "HalfEven")]
+    if name.startswith("convert_to_"):
+        nd = int(name.rsplit("_", 1)[1])
+        if nd >= d:
+            return [x * 10 ** (nd - d)]
+        q, r = divmod(abs(x), 10 ** (d - nd))
+        return None if r else [q if x >= 0 else -q]
     raise ValueError(name)
 
 
@@ -67,10 +96,27 @@ def main():
     for line in open(sys.argv[1], encoding="utf-8"):
         parts = line.rstrip("\n").split("\t")
         name, d, groups, result = parts[0], int(parts[1]), parts[2:-1], parts[-1]
-        want = expected(name, groups, d)
-        fits = all(LO <= v <= HI for v in want)
         t = tally[(name, d)]
         t[0] += 1
+        if name.endswith("_pair"):
+            # a fused pair must equal the two separate functions, which the
+            # decimal corpus gates
+            if result == "same":
+                t[1] += 1
+            else:
+                t[3] += 1
+                failures.append(f"{name} D={d} {groups[0][:60]}: {result[:160]}")
+            continue
+        want = expected(name, groups, d)
+        if want is None:
+            # no value exists (zero divisor, a part outside its integer type, a lossy scale change)
+            if result == "panic" or result.startswith("err:"):
+                t[2] += 1
+            else:
+                t[3] += 1
+                failures.append(f"{name} D={d} {' | '.join(g[:60] for g in groups)}: a value ({result[:60]}) where none exists")
+            continue
+        fits = all(LO <= v <= HI for v in want)
         refused = result == "panic" or result.startswith("err:")
         if refused:
             if fits:

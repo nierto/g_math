@@ -74,6 +74,33 @@ macro_rules! suite {
                     emit(out, "vec_dot", &[g(&a), g(&b), "HalfEven".into()], res(one(va.try_dot(&vb))));
                     emit(out, "vec_length_squared", &[g(&a)], res(one(va.try_length_squared())));
                     emit(out, "vec_length", &[g(&a)], res(one(va.try_length())));
+                    // scalars: the exact parts, the older named forms, the scale change
+                    // and the fused pairs (which must equal the separate functions)
+                    let (x, y) = (X::from_raw(raw(&mut r, regime)), X::from_raw(raw(&mut r, second)));
+                    let caught = |f: &(dyn Fn() -> Vec<i128> + std::panic::RefUnwindSafe)| std::panic::catch_unwind(f).map_or("panic".to_string(), |v| v.iter().map(|z| z.to_string()).collect::<Vec<_>>().join(" "));
+                    let xy = [g(&[x]), g(&[y])];
+                    emit(out, "rem", &xy, res(one(x.try_rem(y))));
+                    emit(out, "integer_part", &xy[..1], caught(&|| vec![x.integer_part() as i128]));
+                    emit(out, "fractional_part", &xy[..1], caught(&|| vec![x.fractional_part() as i128]));
+                    emit(out, "abs", &xy[..1], caught(&|| vec![x.abs().raw_value()]));
+                    emit(out, "named_multiply", &xy, caught(&|| vec![x.pure_decimal_multiply_decimal(y).raw_value(), x.pure_decimal_multiply_optimized_decimal(y).raw_value(), x.multiply_exact_decimal(y).raw_value()]));
+                    emit(out, "named_add", &xy, caught(&|| vec![x.pure_decimal_add_decimal(y).raw_value()]));
+                    emit(out, "named_subtract", &xy, caught(&|| vec![x.pure_decimal_subtract_decimal(y).raw_value()]));
+                    emit(out, "named_negate", &xy[..1], caught(&|| vec![x.pure_decimal_negate_decimal().raw_value()]));
+                    emit(out, "named_divide", &xy, caught(&|| vec![x.pure_decimal_divide_decimal(y).raw_value()]));
+                    emit(out, "convert_to_4", &xy[..1], x.try_convert::<4>().map_or("err:None".to_string(), |v| v.raw_value().to_string()));
+                    emit(out, "convert_to_12", &xy[..1], x.try_convert::<12>().map_or("err:None".to_string(), |v| v.raw_value().to_string()));
+                    // the pairs against the separate functions: `same` or the two results
+                    let t = X::from_raw(raw(&mut r, 4));
+                    let pair = |p: Result<(X, X), OverflowDetected>, a: Result<X, OverflowDetected>, b: Result<X, OverflowDetected>| -> String {
+                        match (p, a, b) {
+                            (Ok((s1, c1)), Ok(s2), Ok(c2)) if s1 == s2 && c1 == c2 => "same".to_string(),
+                            (Err(_), a, b) if a.is_err() || b.is_err() => "same".to_string(),
+                            (p, a, b) => format!("differ:{p:?}/{a:?}/{b:?}"),
+                        }
+                    };
+                    emit(out, "sincos_pair", &[g(&[t])], pair(t.try_sincos(), t.try_sin(), t.try_cos()));
+                    emit(out, "sinhcosh_pair", &[g(&[t])], pair(t.try_sinhcosh(), t.try_sinh(), t.try_cosh()));
                     // matrices: rows x cols times cols x k
                     let (rows, cols, k) = (1 + r.below(3) as usize, 1 + r.below(3) as usize, 1 + r.below(3) as usize);
                     let (ma, mb, mc) = (vec_of(&mut r, rows * cols, regime), vec_of(&mut r, rows * cols, regime), vec_of(&mut r, cols * k, if regime == 1 { 0 } else { regime }));
@@ -105,6 +132,7 @@ fn main() {
         std::process::exit(2);
     }
     let (seed, cases): (u64, usize) = (a[1].parse().expect("seed"), a[2].parse().expect("cases"));
+    std::panic::set_hook(Box::new(|_| {})); // panics are outcomes here, not noise
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     d2::run(&mut out, seed, cases);

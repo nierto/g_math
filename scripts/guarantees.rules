@@ -71,21 +71,22 @@ FixedMatrix | FixedMatrix | try_convert | deterministic | round trip only; the s
 # ---------------------------------------------------------------------------
 DecimalFixed | - | compile_time_power_of_10 | structural | |
 DecimalFixed | DecimalFixed | SCALE MAX_VALUE MIN_VALUE ZERO ONE from_raw raw_value is_zero is_negative is_positive | structural | |
-DecimalFixed | DecimalFixed | abs integer_part fractional_part | deterministic | exact by construction; only the panics outside the range are gated | narrowing_defects_validation.rs#integer_part
+DecimalFixed | DecimalFixed | abs integer_part fractional_part | exact | the magnitude, the truncated integer part and the fractional digits, or a panic outside the result type (exact-integer gate) | verify/src/bin/decimal_samples.rs narrowing_defects_validation.rs#integer_part
 DecimalFixed | DecimalFixed | from_integer try_from_integer from_parts from_decimal_str_decimal | exact | or an error where the value leaves i128 | narrowing_defects_validation.rs#from_integer defects_065_validation.rs#from_decimal_str_decimal
 DecimalFixed | DecimalFixed | try_add try_sub try_neg | exact | or `TierOverflow` | narrowing_defects_validation.rs
 DecimalFixed | DecimalFixed | try_mul try_div | rounded | half to even, from the exact product or quotient | decimal_rounding_mode_validation.rs narrowing_defects_validation.rs
 DecimalFixed | DecimalFixed | try_mul_with try_div_with try_mul_div try_mul_div_with mul_div | rounded | one rounding with the given tie rule (half to even by default) | decimal_rounding_mode_validation.rs
-DecimalFixed | DecimalFixed | rem try_rem | deterministic | only the division-by-zero error is gated | decimal_extensions_validation.rs
-DecimalFixed | DecimalFixed | pure_decimal_multiply_decimal pure_decimal_multiply_optimized_decimal multiply_exact_decimal pure_decimal_add_decimal pure_decimal_subtract_decimal pure_decimal_negate_decimal pure_decimal_divide_decimal | deterministic | older named forms of the arithmetic; no gate names them |
+DecimalFixed | DecimalFixed | rem try_rem | exact | the remainder of the truncated quotient (sign of the dividend), or an error for a zero divisor (exact-integer gate) | verify/src/bin/decimal_samples.rs#try_rem decimal_extensions_validation.rs
+DecimalFixed | DecimalFixed | pure_decimal_add_decimal pure_decimal_subtract_decimal pure_decimal_negate_decimal | exact | older names of `try_add` / `try_sub` / `try_neg` with a panic on overflow (exact-integer gate) | verify/src/bin/decimal_samples.rs
+DecimalFixed | DecimalFixed | pure_decimal_multiply_decimal pure_decimal_multiply_optimized_decimal multiply_exact_decimal pure_decimal_divide_decimal | rounded | older names of `try_mul` / `try_div` with a panic on overflow or a zero divisor: nearest, ties to even (exact-integer gate) | verify/src/bin/decimal_samples.rs
 DecimalFixed | DecimalFixed | multiply_batch_decimal | rounded | half to even, per element | api_gaps_validation.rs
 DecimalFixed | DecimalFixed | to_f64_lossy | rounded | nearest binary64, ties to even | api_gaps_validation.rs
-DecimalFixed | DecimalFixed | try_convert | deterministic | no gate names it on `DecimalFixed` |
+DecimalFixed | DecimalFixed | try_convert | exact | the same value at the other scale, or `None` when digits would be lost or the word left (exact-integer gate) | verify/src/bin/decimal_samples.rs
 DecimalFixed | DecimalFixed | convert_with_rounding convert_with_rounding_mode try_convert_with_rounding | rounded | exact when widening; dropped digits round with the given tie rule (half to even by default) | decimal_rounding_mode_validation.rs
 DecimalFixed | DecimalFixed | to_binary_q256 | exact | | narrowing_defects_validation.rs
 DecimalFixed | DecimalFixed | from_binary_q256 try_from_binary_q256 | rounded | half to even | narrowing_defects_validation.rs
 DecimalFixed | DecimalFixed | exp ln sqrt sin cos tan atan atan2 asin acos sinh cosh tanh asinh acosh atanh try_exp try_ln try_sqrt try_sin try_cos try_tan try_atan try_atan2 try_asin try_acos try_sinh try_cosh try_tanh try_asinh try_acosh try_atanh | rounded | half to even at the type's scale | decimal_tier_by_d_validation.rs
-DecimalFixed | DecimalFixed | sincos try_sincos sinhcosh try_sinhcosh | deterministic | checked equal to the separate functions and at trivial arguments | decimal_try_transcendentals_validation.rs
+DecimalFixed | DecimalFixed | sincos try_sincos sinhcosh try_sinhcosh | rounded | bit-identical to the separate functions (gate: 24,000 arguments), which the decimal corpus holds to the nearest value | verify/src/bin/decimal_samples.rs decimal_try_transcendentals_validation.rs
 DecimalFixed | DecimalFixed | powf exp2 log2 log10 log try_powf try_exp2 try_log2 try_log10 try_log | rounded | half to even at the type's scale | decimal_extensions_validation.rs
 DecimalFixed | DecimalVector | new from_slice from_vec len is_empty as_slice as_mut_slice map iter iter_mut | structural | |
 DecimalFixed | DecimalVector | try_add try_sub try_neg try_sum sum | exact | sums and differences of scaled integers, or an error when the result is outside the word (a partial sum beyond it does not fail a total that fits) | verify/src/bin/decimal_samples.rs
