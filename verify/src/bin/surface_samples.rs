@@ -132,7 +132,8 @@ macro_rules! suite {
 
                     // matrix functions: exp of a matrix of entries below a half; log,
                     // sqrt and a power of the identity plus a quarter of such a matrix
-                    let k = 1 + r.below(4) as usize;
+                    // orders 1 to 4, and one case in eight of order 5 to 7
+                    let k = if r.below(8) == 0 { 5 + r.below(3) as usize } else { 1 + r.below(4) as usize };
                     let small_m = vec_of(&mut r, k * k, unit.saturating_sub(1).max(1));
                     let near_one: Vec<X> = (0..k * k).map(|i| {
                         let q = X::from_raw(small_m[i].raw().shr_bits(2));
