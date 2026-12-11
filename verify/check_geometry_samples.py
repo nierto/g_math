@@ -312,6 +312,50 @@ def son(name, groups, bits, f):
     return [mpmath.re(out[i, j]) for i in range(n) for j in range(i + 1, n)]
 
 
+def stiefel(name, groups, f):
+    """St(k, n) as the library defines it (frames n x k, column by column):
+    exp_map is the QR retraction (the thin Q of Q + D with a positive diagonal
+    of R: Gram-Schmidt), log_map the first-order D - Q sym(Q^T D) with
+    D = Q' - Q, the distance its Frobenius norm, and the transport the
+    projection of the tangent at the target, T - Q' sym(Q'^T T). The last three
+    are polynomial or one root away: exact rationals."""
+    n, k = int(groups[-2][1:]), int(groups[-1][1:])
+
+    def cols(g):
+        v = vec(g, f)
+        return [[v[c * n + r] for r in range(n)] for c in range(k)]
+
+    def project(q, d):
+        # d - q sym(q^T d), by columns
+        qd = [[sum((q[i][r] * d[j][r] for r in range(n)), Fraction(0)) for j in range(k)] for i in range(k)]
+        sym = [[(qd[i][j] + qd[j][i]) / 2 for j in range(k)] for i in range(k)]
+        return [[d[j][r] - sum((q[i][r] * sym[i][j] for i in range(k)), Fraction(0)) for r in range(n)] for j in range(k)]
+
+    q = cols(groups[0])
+    if name == "st_exp_map":
+        d = cols(groups[1])
+        a = [[m(q[c][r] + d[c][r]) for r in range(n)] for c in range(k)]
+        out = []
+        for c in range(k):
+            v = a[c][:]
+            for e in out:
+                pr = sum(x * y for x, y in zip(e, a[c]))
+                v = [x - pr * y for x, y in zip(v, e)]
+            nrm = mpmath.sqrt(sum(x * x for x in v))
+            if nrm == 0:
+                return ("err",)
+            out.append([x / nrm for x in v])
+        return [x for col in out for x in col]
+    if name == "st_transport":
+        t = cols(groups[2])
+        return [x for col in project(cols(groups[1]), t) for x in col]
+    q2 = cols(groups[1])
+    lg = project(q, [[q2[c][r] - q[c][r] for r in range(n)] for c in range(k)])
+    if name == "st_log_map":
+        return [x for col in lg for x in col]
+    return [mpmath.sqrt(m(sum((x * x for col in lg for x in col), Fraction(0))))]
+
+
 def grassmann(name, groups, f):
     """Gr(k, n) for the frames as stored (n x k, column by column). The maps
     are written as matrix functions, so they are defined whatever the frames'
@@ -456,6 +500,8 @@ def exact(name, groups, bits, f):
         return adjoint(name, groups, f)
     if name.startswith("gr_"):
         return grassmann(name, groups, f)
+    if name.startswith("st_"):
+        return stiefel(name, groups, f)
     if name.startswith("son"):
         return son(name, groups, bits, f)
     if name.startswith(("gln", "sln")):

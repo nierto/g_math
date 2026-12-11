@@ -29,14 +29,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 9 | 0 | 13 | 9 | 0 | 4 | 39 |
-| Geometry | 0 | 93 | 0 | 6 | 71 | 82 | 5 | 257 |
+| Geometry | 0 | 95 | 0 | 6 | 69 | 82 | 5 | 257 |
 | ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
 | Tensors | 0 | 2 | 0 | 4 | 9 | 13 | 0 | 28 |
 | Balanced ternary | 12 | 4 | 0 | 0 | 20 | 2 | 15 | 53 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **50** | **282** | **22** | **56** | **165** | **213** | **87** | **875** |
+| **All** | **50** | **284** | **22** | **56** | **163** | **213** | **87** | **875** |
 
 ## Canonical (g_math::canonical)
 
@@ -606,11 +606,11 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Grassmannian::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, of the map as a matrix function of the frames as stored (series with bounded remainders and certified roots through the exact tree evaluation, no SVD; the SVD form, within about 2 units, where no precision decides: orthogonal subspaces, otherwise not observed) | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `StiefelManifold::dimension` | Structural |  |  |  |
 | `StiefelManifold::inner_product` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
-| `StiefelManifold::norm` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` |  |
-| `StiefelManifold::exp_map` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
-| `StiefelManifold::log_map` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
-| `StiefelManifold::distance` | Correctly rounded | nearest, ties toward +infinity (gated on dyadic inputs) | `manifold_compute_tier_validation.rs` | error |
-| `StiefelManifold::parallel_transport` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  | error |
+| `StiefelManifold::norm` | Correctly rounded | nearest, ties toward +infinity (exact sum of squares, exact root) | `manifold_compute_tier_validation.rs` |  |
+| `StiefelManifold::exp_map` | Correctly rounded | nearest, ties toward +infinity, of the map as the type defines it (QR retraction, first-order logarithm, projection at the target) through the exact tree evaluation; exact-rational and Gram-Schmidt gate | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `StiefelManifold::log_map` | Correctly rounded | nearest, ties toward +infinity, of the map as the type defines it (QR retraction, first-order logarithm, projection at the target) through the exact tree evaluation; exact-rational and Gram-Schmidt gate | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `StiefelManifold::distance` | Correctly rounded | nearest, ties toward +infinity, of the map as the type defines it (QR retraction, first-order logarithm, projection at the target) through the exact tree evaluation; exact-rational and Gram-Schmidt gate | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
+| `StiefelManifold::parallel_transport` | Correctly rounded | nearest, ties toward +infinity, of the map as the type defines it (QR retraction, first-order logarithm, projection at the target) through the exact tree evaluation; exact-rational and Gram-Schmidt gate | `verify/src/bin/geometry_samples.rs`, `manifold_compute_tier_validation.rs` | error |
 | `ProductManifold::new` | Structural |  |  |  |
 | `ProductManifold::dimension` | Structural |  |  |  |
 | `ProductManifold::inner_product` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` |  |

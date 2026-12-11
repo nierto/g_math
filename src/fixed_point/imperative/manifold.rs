@@ -1397,6 +1397,9 @@ where
         base: &FixedVector<Fixed<S, F>>,
         tangent: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        // correctly rounded per entry through the exact evaluation (Gram-Schmidt
+        // on Q + Δ); the storage QR below answers where it does not decide
+        if let Some(r) = exact_forms::st_map(self.n, self.k, exact_forms::StMap::Exp, base, tangent) { return r; }
         let q = stiefel_vec_to_mat(base, self.n, self.k);
         let delta = stiefel_vec_to_mat(tangent, self.n, self.k);
 
@@ -1437,6 +1440,7 @@ where
         base: &FixedVector<Fixed<S, F>>,
         target: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
+        if let Some(r) = exact_forms::st_map(self.n, self.k, exact_forms::StMap::Log, base, target) { return r; }
         Ok(stiefel_mat_to_vec(&down_matrix(&self.log_compute(base, target)?)?))
     }
 
@@ -1448,6 +1452,8 @@ where
         p: &FixedVector<Fixed<S, F>>,
         q: &FixedVector<Fixed<S, F>>,
     ) -> Result<Fixed<S, F>, OverflowDetected> {
+        if p.len() == q.len() && (0..p.len()).all(|i| p[i].raw() == q[i].raw()) { return Ok(Fixed::ZERO); }
+        if let Some(r) = exact_forms::st_map(self.n, self.k, exact_forms::StMap::Distance, p, q) { return r.map(|v| v[0]); }
         down(sqrt_c(frobenius_sq_c(&self.log_compute(p, q)?)?))
     }
 
@@ -1458,6 +1464,7 @@ where
         tangent: &FixedVector<Fixed<S, F>>,
     ) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         // Transport via projection: project tangent onto tangent space at target
+        if let Some(r) = exact_forms::st_map(self.n, self.k, exact_forms::StMap::Transport, target, tangent) { return r; }
         let q_target = stiefel_vec_to_mat(target, self.n, self.k);
         let delta = stiefel_vec_to_mat(tangent, self.n, self.k);
         let transported = Self::project_tangent(&q_target, &delta)?;
@@ -1924,6 +1931,76 @@ mod exact_forms {
         let raws = |v: &FixedVector<Fixed<S, F>>| -> Vec<S> { (0..v.len()).map(|i| v[i].raw()).collect() };
         let (a, b, c) = (raws(q1), raws(x), d.map(raws).unwrap_or_default());
         match settle::<Fixed<S, F>, _>(&Gr { q1: &a, x: &b, d: &c, n, k, map }) {
+            Ok(v) => Some(Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::<S, F>::from_raw).collect::<Vec<_>>()))),
+            Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
+            Err(_) => None,
+        }
+    }
+
+    /// The Stiefel maps as the type defines them (frames `n x k`, column by
+    /// column), each one evaluation with one rounding:
+    ///
+    /// - `Exp`: the QR retraction, the thin Q of `Q + D` with a positive
+    ///   diagonal of R (Gram-Schmidt on the columns)
+    /// - `Log`: `D - Q sym(Q^T D)` with `D = Q' - Q`; `Distance`: its Frobenius norm
+    /// - `Transport`: `T - Q' sym(Q'^T T)` at the target `Q'`
+    #[derive(Clone, Copy, PartialEq)]
+    pub(super) enum StMap { Exp, Log, Distance, Transport }
+    pub(super) struct St<'a, S> { pub q: &'a [S], pub x: &'a [S], pub n: usize, pub k: usize, pub map: StMap }
+    impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for St<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
+            let (n, k) = (self.n, self.k);
+            // columns as rows of length n
+            let cols = |w: &[S]| -> R<Vec<Vec<B>>> { (0..k).map(|c| words::<S, F, B>(&w[c * n..(c + 1) * n])).collect() };
+            // d - q sym(q^T d), by columns
+            let project = |q: &[Vec<B>], d: &[Vec<B>]| -> R<Vec<B>> {
+                let mut qd = Vec::with_capacity(k * k);
+                for i in 0..k { for j in 0..k { qd.push(B::dot(&q[i], &d[j])?); } }
+                let mut out = Vec::with_capacity(n * k);
+                for j in 0..k {
+                    let sym: Vec<B> = (0..k).map(|i| qd[i * k + j].add(qd[j * k + i]).map(|x| x.half())).collect::<R<_>>()?;
+                    for r in 0..n {
+                        let column: Vec<B> = (0..k).map(|i| q[i][r]).collect();
+                        out.push(d[j][r].sub(B::dot(&column, &sym)?)?);
+                    }
+                }
+                Ok(out)
+            };
+            let q = cols(self.q)?;
+            let x = cols(self.x)?;
+            match self.map {
+                StMap::Exp => {
+                    let mut basis: Vec<Vec<B>> = Vec::with_capacity(k);
+                    for c in 0..k {
+                        let a: Vec<B> = (0..n).map(|r| q[c][r].add(x[c][r])).collect::<R<_>>()?;
+                        let mut v = a.clone();
+                        for e in &basis {
+                            let pr = B::dot(e, &a)?;
+                            for r in 0..n { v[r] = v[r].sub(pr.mul(e[r])?)?; }
+                        }
+                        let norm = B::dot(&v, &v)?.sqrt()?;
+                        basis.push(v.iter().map(|y| y.div(norm)).collect::<R<_>>()?);
+                    }
+                    Ok(basis.into_iter().flatten().collect())
+                }
+                StMap::Transport => project(&q, &x), // q: the target frame, x: the tangent
+                _ => {
+                    let d: Vec<Vec<B>> = (0..k).map(|c| (0..n).map(|r| x[c][r].sub(q[c][r])).collect::<R<_>>()).collect::<R<_>>()?;
+                    let log = project(&q, &d)?;
+                    if self.map == StMap::Distance { return Ok(vec![B::dot(&log, &log)?.sqrt()?]); }
+                    Ok(log)
+                }
+            }
+        }
+    }
+
+    /// A Stiefel map through the exact evaluation; `None` where it did not decide.
+    pub(super) fn st_map<S: Storage, const F: u32>(n: usize, k: usize, map: StMap, q: &FixedVector<Fixed<S, F>>, x: &FixedVector<Fixed<S, F>>) -> Option<Result<FixedVector<Fixed<S, F>>, OverflowDetected>>
+    where Fixed<S, F>: FixedNum<Storage = S> {
+        if q.len() != n * k || x.len() != n * k { return None; }
+        let raws = |v: &FixedVector<Fixed<S, F>>| -> Vec<S> { (0..v.len()).map(|i| v[i].raw()).collect() };
+        let (a, b) = (raws(q), raws(x));
+        match settle::<Fixed<S, F>, _>(&St { q: &a, x: &b, n, k, map }) {
             Ok(v) => Some(Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::<S, F>::from_raw).collect::<Vec<_>>()))),
             Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
             Err(_) => None,

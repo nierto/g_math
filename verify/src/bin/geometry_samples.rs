@@ -12,7 +12,7 @@
 //! antipode, a zero tangent.
 
 use g_math::fixed_point::imperative::lie_group::{GLn, SLn, SOn, SE3, SO3};
-use g_math::fixed_point::imperative::manifold::{Grassmannian, HyperbolicSpace, Manifold, SPDManifold, Sphere};
+use g_math::fixed_point::imperative::manifold::{Grassmannian, HyperbolicSpace, Manifold, SPDManifold, Sphere, StiefelManifold};
 use g_math::fixed_point::imperative::verify_hook;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
 use std::collections::BTreeMap;
@@ -234,6 +234,12 @@ macro_rules! suite {
                         emit(out, &mut stages, "gr_log_map", &[g(&p), g(&q), dims[0].clone(), dims[1].clone()], res(gr.log_map(&p, &q)));
                         emit(out, &mut stages, "gr_distance", &[g(&p), g(&q), dims[0].clone(), dims[1].clone()], res(gr.distance(&p, &q).map(|x| V::from_slice(&[x]))));
                         emit(out, &mut stages, "gr_transport", &[g(&p), g(&q), g(&t), dims[0].clone(), dims[1].clone()], res(gr.parallel_transport(&p, &q, &t)));
+                        // St(k, n) on the same frames: QR retraction, first-order log, projection
+                        let st = StiefelManifold { k, n };
+                        emit(out, &mut stages, "st_exp_map", &[g(&p), g(&t), dims[0].clone(), dims[1].clone()], res(st.exp_map(&p, &t)));
+                        emit(out, &mut stages, "st_log_map", &[g(&p), g(&q), dims[0].clone(), dims[1].clone()], res(st.log_map(&p, &q)));
+                        emit(out, &mut stages, "st_distance", &[g(&p), g(&q), dims[0].clone(), dims[1].clone()], res(st.distance(&p, &q).map(|x| V::from_slice(&[x]))));
+                        emit(out, &mut stages, "st_transport", &[g(&p), g(&q), g(&t), dims[0].clone(), dims[1].clone()], res(st.parallel_transport(&p, &q, &t)));
                     }
                 }
                 // symmetric positive definite matrices B B^T + I, packed as the upper
