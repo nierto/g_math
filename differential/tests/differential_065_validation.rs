@@ -1059,7 +1059,9 @@ fn decompositions_are_bit_identical_to_0_6_5() {
             fallible(|| nd::cholesky_decompose(&ns).and_then(|f| Ok((new_mraws(&f.l), new_raws(&f.solve(&nb)?))))),
             &m,
         );
-        chol.check(fallible(|| ov::inverse_spd(&os).map(|x| old_mraws(&x))), fallible(|| nv::inverse_spd(&ns).map(|x| new_mraws(&x))), &m);
+        // inverse_spd and solve_spd are `inverse` / `solve` after the Cholesky test
+        // since 0.7.9 (correctly rounded): a difference must be nearer the exact value
+        { let sr = new_mraws(&ns); chol.check_nearer_raws(fallible(|| ov::inverse_spd(&os).map(|x| old_mraws(&x))), fallible(|| nv::inverse_spd(&ns).map(|x| new_mraws(&x))), || exact_solve(&sr, &[], 0), &m); }
         if bits < WIDTH - 1 {
             // a positive definite form: M^T M plus the identity
             let (opd, npd) = (&(&om.transpose() * &om) + &OldMatrix::identity(d), &(&nm.transpose() * &nm) + &NewMatrix::<New>::identity(d));
@@ -1068,7 +1070,7 @@ fn decompositions_are_bit_identical_to_0_6_5() {
                 fallible(|| nd::cholesky_decompose(&npd).and_then(|f| Ok((new_mraws(&f.l), new_raws(&f.solve(&nb)?), raw::new_raw(f.determinant()))))),
                 &m,
             );
-            chol.check(fallible(|| ov::solve_spd(&opd, &ob).map(|x| old_raws(&x))), fallible(|| nv::solve_spd(&npd, &nb).map(|x| new_raws(&x))), &m);
+            { let pr = new_mraws(&npd); chol.check_nearer_raws(fallible(|| ov::solve_spd(&opd, &ob).map(|x| old_raws(&x))), fallible(|| nv::solve_spd(&npd, &nb).map(|x| new_raws(&x))), || exact_solve(&pr, &b, 1), &m); }
         }
         if bits < WIDTH - 1 {
             // the iterative ones on in-range entries only (debug builds are slow at the range)
