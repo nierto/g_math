@@ -201,11 +201,29 @@ fn round_all<T: FixedNum, B: Num<T>>(v: R<Vec<B>>, tie: bool) -> R<Vec<T::Storag
 /// capacities in order, -1 none (undecided), -2 a domain or overflow answer,
 /// -3 given up (`Unsupported`: the caller's own form answers).
 fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) {
-    if let Ok(r) = round_all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false) { return (Ok(r), 0); }
+    // (under `gmath_verify` every attempt is timed for verify/exact_stages)
+    macro_rules! timed {
+        ($stage:expr, $e:expr) => {{
+            #[cfg(gmath_verify)]
+            let t0 = std::time::Instant::now();
+            let r = $e;
+            #[cfg(gmath_verify)]
+            crate::fixed_point::imperative::verify_hook::record_attempt($stage, t0.elapsed().as_nanos() as u64);
+            r
+        }};
+    }
+    // (experiment switch for verify/exact_stages: GMATH_SKIP_FAST=1 starts at `Mpf`)
+    #[cfg(gmath_verify)]
+    let skip_fast = std::env::var_os("GMATH_SKIP_FAST").is_some();
+    #[cfg(not(gmath_verify))]
+    let skip_fast = false;
+    if !skip_fast {
+        if let Ok(r) = timed!(0, round_all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false)) { return (Ok(r), 0); }
+    }
     let bits = <T::Storage as WideInt>::BITS;
     macro_rules! attempt {
         ($C:ty, $tie:expr, $stage:expr) => {
-            match round_all::<T, Mpf<$C>>(g.eval::<Mpf<$C>>(), $tie) {
+            match timed!($stage, round_all::<T, Mpf<$C>>(g.eval::<Mpf<$C>>(), $tie)) {
                 Ok(r) => return (Ok(r), $stage),
                 Err(MpfErr::Undecided) | Err(MpfErr::NearTie) => {}
                 Err(MpfErr::Unsupported) => return (Err(MpfErr::Unsupported), -3),

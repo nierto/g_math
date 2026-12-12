@@ -52,3 +52,18 @@ pub(crate) fn record_exact(stage: i8) {
 pub fn take_exact() -> Vec<i8> {
     EXACT.with(|v| core::mem::take(&mut *v.borrow_mut()))
 }
+
+thread_local! {
+    static ATTEMPTS: RefCell<Vec<(i8, u64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// One stage attempt of `exact::settle` (0 the compute tier, 1 to 7 the
+/// `Mpf` capacities) and the nanoseconds it took, decided or not.
+pub(crate) fn record_attempt(stage: i8, nanos: u64) {
+    ATTEMPTS.with(|v| v.borrow_mut().push((stage, nanos)));
+}
+
+/// The stage attempts recorded on this thread since the last call.
+pub fn take_attempts() -> Vec<(i8, u64)> {
+    ATTEMPTS.with(|v| core::mem::take(&mut *v.borrow_mut()))
+}
