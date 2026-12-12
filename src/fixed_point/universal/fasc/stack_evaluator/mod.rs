@@ -816,8 +816,12 @@ fn sincos_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T
     evaluator.reset();
     let inner_val = evaluator.evaluate(expr)?;
     let (sin_compute, cos_compute) = evaluator.evaluate_sincos(inner_val)?;
-    let sin_mat = evaluator.materialize_compute(sin_compute)?;
-    let cos_mat = evaluator.materialize_compute(cos_compute)?;
+    // each output settled like `evaluate` of the single function (the fused
+    // compute-tier pair alone is within a unit, not the nearest value)
+    let sin_mat = evaluator.materialize_compute(sin_compute);
+    let cos_mat = evaluator.materialize_compute(cos_compute);
+    let sin_mat = settle_tree(evaluator, &LazyExpr::Sin(Box::new(expr.clone())), sin_mat)?;
+    let cos_mat = settle_tree(evaluator, &LazyExpr::Cos(Box::new(expr.clone())), cos_mat)?;
     let sin_out = evaluator.apply_output_mode(sin_mat)?;
     let cos_out = evaluator.apply_output_mode(cos_mat)?;
     Ok((sin_out, cos_out))
@@ -839,8 +843,12 @@ fn sinhcosh_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr
     evaluator.reset();
     let inner_val = evaluator.evaluate(expr)?;
     let (sinh_compute, cosh_compute) = evaluator.evaluate_sinhcosh(inner_val)?;
-    let sinh_mat = evaluator.materialize_compute(sinh_compute)?;
-    let cosh_mat = evaluator.materialize_compute(cosh_compute)?;
+    // each output settled like `evaluate` of the single function (the fused
+    // compute-tier pair alone is within a unit, not the nearest value)
+    let sinh_mat = evaluator.materialize_compute(sinh_compute);
+    let cosh_mat = evaluator.materialize_compute(cosh_compute);
+    let sinh_mat = settle_tree(evaluator, &LazyExpr::Sinh(Box::new(expr.clone())), sinh_mat)?;
+    let cosh_mat = settle_tree(evaluator, &LazyExpr::Cosh(Box::new(expr.clone())), cosh_mat)?;
     let sinh_out = evaluator.apply_output_mode(sinh_mat)?;
     let cosh_out = evaluator.apply_output_mode(cosh_mat)?;
     Ok((sinh_out, cosh_out))

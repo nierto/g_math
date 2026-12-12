@@ -668,3 +668,21 @@ fn the_last_wrappers_equal_what_they_wrap() {
     }
     assert!(worst <= 1, "ProductManifold::norm is {worst} units from the norm of the whole vector");
 }
+
+#[test]
+fn the_default_rank_threshold_stays_below_the_largest_singular_value() {
+    use g_math::fixed_point::imperative::derived::{pseudoinverse, rank};
+    // max(m, n) * 2^(-F/2) reaches 1 on coarse formats (4 * 2^-1 at Q30.2): the
+    // threshold was then above every singular value, so every matrix had rank
+    // 0 and the zero matrix for a pseudoinverse.
+    macro_rules! at { ($S:ty, $F:literal) => {{
+        type X = Fixed<$S, $F>;
+        for n in 1..=5usize {
+            let id = FixedMatrix::<X>::identity(n);
+            assert_eq!(rank(&id).expect("rank"), n, "rank of the identity of order {n} at F = {}", $F);
+            let p = pseudoinverse(&id).expect("pseudoinverse");
+            for i in 0..n { for j in 0..n { assert_eq!(p.get(i, j), id.get(i, j), "F = {}", $F); } }
+        }
+    }}; }
+    at!(i32, 2); at!(i32, 4); at!(i32, 6); at!(i32, 10); at!(i64, 32); at!(i128, 64);
+}

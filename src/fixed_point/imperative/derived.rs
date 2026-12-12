@@ -515,7 +515,8 @@ where
 ///
 /// Singular values σ_i with σ_i < threshold * σ_max are treated as zero.
 /// The threshold is `max(m, n) * quantum_relative`, where quantum_relative
-/// is approximately the storage tier quantum relative to σ_max.
+/// is approximately the storage tier quantum relative to σ_max, and never
+/// more than `σ_max / 2`.
 ///
 /// For manual control, use `pseudoinverse_with_threshold`.
 fn default_sv_threshold<S: Storage, const F: u32>(sigma: &FixedVector<Fixed<S, F>>, m: usize, n: usize) -> Fixed<S, F>
@@ -531,8 +532,24 @@ where
     }
     // threshold ≈ max(m,n) * σ_max * ε, where ε ≈ 2^(-FRAC_BITS/2)
     // Using convergence_threshold gives us σ_max >> (FRAC_BITS/2), then multiply by max(m,n)
+    // The relative factor max(m, n) * ε reaches 1 on coarse formats (4 * 2^-1
+    // at two fraction bits), which put the threshold above σ_max itself: every
+    // matrix then had rank 0. A relative threshold means something only below
+    // 1, so it is held to 1/2: the largest singular value always counts.
+    let half_max = Fixed::<S, F>::from_raw(sigma_max.raw().shr_bits(1));
     let base = kernels::convergence_threshold(sigma_max);
-    base.mul_count(m.max(n))
+    // (base <= σ_max / 2^(F/2) and the count is a dimension: where the product
+    // could leave the format it is above σ_max / 2 anyway)
+    let count = m.max(n);
+    if base.raw() > half_max.raw() || (count as u128) > (1u128 << 20) { return half_max; }
+    let scaled = Fixed::<S, F>::compute_mul_div_int(Fixed::<S, F>::upscale_to_compute(base.raw()), count as i64, 1)
+        .ok()
+        .and_then(|c| Fixed::<S, F>::downscale_to_storage(c).ok())
+        .map(Fixed::<S, F>::from_raw);
+    match scaled {
+        Some(t) if t < half_max => t,
+        _ => half_max,
+    }
 }
 
 /// The pseudoinverse where the singular values say the matrix has full rank

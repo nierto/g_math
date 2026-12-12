@@ -85,7 +85,7 @@ macro_rules! suite {
                     if BITS - FRAC_BITS >= 3 {
                         let (s, c) = evaluate_sinhcosh(&x).expect("sinhcosh");
                         let want = (raw(&evaluate(&x.clone().sinh()).expect("sinh")), raw(&evaluate(&x.clone().cosh()).expect("cosh")));
-                        if (raw(&s), raw(&c)) != want { differ.push(format!("sinhcosh({text})")); }
+                        if (raw(&s), raw(&c)) != want { differ.push(format!("sinhcosh({text}): pair {:?}, separate {:?}", (raw(&s), raw(&c)), want)); }
                         let (s, c) = evaluate_sinhcosh_in(&xm, mode).expect("sinhcosh_in");
                         let want = (raw(&evaluate_in(&xm.clone().sinh(), mode).expect("sinh")), raw(&evaluate_in(&xm.clone().cosh(), mode).expect("cosh")));
                         if (raw(&s), raw(&c)) != want { differ.push(format!("sinhcosh_in({text})")); }
