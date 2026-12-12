@@ -66,6 +66,27 @@ where
     Ok(out)
 }
 
+/// The compute-tier matrix logarithm for the group maps' fallback, accepted
+/// only if its exponential is the element again (to about half the working
+/// precision). The iteration returns a matrix for every input, also for an
+/// element with negative real eigenvalues, which has no real logarithm; the
+/// coordinates of that matrix are not a result: `Err(DomainError)`.
+fn verified_log_compute<S: Storage, const F: u32>(g: &ComputeMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
+where
+    Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
+{
+    use crate::fixed_point::width::WideInt;
+    let l = matrix_log_compute(g)?;
+    let n = g.rows();
+    let back = matrix_exp_compute(&l).map_err(|_| OverflowDetected::DomainError)?;
+    let diff = back.try_sub(g).map_err(|_| OverflowDetected::DomainError)?;
+    // entries of g in compute units have 2F fraction bits; allow a relative
+    // 2^-(F/2) of the largest entry, n terms
+    let size = (0..n * n).map(|k| g.get(k / n, k % n).magnitude_bit_length()).max().unwrap_or(0).max(2 * F);
+    let allow = size - F / 2 + (usize::BITS - n.leading_zeros()) + 2;
+    if (0..n * n).all(|k| diff.get(k / n, k % n).magnitude_bit_length() <= allow) { Ok(l) } else { Err(OverflowDetected::DomainError) }
+}
+
 /// A matrix group's map through the exact evaluation (`exact_forms::Group`):
 /// `None` where it did not decide.
 #[allow(clippy::too_many_arguments)]
@@ -972,7 +993,7 @@ impl SOn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        let skew = skew_half(&matrix_log_compute(g)?)?;
+        let skew = skew_half(&verified_log_compute(g)?)?;
         let n = self.n;
         let mut v = Vec::with_capacity(n * (n - 1) / 2);
         for i in 0..n {
@@ -1164,7 +1185,7 @@ impl GLn {
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
         let g = inverse_compute(&self.exp_compute(base)?)?.try_mat_mul(&self.exp_compute(target)?)?;
-        Ok(self.vee_gln_compute(&matrix_log_compute(&g)?))
+        Ok(self.vee_gln_compute(&verified_log_compute(&g)?))
     }
 }
 
@@ -1183,7 +1204,7 @@ where
     fn exp_map(&self, base: &FixedVector<Fixed<S, F>>, tangent: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         if let Some(r) = self.certified(exact_forms::GroupMap::Exp, base, tangent) { return r; }
         let g = self.exp_compute(base)?.try_mat_mul(&self.exp_compute(tangent)?)?;
-        down_vector(&self.vee_gln_compute(&matrix_log_compute(&g)?))
+        down_vector(&self.vee_gln_compute(&verified_log_compute(&g)?))
     }
 
     /// log(exp(base)⁻¹ exp(target)) with a compute-tier LU inverse (the
@@ -1422,7 +1443,7 @@ impl SLn {
     where
         Fixed<S, F>: FixedNum<Storage = S> + MatrixFunctions,
         {
-        Ok(self.vee_sln_compute(&project_traceless_compute(&matrix_log_compute(g)?)?))
+        Ok(self.vee_sln_compute(&project_traceless_compute(&verified_log_compute(g)?)?))
     }
 
     fn log_map_compute<S: Storage, const F: u32>(&self, base: &FixedVector<Fixed<S, F>>, target: &FixedVector<Fixed<S, F>>) -> Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected>

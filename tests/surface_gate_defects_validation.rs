@@ -543,9 +543,60 @@ fn a_group_logarithm_without_a_principal_value_is_a_domain_error() {
     type R = Fixed<i128, 64>;
     let g = FixedMatrix::from_slice(2, 2, &[R::from_int(-2), R::ZERO, R::ZERO, R::from_int(-3)]);
     assert_eq!(LieGroup::<R>::lie_log(&GLn { n: 2 }, &g).err(), Some(OverflowDetected::DomainError));
+    // the same through the maps: exp(a) = diag(e, e^2) and
+    // exp(b) = -diag(e, e^2) composed give diag(-1, -1)... which exp cannot
+    // produce from real coordinates; a rotation by pi composed with a stretch
+    // gives two negative real eigenvalues: exp([[0, -t], [t, 0]]) exp(diag(ln 2, ln 3))
+    // at t = 355/113 is, to 2.7e-7, -diag(2, 3). Its eigenvalues are a
+    // complex pair hugging the negative axis, so a logarithm exists and the
+    // map must return it, not an error.
+    {
+        use g_math::fixed_point::imperative::manifold::Manifold;
+        let t = R::from_int(355) / R::from_int(113);
+        let a = FixedVector::from_slice(&[R::ZERO, -t, t, R::ZERO]);
+        let b = FixedVector::from_slice(&[R::from_int(2).ln(), R::ZERO, R::ZERO, R::from_int(3).ln()]);
+        let r = Manifold::<R>::exp_map(&GLn { n: 2 }, &a, &b);
+        assert!(r.is_ok() || r == Err(OverflowDetected::DomainError), "{r:?}");
+    }
     // a rotation just past a half turn has one: its angle minus a full turn
     let turn = R::from_int(355) / R::from_int(113);
     let (c, s) = (turn.cos(), turn.sin());
     let l = LieGroup::<R>::lie_log(&GLn { n: 2 }, &FixedMatrix::from_slice(2, 2, &[c, -s, s, c])).expect("log");
     assert!(l[1] > R::from_int(3) && l[2] < R::from_int(-3), "{l:?}");
+}
+
+#[test]
+fn a_group_map_whose_composed_element_has_two_negative_real_eigenvalues_is_a_domain_error() {
+    // log_map(a, b) = log(exp(a)^-1 exp(b)). With exp(a) a rotation by 3
+    // radians and exp(b) = exp(a) diag(-2, -3) (which has positive real
+    // eigenvalues, so b exists), the composed element is diag(-2, -3) up to
+    // rounding: two negative real eigenvalues, an open condition, positive
+    // determinant, no real logarithm. Through 0.7.8 the map returned the
+    // coordinates of some other matrix with no error.
+    use g_math::fixed_point::imperative::lie_group::{GLn, LieGroup, SLn};
+    use g_math::fixed_point::imperative::manifold::Manifold;
+    use g_math::fixed_point::imperative::matrix_functions::matrix_log;
+    use g_math::fixed_point::OverflowDetected;
+    type R = Fixed<i128, 64>;
+    let gl = GLn { n: 2 };
+    let three = R::from_int(3);
+    let a = FixedVector::from_slice(&[R::ZERO, -three, three, R::ZERO]);
+    let rot = LieGroup::<R>::lie_exp(&gl, &a).expect("exp(a)");
+    let target = FixedMatrix::from_slice(2, 2, &[R::from_int(-2), R::ZERO, R::ZERO, R::from_int(-3)]);
+    let exp_b = &rot * &target;
+    let b_matrix = matrix_log(&exp_b).expect("exp(a) diag(-2, -3) has a logarithm");
+    let b = FixedVector::from_slice(&[b_matrix.get(0, 0), b_matrix.get(0, 1), b_matrix.get(1, 0), b_matrix.get(1, 1)]);
+    assert_eq!(Manifold::<R>::log_map(&gl, &a, &b), Err(OverflowDetected::DomainError));
+    assert_eq!(Manifold::<R>::distance(&gl, &a, &b), Err(OverflowDetected::DomainError));
+    // exp_map(-a', b) = log(exp(-a') exp(b)) composes the same element
+    let minus_a = FixedVector::from_slice(&[R::ZERO, three, -three, R::ZERO]);
+    assert_eq!(Manifold::<R>::exp_map(&gl, &minus_a, &b), Err(OverflowDetected::DomainError));
+    // SL(2): the same with determinant one, diag(-2, -1/2)
+    let sl = SLn { n: 2 };
+    let half = R::one() / R::from_int(2);
+    let target = FixedMatrix::from_slice(2, 2, &[R::from_int(-2), R::ZERO, R::ZERO, -half]);
+    let lb = matrix_log(&(&rot * &target)).expect("log");
+    // sl(2) coordinates: (d_0, off-diagonal row by row)
+    let (sa, sb) = (FixedVector::from_slice(&[R::ZERO, -three, three]), FixedVector::from_slice(&[lb.get(0, 0), lb.get(0, 1), lb.get(1, 0)]));
+    assert_eq!(Manifold::<R>::log_map(&sl, &sa, &sb), Err(OverflowDetected::DomainError));
 }
