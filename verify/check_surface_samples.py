@@ -98,6 +98,25 @@ def det_exact(a):
     return det
 
 
+def eigen(a, d):
+    """Eigenvalues and, where mpmath's QR iteration converges, eigenvectors.
+    It does not always (a 7 x 7 matrix of quarter-integers took 605 steps and
+    gave up); the eigenvalues then come from the characteristic polynomial
+    (Faddeev-LeVerrier, exact in the working precision's rationals) and there
+    are no eigenvectors."""
+    try:
+        return mpmath.eig(a)
+    except Exception:
+        # c_k = -(1 / k) tr(A M_k), M_{k+1} = A M_k + c_k I
+        m, coeffs = mpmath.eye(d), [mpf(1)]
+        for k in range(1, d + 1):
+            am = a * m
+            c = -sum(am[i, i] for i in range(d)) / k
+            coeffs.append(c)
+            m = am + c * mpmath.eye(d)
+        return mpmath.polyroots(coeffs, maxsteps=2000, extraprec=4 * mp.prec), None
+
+
 def complex_q(re, im):
     return (re, im)
 
@@ -282,7 +301,7 @@ def exact(name, groups, bits, f):
             # real axis: a matrix with a real eigenvalue <= 0 has none, and the
             # library must refuse it (mpmath returns a complex or non-principal
             # matrix there, whose real part is the function of nothing).
-            vals, vecs = mpmath.eig(a)
+            vals, vecs = eigen(a, d)
             tiny = mpmath.ldexp(1, -(mp.prec // 3))
             if any(abs(mpmath.im(v)) <= tiny * (1 + abs(v)) and mpmath.re(v) <= tiny for v in vals):
                 return None
@@ -291,17 +310,17 @@ def exact(name, groups, bits, f):
             def checked(candidate, back, branch):
                 """A candidate accepted only if it maps back to `a` and lies on
                 the principal branch; otherwise the eigendecomposition's."""
-                if near(back(candidate), a) and all(branch(e) for e in mpmath.eig(candidate)[0]):
+                if near(back(candidate), a) and all(branch(e) for e in eigen(candidate, d)[0]):
                     return candidate
                 return None
             if name in ("matrix_sqrt", "matrix_sqrt_spd"):
                 out = checked(mpmath.sqrtm(a), lambda x: x * x, lambda e: mpmath.re(e) > 0)
-                if out is None:
+                if out is None and vecs is not None:
                     out = checked(vecs * mpmath.diag([mpmath.sqrt(v) for v in vals]) * mpmath.inverse(vecs), lambda x: x * x, lambda e: mpmath.re(e) > 0)
             else:
                 inside = lambda e: abs(mpmath.im(e)) < mpmath.pi - tiny
                 lg = checked(mpmath.logm(a), mpmath.expm, inside)
-                if lg is None:
+                if lg is None and vecs is not None:
                     lg = checked(vecs * mpmath.diag([mpmath.log(v) for v in vals]) * mpmath.inverse(vecs), mpmath.expm, inside)
                 out = lg if lg is None or name in ("matrix_log", "matrix_log_spd") else mpmath.expm(real(twos(groups[2])) * lg)
             if out is None:
