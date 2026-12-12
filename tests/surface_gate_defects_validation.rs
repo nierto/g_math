@@ -686,3 +686,21 @@ fn the_default_rank_threshold_stays_below_the_largest_singular_value() {
     }}; }
     at!(i32, 2); at!(i32, 4); at!(i32, 6); at!(i32, 10); at!(i64, 32); at!(i128, 64);
 }
+
+#[test]
+fn least_squares_refuses_dependent_columns() {
+    use g_math::fixed_point::imperative::derived::least_squares;
+    use g_math::fixed_point::OverflowDetected;
+    // CI seed 48971201299, Q30.2: column 2 is 4/5 of column 1 plus 3/5 of
+    // column 3 (A^T A is singular); the QR form returned (23/4, -7, 22/4).
+    type X = Fixed<i32, 2>;
+    let a: Vec<X> = [1, 2, 2, 3, 3, 1, 2, 1, -1, -2, -1, 1].iter().map(|&r| X::from_raw(r)).collect();
+    let b: Vec<X> = [3, -1, -2, -1].iter().map(|&r| X::from_raw(r)).collect();
+    let got = least_squares(&FixedMatrix::from_slice(4, 3, &a), &FixedVector::from_slice(&b));
+    assert!(matches!(got, Err(OverflowDetected::DivisionByZero)), "{:?}", got.map(|v| v.as_slice().iter().map(|x| x.raw()).collect::<Vec<_>>()));
+    // plainly dependent columns at an ordinary format
+    type Y = Fixed<i64, 32>;
+    let a = FixedMatrix::from_slice(3, 2, &[Y::from_int(1), Y::from_int(2), Y::from_int(2), Y::from_int(4), Y::from_int(3), Y::from_int(6)]);
+    let b = FixedVector::from_slice(&[Y::from_int(1), Y::from_int(1), Y::from_int(1)]);
+    assert!(matches!(least_squares(&a, &b), Err(OverflowDetected::DivisionByZero)));
+}

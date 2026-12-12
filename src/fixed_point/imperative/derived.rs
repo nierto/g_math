@@ -69,8 +69,9 @@ where
 
 /// Least-squares solve: min ||Ax - b||_2, every component correctly rounded
 /// (nearest, ties toward +infinity) for the system as given, through the
-/// normal equations in the exact tree evaluation. A rank-deficient system is
-/// answered by the QR form, as before.
+/// normal equations in the exact tree evaluation. A rank-deficient system
+/// (dependent columns: no unique minimiser) is `Err(DivisionByZero)`, like
+/// [`solve`] on a singular matrix.
 ///
 /// Works for m >= n (overdetermined or square systems).
 pub fn least_squares<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected>
@@ -79,7 +80,7 @@ where
 {
     // The minimiser solves the normal equations (A^T A) x = A^T b, which are
     // rational in the entries: one exact evaluation, every component rounded
-    // once. A rank-deficient or non-deciding system goes to the QR form below.
+    // once. A non-deciding system goes to the QR form below.
     let (m, n) = (a.rows(), a.cols());
     if m >= n && n > 0 && b.len() == m {
         use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
@@ -88,6 +89,9 @@ where
         match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::LeastSquares { a: &aw, b: &bw, m, n }) {
             Ok(v) => return Ok(FixedVector::from_slice(&v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>())),
             Err(MpfErr::Overflow) => return Err(OverflowDetected::TierOverflow),
+            // A^T A proven singular: the columns are dependent and there is no
+            // unique minimiser (the QR form returned whatever its rounding left)
+            Err(MpfErr::Domain) => return Err(OverflowDetected::DivisionByZero),
             Err(_) => {}
         }
     }
