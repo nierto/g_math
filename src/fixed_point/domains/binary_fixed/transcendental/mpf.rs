@@ -258,6 +258,12 @@ fn bnorm(mut m: u128, mut x: i64) -> Bound {
 /// The bound `2^x`.
 pub fn p2(x: i64) -> E { Some(Bound { m: 1, x }) }
 
+/// The bound `m 2^x` (for a backend that reads its own leading bits).
+pub(crate) fn bound(m: u64, x: i64) -> E { Some(bnorm(m as u128, x)) }
+
+/// `a / d` rounded up, for a count `d > 0`.
+pub(crate) fn ediv_count(a: E, d: u64) -> E { ediv(a, d, 0) }
+
 /// `a + b`.
 pub fn sum(a: E, b: E) -> E {
     match (a, b) {
@@ -1447,6 +1453,18 @@ mod timing {
             let x = Mpf::<$C>::from_raw(123456789i64, 27);
             let y = Mpf::<$C>::from_raw(-98765i64, 13);
             eprintln!("-- {} limbs", <$C>::L);
+            // full mantissas that carry a bound, as inside a formula
+            let (fx, fy) = (x.div(Mpf::<$C>::from_int(3)).unwrap(), y.div(Mpf::<$C>::from_int(7)).unwrap());
+            t("add (full, inexact)", 20000, || fx.add(fy));
+            t("mul (full, inexact)", 20000, || fx.mul(fy));
+            t("div (full, inexact)", 20000, || fx.div(fy));
+            t("sqrt (full, inexact)", 5000, || fx.sqrt());
+            t("div_u64 (full)", 20000, || fx.div_u64(7));
+            let (va, vb) = ([fx, fy, fx], [fy, fx, fx]);
+            t("dot of 3 (full)", 20000, || Mpf::<$C>::dot(&va, &vb));
+            let (va, vb) = ([fx, fy, fx, fy, fx, fy, fx, fy], [fy, fx, fx, fy, fy, fx, fx, fy]);
+            t("dot of 8 (full)", 20000, || Mpf::<$C>::dot(&va, &vb));
+            t("neg + half + widen", 20000, || { let v = fx.neg().shl(-1); let e = sum(v.err(), p2(-90)); v.with_err(e) });
             t("add", 20000, || x.add(y));
             t("mul", 20000, || x.mul(y));
             t("div", 20000, || x.div(y));

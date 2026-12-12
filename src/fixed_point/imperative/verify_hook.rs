@@ -67,3 +67,21 @@ pub(crate) fn record_attempt(stage: i8, nanos: u64) {
 pub fn take_attempts() -> Vec<(i8, u64)> {
     ATTEMPTS.with(|v| core::mem::take(&mut *v.borrow_mut()))
 }
+
+/// The operations of the exact evaluation's `Mpf` backend, for the profile
+/// in verify/exact_stages: sums, products, quotients, roots, small
+/// divisions, dot products, dot terms, conversions from a word, roundings.
+pub const MPF_OPS: [&str; 9] = ["add/sub", "mul", "div", "sqrt", "div_small", "dot", "dot terms", "from_word", "round"];
+
+thread_local! {
+    static MPF_COUNTS: RefCell<[u64; 9]> = const { RefCell::new([0; 9]) };
+}
+
+pub(crate) fn count_mpf(op: usize, n: u64) {
+    MPF_COUNTS.with(|c| c.borrow_mut()[op] += n);
+}
+
+/// The operation counts recorded on this thread since the last call.
+pub fn take_mpf_counts() -> [u64; 9] {
+    MPF_COUNTS.with(|c| core::mem::take(&mut *c.borrow_mut()))
+}

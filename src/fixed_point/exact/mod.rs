@@ -8,6 +8,7 @@
 #[cfg(not(feature = "std"))]
 use crate::alloc_prelude::*;
 pub(crate) mod fast;
+mod f128;
 
 use crate::fixed_point::domains::binary_fixed::transcendental::mpf::{p2, sum, Cap, Mpf, MpfErr, C17, C2, C3, C33, C5, C65, C9};
 use crate::fixed_point::fixed_num::FixedNum;
@@ -128,18 +129,26 @@ pub(crate) trait Num<T: FixedNum>: Copy + Sized {
     }
 }
 
+/// Counts one `Mpf` operation for verify/exact_stages (nothing in a released build).
+macro_rules! counted {
+    ($op:expr, $n:expr) => {
+        #[cfg(gmath_verify)]
+        crate::fixed_point::imperative::verify_hook::count_mpf($op, $n as u64);
+    };
+}
+
 impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
-    fn from_word<W: WideInt>(w: W, f: u32) -> R<Self> { Ok(Mpf::<C>::from_raw(w, f)) }
+    fn from_word<W: WideInt>(w: W, f: u32) -> R<Self> { counted!(7, 1); Ok(Mpf::<C>::from_raw(w, f)) }
     fn int(k: i128) -> R<Self> { Ok(Mpf::<C>::from_int(k)) }
     fn pi() -> R<Self> { Ok(Mpf::<C>::pi()) }
     fn euler_gamma() -> R<Self> { Mpf::<C>::euler_gamma() }
     fn neg(self) -> Self { Mpf::neg(self) }
     fn half(self) -> Self { self.shl(-1) }
-    fn add(self, o: Self) -> R<Self> { Ok(Mpf::add(self, o)) }
-    fn sub(self, o: Self) -> R<Self> { Ok(Mpf::sub(self, o)) }
-    fn mul(self, o: Self) -> R<Self> { Ok(Mpf::mul(self, o)) }
-    fn div(self, o: Self) -> R<Self> { Mpf::div(self, o) }
-    fn sqrt(self) -> R<Self> { Mpf::sqrt(self) }
+    fn add(self, o: Self) -> R<Self> { counted!(0, 1); Ok(Mpf::add(self, o)) }
+    fn sub(self, o: Self) -> R<Self> { counted!(0, 1); Ok(Mpf::sub(self, o)) }
+    fn mul(self, o: Self) -> R<Self> { counted!(1, 1); Ok(Mpf::mul(self, o)) }
+    fn div(self, o: Self) -> R<Self> { counted!(2, 1); Mpf::div(self, o) }
+    fn sqrt(self) -> R<Self> { counted!(3, 1); Mpf::sqrt(self) }
     fn exp(self) -> R<Self> { Mpf::exp(self) }
     fn ln(self) -> R<Self> { Mpf::ln(self) }
     fn sin(self) -> R<Self> { Ok(self.sin_cos()?.0) }
@@ -152,12 +161,12 @@ impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
     fn exact_arithmetic() -> bool { true }
     fn widen(self, log2: i64) -> Self { let e = sum(self.err(), p2(log2)); self.with_err(e) }
     fn working_bits() -> i64 { Mpf::<C>::P }
-    fn div_small(self, d: u64) -> R<Self> { Ok(self.div_u64(d)) }
-    fn dot(a: &[Self], b: &[Self]) -> R<Self> { Ok(Mpf::dot(a, b)) }
+    fn div_small(self, d: u64) -> R<Self> { counted!(4, 1); Ok(self.div_u64(d)) }
+    fn dot(a: &[Self], b: &[Self]) -> R<Self> { counted!(5, 1); counted!(6, a.len()); Ok(Mpf::dot(a, b)) }
     fn mag_log2(&self) -> Option<i64> { Mpf::mag_log2(self) }
     fn is_exact(&self) -> bool { Mpf::is_exact(self) }
     fn err_log2(&self) -> Option<i64> { Mpf::err_log2(self) }
-    fn round(&self, tie: bool) -> R<T::Storage> { self.round_to_raw::<T::Storage>(T::FRAC_BITS, tie) }
+    fn round(&self, tie: bool) -> R<T::Storage> { counted!(8, 1); self.round_to_raw::<T::Storage>(T::FRAC_BITS, tie) }
     fn round_int_even(&self, tie: bool) -> R<T::Storage> { self.round_to_raw_mode::<T::Storage>(0, tie, true) }
     fn atan(self) -> R<Self> { Mpf::atan(self) }
     fn asin(self) -> R<Self> { Mpf::asin(self) }
@@ -209,7 +218,8 @@ fn round_all<T: FixedNum, B: Num<T>>(v: R<Vec<B>>, tie: bool) -> R<Vec<T::Storag
     rounded.into_iter().collect()
 }
 
-/// `settle` and the stage that answered: 0 the compute tier, 1 to 7 the `Mpf`
+/// `settle` and the stage that answered: 0 the compute tier, 8 the native
+/// 128-bit floating word of the 32- and 64-bit formats, 1 to 7 the `Mpf`
 /// capacities in order, -1 none (undecided), -2 a domain or overflow answer,
 /// -3 given up (`Unsupported`: the caller's own form answers).
 fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) {
@@ -242,6 +252,16 @@ fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) 
                 Err(x) => return (Err(x), -2),
             }
         };
+    }
+    // The 32- and 64-bit formats: `Mpf`'s first capacity on one native word
+    // (`f128.rs`, stage code 8). It answers with a rounded value or not at
+    // all; `Domain`, `Overflow` and anything it declines are left to `Mpf`.
+    #[cfg(gmath_verify)]
+    let native = std::env::var_os("GMATH_NO_F128").is_none();
+    #[cfg(not(gmath_verify))]
+    let native = true;
+    if bits <= 64 && native {
+        if let Ok(r) = timed!(8, round_all::<T, f128::F128<T>>(g.eval::<f128::F128<T>>(), false)) { return (Ok(r), 8); }
     }
     if bits <= 64 { attempt!(C2, false, 1); }
     if bits <= 128 { attempt!(C3, false, 2); }

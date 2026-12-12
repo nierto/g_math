@@ -21,6 +21,7 @@ macro_rules! suite {
             fn q(a: i32, b: i32) -> X { X::from_int(a) / X::from_int(b) }
             fn probe(name: &str, calls: &mut dyn FnMut(u64)) {
                 let _ = take_attempts();
+                let _ = g_math::fixed_point::imperative::verify_hook::take_mpf_counts();
                 let t0 = Instant::now();
                 let n = 40u64;
                 for i in 0..n { calls(i); }
@@ -36,6 +37,11 @@ macro_rules! suite {
                 let parts: Vec<String> = per.iter().enumerate().filter(|(_, p)| p.0 > 0)
                     .map(|(k, p)| format!("s{}: {}x {}ns", k, p.0 / n.max(1) + u64::from(p.0 % n != 0), p.1 / n)).collect();
                 println!("{:<9} {:<18} total {:>9} ns | in settle {:>9} | settles/call {:>2} | {}", $label, name, total, inside, settles / n, parts.join(", "));
+                if std::env::var_os("GMATH_MPF_COUNTS").is_some() {
+                    let c = g_math::fixed_point::imperative::verify_hook::take_mpf_counts();
+                    let line: Vec<String> = g_math::fixed_point::imperative::verify_hook::MPF_OPS.iter().zip(c.iter()).filter(|(_, v)| **v > 0).map(|(k, v)| format!("{k} {}", v / n)).collect();
+                    println!("          {:<18} Mpf operations per call: {}", "", line.join(", "));
+                }
             }
             pub fn run() {
                 let mut seed = 0x9E3779B97F4A7C15u64;
