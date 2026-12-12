@@ -541,14 +541,18 @@ where
     // (base <= σ_max / 2^(F/2) and the count is a dimension: where the product
     // could leave the format it is above σ_max / 2 anyway)
     let count = m.max(n);
-    if base.raw() > half_max.raw() || (count as u128) > (1u128 << 20) { return half_max; }
+    // The absolute floor stays: a singular value of one quantum is noise
+    // (`convergence_threshold` is at least one quantum).
+    let floor = Fixed::<S, F>::from_raw(S::one());
+    let held = |t: Fixed<S, F>| if t > floor { t } else { floor };
+    if base.raw() > half_max.raw() || (count as u128) > (1u128 << 20) { return held(half_max); }
     let scaled = Fixed::<S, F>::compute_mul_div_int(Fixed::<S, F>::upscale_to_compute(base.raw()), count as i64, 1)
         .ok()
         .and_then(|c| Fixed::<S, F>::downscale_to_storage(c).ok())
         .map(Fixed::<S, F>::from_raw);
     match scaled {
         Some(t) if t < half_max => t,
-        _ => half_max,
+        _ => held(half_max),
     }
 }
 

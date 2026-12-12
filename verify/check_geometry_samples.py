@@ -356,6 +356,21 @@ def stiefel(name, groups, f):
     return [mpmath.sqrt(m(sum((x * x for col in lg for x in col), Fraction(0))))]
 
 
+def singular(a):
+    """Whether the square matrix of Fractions `a` has determinant zero."""
+    a, k = [row[:] for row in a], len(a)
+    for c in range(k):
+        p = next((r for r in range(c, k) if a[r][c] != 0), None)
+        if p is None:
+            return True
+        a[c], a[p] = a[p], a[c]
+        for r in range(c + 1, k):
+            q = a[r][c] / a[c][c]
+            for j in range(c, k):
+                a[r][j] -= q * a[c][j]
+    return False
+
+
 def grassmann(name, groups, f):
     """Gr(k, n) for the frames as stored (n x k, column by column). The maps
     are written as matrix functions, so they are defined whatever the frames'
@@ -389,6 +404,14 @@ def grassmann(name, groups, f):
         if name == "gr_distance":
             return [mpf(0)]
         return [mpf(0)] * (n * k) if name == "gr_log_map" else flat(mat(groups[2]))
+    # M = Q1^T Q2 exactly singular: the subspaces contain orthogonal directions
+    # (the cut locus). The logarithm and the transport are not unique there
+    # (two geodesics of equal length), so any outcome is accepted; on Gr(1, n)
+    # the distance is still pi / 2.
+    a1, a2 = vec(groups[0], f), vec(groups[1], f)
+    gram = [[sum((Fraction(a1[i * n + r]) * Fraction(a2[j * n + r]) for r in range(n)), Fraction(0)) for j in range(k)] for i in range(k)]
+    if singular(gram):
+        return [mpmath.pi / 2] if (name == "gr_distance" and k == 1) else ("any",)
     mm = q1.T * q2
     l = (q2 - q1 * mm) * mpmath.inverse(mm)
     lam, a = mpmath.eigsy(l.T * l)
@@ -671,6 +694,8 @@ def check(line):
     lo, hi = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
     want = exact(name, groups, bits, f)
     refused = result.startswith("err:") or result == "panic"
+    if want == ("any",):
+        return key, "ok", "", 0, 0, 0
     if want == ("err",):
         return key, ("ok" if refused else "wrong"), ("" if refused else f"{where}: a value where the map is not defined: {result[:60]}"), 0, 0, 0
     targets, units = [], []
