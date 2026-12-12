@@ -30,13 +30,13 @@ The last column says what the item does when it cannot return a value: `error` (
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
 | Linear algebra | 4 | 12 | 0 | 13 | 6 | 0 | 4 | 39 |
 | Geometry | 4 | 133 | 0 | 6 | 4 | 105 | 5 | 257 |
-| ODE | 0 | 0 | 0 | 3 | 3 | 3 | 4 | 13 |
+| ODE | 1 | 0 | 0 | 5 | 0 | 3 | 4 | 13 |
 | Tensors | 1 | 4 | 0 | 5 | 4 | 14 | 0 | 28 |
 | Balanced ternary | 22 | 16 | 0 | 0 | 0 | 2 | 15 | 55 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **86** | **364** | **22** | **57** | **24** | **237** | **87** | **877** |
+| **All** | **87** | **364** | **22** | **59** | **21** | **237** | **87** | **877** |
 
 ## Canonical (g_math::canonical)
 
@@ -806,14 +806,14 @@ The last column says what the item does when it cannot return a value: `error` (
 | `OdeSystem` | Type |  |  |  |
 | `ode_fn` | Structural |  |  |  |
 | `OdePoint` | Type |  |  |  |
-| `rk4_step` | Deterministic only | checked against closed forms to a tolerance of a few units or a decimal one | `l2a_ode_validation.rs` |  |
-| `rk4_integrate` | Bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | `ode_compute_state_validation.rs` |  |
-| `rk45_integrate` | Bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | `ode_compute_state_validation.rs` | error |
+| `rk4_step` | Bounded | within 1 unit of the exact value of one step of the scheme; the nearest value on every gated step (0 of 13,554 outputs otherwise) | `verify/src/bin/ode_samples.rs`, `l2a_ode_validation.rs` |  |
+| `rk4_integrate` | Bounded | within 1 unit of the exact value of the discrete scheme the function defines (the state carried exactly, the right-hand side seeing it rounded to storage); measured 0.54 unit at most, about 1 output in 400 not the nearest. `rk4_integrate` converges at fourth order against `expm(A) x0` (error ratio 15.3 to 16.9 between steps 1/8 and 1/16). The scheme's truncation error is the method's, not a rounding claim | `verify/src/bin/ode_samples.rs`, `ode_compute_state_validation.rs` |  |
+| `rk45_integrate` | Bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps (the adaptive step control is not in the exact-rational gate) | `ode_compute_state_validation.rs` | error |
 | `HamiltonianSystem` | Type |  |  |  |
 | `HamiltonianPoint` | Type |  |  |  |
-| `verlet_step` | Deterministic only | checked against closed forms to a tolerance of a few units or a decimal one | `l2a_ode_validation.rs` |  |
-| `verlet_integrate` | Bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | `ode_compute_state_validation.rs` |  |
-| `monitor_invariant` | Deterministic only | checked against closed forms to a tolerance of a few units or a decimal one | `l2a_ode_validation.rs` |  |
+| `verlet_step` | Bounded | within 1 unit of the exact value of one step of the scheme; the nearest value on every gated step (0 of 13,554 outputs otherwise) | `verify/src/bin/ode_samples.rs`, `l2a_ode_validation.rs` |  |
+| `verlet_integrate` | Bounded | within 1 unit of the exact value of the discrete scheme the function defines (the state carried exactly, the right-hand side seeing it rounded to storage); measured 0.54 unit at most, about 1 output in 400 not the nearest. `rk4_integrate` converges at fourth order against `expm(A) x0` (error ratio 15.3 to 16.9 between steps 1/8 and 1/16). The scheme's truncation error is the method's, not a rounding claim | `verify/src/bin/ode_samples.rs`, `ode_compute_state_validation.rs` |  |
+| `monitor_invariant` | Exact | the magnitude of `C(x_i) - C(x_0)` for the values the invariant returns, and its maximum | `verify/src/bin/ode_samples.rs`, `l2a_ode_validation.rs` |  |
 | `OdeFn::eval` | Structural |  |  |  |
 | `Rk45Config::new` | Structural |  |  |  |
 

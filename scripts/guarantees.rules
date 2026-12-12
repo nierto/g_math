@@ -239,8 +239,10 @@ Geometry | PrincipalBundle | verify_cocycle | deterministic | the largest entry 
 # ---------------------------------------------------------------------------
 ODE | - | ode_fn | structural | |
 ODE | * | eval new | structural | |
-ODE | - | rk4_integrate rk45_integrate verlet_integrate | bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps; the scheme's own truncation error is not part of the claim | ode_compute_state_validation.rs
-ODE | - | rk4_step verlet_step monitor_invariant | deterministic | checked against closed forms to a tolerance of a few units or a decimal one | l2a_ode_validation.rs
+ODE | - | rk4_integrate verlet_integrate | bounded | within 1 unit of the exact value of the discrete scheme the function defines (the state carried exactly, the right-hand side seeing it rounded to storage); measured 0.54 unit at most, about 1 output in 400 not the nearest. `rk4_integrate` converges at fourth order against `expm(A) x0` (error ratio 15.3 to 16.9 between steps 1/8 and 1/16). The scheme's truncation error is the method's, not a rounding claim | verify/src/bin/ode_samples.rs ode_compute_state_validation.rs
+ODE | - | rk45_integrate | bounded | within 1 unit of the discrete scheme the function defines, on dyadic inputs and steps (the adaptive step control is not in the exact-rational gate) | ode_compute_state_validation.rs
+ODE | - | rk4_step verlet_step | bounded | within 1 unit of the exact value of one step of the scheme; the nearest value on every gated step (0 of 13,554 outputs otherwise) | verify/src/bin/ode_samples.rs l2a_ode_validation.rs
+ODE | - | monitor_invariant | exact | the magnitude of `C(x_i) - C(x_0)` for the values the invariant returns, and its maximum | verify/src/bin/ode_samples.rs l2a_ode_validation.rs
 Tensors | Tensor | * | structural | |
 Tensors | - | contract outer | rounded | each entry one rounding of its exact sum of products (exact-rational gate on ranks 1 and 2) | verify/src/bin/surface_samples.rs#tensor::contract tensor_validation.rs
 Tensors | - | transpose | structural | permutes entries |

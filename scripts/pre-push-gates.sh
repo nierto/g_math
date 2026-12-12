@@ -56,6 +56,8 @@ gate decimal-pinned   decimal_samples  20261211 2000       -- check_decimal_samp
 gate decimal-fresh    decimal_samples  "$((SEED + 5))" 2000 -- check_decimal_samples.py
 gate ternary-pinned   ternary_samples  20261211 3000       -- check_ternary_samples.py
 gate ternary-fresh    ternary_samples  "$((SEED + 6))" 3000 -- check_ternary_samples.py
+gate ode-pinned       ode_samples      20261212 300        -- check_ode_samples.py
+gate ode-fresh        ode_samples      "$((SEED + 7))" 300 -- check_ode_samples.py
 
 # --- differential against the published releases, six profiles ----------------
 for cfg in "compact" "realtime 10" "realtime 16" "embedded" "balanced" "scientific"; do
