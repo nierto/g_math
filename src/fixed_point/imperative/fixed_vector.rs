@@ -116,13 +116,11 @@ where
         let raw = Fixed::raw_slice(&self.data);
         let sum_sq = kernels::exact_dot::<Fixed<S, F>>(raw, raw).expect("FixedVector::normalize: squared length exceeds the compute tier");
         assert!(!Fixed::<S, F>::compute_is_zero(&sum_sq), "FixedVector::normalize: zero vector");
-        let len = Fixed::<S, F>::sqrt_at_compute_tier(sum_sq);
-        let one = Fixed::<S, F>::one().raw().widen();
+        // every component is the nearest value of v / sqrt(sum_sq): decided by
+        // a guarded quotient, exactly where that is too close to call
+        let (root, is_floor) = kernels::floor_root_compute::<Fixed<S, F>>(sum_sq);
         for v in &mut self.data {
-            // v at 3F over the length at 2F: |v / len| <= 1, never overflows
-            let numer = S::widen_product(Fixed::<S, F>::upscale_to_compute(v.raw()), one);
-            let c = kernels::divide_to_storage_nearest::<Fixed<S, F>>(numer, len).expect("FixedVector::normalize: zero length");
-            *v = Fixed::from_raw(kernels::nearest_ratio_to_root::<Fixed<S, F>>(v.raw(), sum_sq, c));
+            *v = Fixed::from_raw(kernels::ratio_to_root::<Fixed<S, F>>(v.raw(), sum_sq, root, is_floor).expect("FixedVector::normalize: zero length"));
         }
     }
 

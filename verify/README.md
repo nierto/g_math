@@ -243,4 +243,4 @@ fallback has to stay unused.
 ## Speed measurements
 
 - `speedcmp/` (its own crate): nanoseconds per call for about fifty operations at four formats, the published 0.7.8 beside the tree in one process, best of five batches. `cd verify/speedcmp && cargo run --release > speed.tsv`.
-- `src/bin/exact_stages.rs`: where the exact tree evaluation spends its time. For each slow operation it prints the stage attempts of `exact::settle` (0 the compute tier, 1.. the `Mpf` capacities) and their nanoseconds. `GMATH_SKIP_FAST=1` starts at `Mpf` (an experiment switch that exists only under `--cfg gmath_verify`).
+- `src/bin/exact_stages.rs`: where the exact tree evaluation spends its time. For each slow operation it prints the stage attempts of `exact::settle` (0 the compute tier, 1.. the `Mpf` capacities) and their nanoseconds. `GMATH_SKIP_FAST=1` defers the compute tier for every formula and `GMATH_SKIP_FAST=0` for none, overriding `Formula::precision_first` (an experiment switch that exists only under `--cfg gmath_verify`).

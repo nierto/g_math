@@ -400,6 +400,19 @@ where
     fn eval<B: crate::fixed_point::exact::Num<Fixed<S, F>>>(&self) -> Result<Vec<B>, crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr> {
         Ok(tree_eval::<S, F, B>(self.0)?.0)
     }
+    // an expression with a logarithm or a power in it, see `Formula::precision_first`
+    fn precision_first(&self) -> bool { has_logarithm(self.0) }
+}
+
+/// Whether the expression takes a matrix logarithm (`Log`, or `Pow` = exp(p log)).
+fn has_logarithm<T>(expr: &LazyMatrixExpr<T>) -> bool {
+    use LazyMatrixExpr::*;
+    match expr {
+        Log(_) | Pow(..) => true,
+        Literal(_) | Identity(_) => false,
+        Add(l, r) | Sub(l, r) | Mul(l, r) => has_logarithm(l) || has_logarithm(r),
+        ScalarMul(_, m) | Transpose(m) | Negate(m) | Inverse(m) | Exp(m) | Sqrt(m) => has_logarithm(m),
+    }
 }
 
 #[allow(clippy::type_complexity)]

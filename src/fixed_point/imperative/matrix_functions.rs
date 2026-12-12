@@ -651,11 +651,15 @@ pub(crate) mod exact_forms {
     pub(crate) struct Log<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Log<'a, T::Storage> {
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> { log_num::<T, B>(words::<T, B>(self.a)?, self.n) }
+        // a logarithm: roots and a series, see `Formula::precision_first`
+        fn precision_first(&self) -> bool { true }
     }
 
     /// `A^p = exp(p log A)`, row-major.
     pub(crate) struct Pow<'a, S> { pub a: &'a [S], pub p: S, pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Pow<'a, T::Storage> {
+        // a logarithm: roots and a series, see `Formula::precision_first`
+        fn precision_first(&self) -> bool { true }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let n = self.n;
             let p = B::from_word(self.p, T::FRAC_BITS)?;

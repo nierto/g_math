@@ -61,6 +61,50 @@ macro_rules! suite {
                 assert!(d < tol, "{}: got {}, expected {}, diff={} ({} raw units)", name, got, exp, d, d.raw());
             }
 
+            /// The imperative fused pairs against the single functions (which the
+            /// sampled gate holds to the nearest value): bit for bit, on words of
+            /// every size, around zero and around the multiples of pi / 2.
+            #[test]
+            fn imperative_pairs_equal_the_single_functions() {
+                use g_math::fixed_point::WideInt;
+                type S = <FixedPoint as g_math::fixed_point::FixedNum>::Storage;
+                let mut seed = 0x1357_9BDF_0246_8ACEu64 ^ ((FRAC_BITS as u64) << 24) ^ BITS as u64;
+                let mut next = move || { seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27; seed.wrapping_mul(0x2545_F491_4F6C_DD1D) };
+                let one = <S as WideInt>::one();
+                let mut word = |bits: u32| -> S {
+                    let mut w = one;
+                    for _ in 1..bits { w = w.shl_bits(1); if next() & 1 == 1 { w = w + one; } }
+                    w
+                };
+                let half_pi = FixedPoint::from_str("1.5707963267948966192313216916397514420985846996875529104874722961");
+                let (mut trig, mut hyp, mut differ) = (0u32, 0u32, Vec::new());
+                for i in 0..6000u32 {
+                    let bits = 1 + (i * 7919 % (BITS - 1));
+                    let mut x = FixedPoint::from_raw(word(bits));
+                    if i % 5 == 0 {
+                        // a few units from a multiple of pi / 2 (where one of the pair is near zero)
+                        let k = (i / 5 % 9) as i32;
+                        if let (Ok(m), Ok(kk)) = (FixedPoint::try_from_int(k), FixedPoint::try_from_int(1)) {
+                            if let Ok(base) = half_pi.try_mul(m) { x = base + FixedPoint::from_raw(word(1 + i % 6)) - kk + kk; }
+                        }
+                    }
+                    for x in [x, -x] {
+                        match (x.try_sincos(), x.try_sin(), x.try_cos()) {
+                            (Ok((s, c)), Ok(s1), Ok(c1)) => { trig += 1; if (s.raw(), c.raw()) != (s1.raw(), c1.raw()) { differ.push(format!("sincos raw {:?}: pair ({:?}, {:?}), single ({:?}, {:?})", x.raw(), s.raw(), c.raw(), s1.raw(), c1.raw())); } }
+                            (Err(_), a, b) => { if a.is_ok() && b.is_ok() { differ.push(format!("sincos raw {:?}: pair refuses, singles return", x.raw())); } }
+                            (Ok(_), a, b) => differ.push(format!("sincos raw {:?}: pair returns, single refuses ({} {})", x.raw(), a.is_ok(), b.is_ok())),
+                        }
+                        match (x.try_sinhcosh(), x.try_sinh(), x.try_cosh()) {
+                            (Ok((s, c)), Ok(s1), Ok(c1)) => { hyp += 1; if (s.raw(), c.raw()) != (s1.raw(), c1.raw()) { differ.push(format!("sinhcosh raw {:?}: pair ({:?}, {:?}), single ({:?}, {:?})", x.raw(), s.raw(), c.raw(), s1.raw(), c1.raw())); } }
+                            (Err(_), a, b) => { if a.is_ok() && b.is_ok() { differ.push(format!("sinhcosh raw {:?}: pair refuses, singles return", x.raw())); } }
+                            (Ok(_), a, b) => differ.push(format!("sinhcosh raw {:?}: pair returns, single refuses ({} {})", x.raw(), a.is_ok(), b.is_ok())),
+                        }
+                    }
+                }
+                assert!(differ.is_empty(), "{} differ (of {trig} trig, {hyp} hyperbolic): {:#?}", differ.len(), &differ[..differ.len().min(8)]);
+                assert!(trig > 10_000 && hyp > 500, "{trig} trig and {hyp} hyperbolic pairs compared");
+            }
+
             /// The pair evaluators against the separate functions, which the
             /// sampled gates hold to the nearest value: every pair must be those two
             /// results bit for bit, in the default mode and in an explicit one.

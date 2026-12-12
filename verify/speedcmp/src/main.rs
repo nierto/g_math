@@ -118,6 +118,11 @@ macro_rules! side {
                 let lx = gmath_parse::<X>("0.459459459").unwrap();
                 out.push(("evaluate sin", time(500, || { black_box(evaluate(&lx.clone().sin()).is_ok()); })));
                 out.push(("evaluate_sincos", time(500, || { black_box(evaluate_sincos(black_box(&lx)).is_ok()); })));
+                // an operand in the binary domain (an integer literal)
+                let li = gmath_parse::<X>("2").unwrap();
+                out.push(("evaluate sin(2)", time(500, || { black_box(evaluate(&li.clone().sin()).is_ok()); })));
+                out.push(("evaluate exp(2)", time(500, || { black_box(evaluate(&li.clone().exp()).is_ok()); })));
+                out.push(("evaluate_sincos(2)", time(500, || { black_box(evaluate_sincos(black_box(&li)).is_ok()); })));
                 let chain = || LazyMatrixExpr::from(bmat.clone()).exp() * LazyMatrixExpr::from(spdm.clone());
                 out.push(("evaluate_matrix exp(A)B", time(30, || { black_box(evaluate_matrix(&chain()).is_ok()); })));
                 out

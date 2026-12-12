@@ -5,10 +5,10 @@
 //!
 //! Usage: `exact_stages`
 
-use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, matrix_log, matrix_sqrt};
+use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, matrix_log, matrix_pow, matrix_sqrt};
 use g_math::fixed_point::imperative::derived;
-use g_math::fixed_point::imperative::lie_group::SOn;
-use g_math::fixed_point::imperative::manifold::{Grassmannian, Manifold, SPDManifold};
+use g_math::fixed_point::imperative::lie_group::{GLn, SOn};
+use g_math::fixed_point::imperative::manifold::{Grassmannian, Manifold, SPDManifold, StiefelManifold};
 use g_math::fixed_point::imperative::verify_hook::take_attempts;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, I256};
 use std::time::Instant;
@@ -50,20 +50,42 @@ macro_rules! suite {
                 let spd = SPDManifold { n: 3 };
                 probe("SPD exp_map 3", &mut |i| { let b = &mats[i as usize]; let _ = spd.exp_map(&pack(&spds[i as usize]), &pack(&(b + &b.transpose()))); });
                 probe("SPD log_map 3", &mut |i| { let _ = spd.log_map(&pack(&spds[i as usize]), &pack(&spds[(i as usize + 1) % 40])); });
+                probe("SPD distance 3", &mut |i| { let _ = spd.distance(&pack(&spds[i as usize]), &pack(&spds[(i as usize + 1) % 40])); });
+                probe("SPD transport 3", &mut |i| { let b = &mats[i as usize]; let _ = spd.parallel_transport(&pack(&spds[i as usize]), &pack(&spds[(i as usize + 1) % 40]), &pack(&(b + &b.transpose()))); });
+                probe("matrix_pow 3", &mut |i| { let _ = matrix_pow(&spds[i as usize], q(1, 3)); });
                 let so = SOn { n: 3 };
                 let vs: Vec<FixedVector<X>> = (0..41).map(|_| FixedVector::from_slice(&small(3))).collect();
                 probe("SOn log_map 3", &mut |i| { let _ = Manifold::<X>::log_map(&so, &vs[i as usize], &vs[i as usize + 1]); });
+                probe("SOn exp_map 3", &mut |i| { let _ = Manifold::<X>::exp_map(&so, &vs[i as usize], &vs[i as usize + 1]); });
+                probe("SOn distance 3", &mut |i| { let _ = Manifold::<X>::distance(&so, &vs[i as usize], &vs[i as usize + 1]); });
+                probe("SOn transport 3", &mut |i| { let _ = Manifold::<X>::parallel_transport(&so, &vs[i as usize], &vs[i as usize + 1], &vs[i as usize]); });
+                let gl = GLn { n: 3 };
+                let gs: Vec<FixedVector<X>> = (0..41).map(|_| FixedVector::from_slice(&small(9))).collect();
+                probe("GLn log_map 3", &mut |i| { let _ = Manifold::<X>::log_map(&gl, &gs[i as usize], &gs[i as usize + 1]); });
+                probe("GLn exp_map 3", &mut |i| { let _ = Manifold::<X>::exp_map(&gl, &gs[i as usize], &gs[i as usize + 1]); });
                 let (zero, one) = (X::from_int(0), X::from_int(1));
                 let frame = FixedVector::from_slice(&[one, zero, zero, zero, zero, zero, one, zero, zero, zero]);
                 let gr = Grassmannian { k: 2, n: 5 };
                 let fars: Vec<FixedVector<X>> = (0..40).map(|_| { let s = small(6); gr.exp_map(&frame, &FixedVector::from_slice(&[zero, zero, s[0], s[1], s[2], zero, zero, s[3], s[4], s[5]])).unwrap() }).collect();
                 probe("Gr(2,5) log_map", &mut |i| { let _ = gr.log_map(&frame, &fars[i as usize]); });
                 probe("Gr(2,5) distance", &mut |i| { let _ = gr.distance(&frame, &fars[i as usize]); });
+                let tangs: Vec<FixedVector<X>> = (0..40).map(|_| { let s = small(6); FixedVector::from_slice(&[zero, zero, s[0], s[1], s[2], zero, zero, s[3], s[4], s[5]]) }).collect();
+                probe("Gr(2,5) exp_map", &mut |i| { let _ = gr.exp_map(&frame, &tangs[i as usize]); });
+                probe("Gr(2,5) transport", &mut |i| { let _ = gr.parallel_transport(&frame, &fars[i as usize], &tangs[i as usize]); });
+                let st = StiefelManifold { k: 2, n: 5 };
+                probe("St(2,5) exp_map", &mut |i| { let _ = st.exp_map(&frame, &tangs[i as usize]); });
+                probe("St(2,5) log_map", &mut |i| { let _ = st.log_map(&frame, &fars[i as usize]); });
                 let big: Vec<FixedMatrix<X>> = (0..40).map(|_| { let mut e = small(64); for i in 0..8 { e[i * 8 + i] = e[i * 8 + i] + X::from_int(2); } FixedMatrix::from_slice(8, 8, &e) }).collect();
                 let rhs = FixedVector::from_slice(&small(8));
                 probe("solve 8", &mut |i| { let _ = derived::solve(&big[i as usize], &rhs); });
                 probe("determinant 8", &mut |i| { let _ = derived::determinant(&big[i as usize]); });
                 probe("cond_1 8", &mut |i| { let _ = derived::condition_number_1(&big[i as usize]); });
+                probe("inverse 8", &mut |i| { let _ = derived::inverse(&big[i as usize]); });
+                let four: Vec<FixedMatrix<X>> = (0..40).map(|_| { let mut e = small(16); for i in 0..4 { e[i * 4 + i] = e[i * 4 + i] + X::from_int(2); } FixedMatrix::from_slice(4, 4, &e) }).collect();
+                probe("determinant 4", &mut |i| { let _ = derived::determinant(&four[i as usize]); });
+                probe("cond_1 4", &mut |i| { let _ = derived::condition_number_1(&four[i as usize]); });
+                let tall: Vec<FixedMatrix<X>> = (0..40).map(|_| { let mut e = small(24); for i in 0..4 { e[i * 4 + i] = e[i * 4 + i] + X::from_int(2); } FixedMatrix::from_slice(6, 4, &e) }).collect();
+                probe("pseudoinverse 6x4", &mut |i| { let _ = derived::pseudoinverse(&tall[i as usize]); });
                 let v64: Vec<FixedVector<X>> = (0..40).map(|_| FixedVector::from_slice(&small(64))).collect();
                 probe("normalized 64", &mut |i| { let _ = v64[i as usize].normalized(); });
             }

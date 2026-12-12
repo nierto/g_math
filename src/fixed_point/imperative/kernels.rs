@@ -679,6 +679,56 @@ pub(crate) fn nearest_ratio_to_root<T: FixedNum>(v: T::Storage, n: Compute<T>, c
     c
 }
 
+/// Guard bits of [`ratio_to_root`]'s quotient.
+const RATIO_GUARD: u32 = 8;
+
+/// The compute-tier root `r` of a positive compute value `n` (both at `2F`
+/// fraction bits, so `r ~ sqrt(n 2^(2F))`), corrected toward the floor, and
+/// whether `r^2 <= n 2^(2F) < (r + 1)^2` was reached (checked exactly on the
+/// accumulator; a few steps suffice for an engine within units of the root,
+/// and `false` only says the guard may not be used).
+pub(crate) fn floor_root_compute<T: FixedNum>(n: Compute<T>) -> (Compute<T>, bool) {
+    let one = Compute::<T>::one();
+    let sq = |r: Compute<T>| <T::Storage as Storage>::widen_product(r, r);
+    let target = <T::Storage as Storage>::widen_compute(n).shl_bits(2 * T::FRAC_BITS);
+    let mut r = T::sqrt_at_compute_tier(n);
+    for _ in 0..16 {
+        if r.is_negative() { return (r, false); }
+        if sq(r) > target { r = r - one; } else if sq(r + one) <= target { r = r + one; } else { return (r, true); }
+    }
+    (r, false)
+}
+
+/// `v / sqrt(n)` in storage units, correctly rounded (nearest, ties toward
+/// +infinity): `v` a storage raw, `n` a positive sum of squares of storage
+/// raws (compute word) with `|v|^2 <= n`, `root` and `is_floor` from
+/// [`floor_root_compute`].
+///
+/// The quotient `v 2^(2F + 8) / root` carries eight guard bits. Its distance
+/// from the true ratio is below one guard unit once `root >= 2^(F + 9)`:
+/// half a unit from its own rounding, and `|q| / root <= 2^(F + 8) / root <=
+/// 1/2` from the root being up to one compute unit short. A quotient at
+/// least two guard units from a rounding boundary therefore decides the
+/// nearest value; one nearer (about 1 component in 64), or a short vector,
+/// is decided exactly by [`nearest_ratio_to_root`].
+pub(crate) fn ratio_to_root<T: FixedNum>(v: T::Storage, n: Compute<T>, root: Compute<T>, is_floor: bool) -> Result<T::Storage, OverflowDetected> {
+    let one = Compute::<T>::one().shl_bits(T::FRAC_BITS);
+    // v at 3F over the root at 2F: |v / root| <= 1 (+ rounding), never overflows
+    let numer = <T::Storage as Storage>::widen_product(T::upscale_to_compute(v), one);
+    if is_floor && root.magnitude_bit_length() > T::FRAC_BITS + RATIO_GUARD + 1 {
+        let q = divide_nearest::<T>(numer.shl_bits(RATIO_GUARD), root)?;
+        let half = Orient::<T>::one().shl_bits(RATIO_GUARD - 1);
+        let shifted = q + half;
+        // (q + 1/2 unit) mod one storage unit: 0 is a rounding boundary
+        let low = shifted.word(0) & ((1u64 << RATIO_GUARD) - 1);
+        if low >= 2 && low <= (1u64 << RATIO_GUARD) - 2 {
+            return T::Storage::narrow_orient(shifted.shr_bits(RATIO_GUARD)).ok_or(OverflowDetected::TierOverflow);
+        }
+    }
+    let c = divide_to_storage_nearest::<T>(numer, root)?;
+    Ok(nearest_ratio_to_root::<T>(v, n, c))
+}
+
 /// `1 / sqrt(x)` to storage for a positive compute-tier value `x`.
 ///
 /// The radicand is first scaled by an even power of two to the top of the
@@ -873,5 +923,88 @@ mod narrowing_tests {
         check::<i128, 64>();
         check::<I256, 128>();
         check::<I512, 256>();
+    }
+}
+
+#[cfg(test)]
+mod ratio_to_root_tests {
+    //! The guarded quotient of `ratio_to_root` against the exact decision
+    //! alone, bit for bit: random vectors, short vectors (guard not used),
+    //! and components placed next to rounding boundaries.
+    use super::*;
+    use crate::fixed_point::{I256, I512};
+
+    fn exact_only<T: FixedNum>(v: T::Storage, n: Compute<T>, root: Compute<T>) -> T::Storage {
+        let numer = <T::Storage as Storage>::widen_product(T::upscale_to_compute(v), Compute::<T>::one().shl_bits(T::FRAC_BITS));
+        nearest_ratio_to_root::<T>(v, n, divide_to_storage_nearest::<T>(numer, root).unwrap())
+    }
+
+    fn run<S: Storage, const F: u32>() -> (u32, u32)
+    where
+        Fixed<S, F>: FixedNum<Storage = S>,
+    {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64 ^ (F as u64) << 32 ^ S::BITS as u64;
+        let mut next = move || { seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27; seed.wrapping_mul(0x2545_F491_4F6C_DD1D) };
+        let (mut checked, mut guarded) = (0u32, 0u32);
+        for round in 0..400u32 {
+            let len = 1 + (next() % 7) as usize;
+            // magnitudes from a few units up to about 2^(W/2 - 2): the sum of squares stays in the compute word
+            let top = 2 + (next() % (S::BITS as u64 / 2 - 3)) as u32;
+            let raws: Vec<S> = (0..len).map(|i| {
+                // a positive magnitude of `top` random bits, built bit by bit
+                let mut m = S::one();
+                for _ in 1..top { m = m.shl_bits(1); if next() & 1 == 1 { m = m + S::one(); } }
+                // every eighth round: tiny components (the guard must not be taken)
+                let m = if round % 8 == 0 { m.shr_bits(top.saturating_sub(3)) } else { m };
+                if (round + i as u32) % 2 == 0 { m } else { -m }
+            }).collect();
+            let n = exact_dot::<Fixed<S, F>>(&raws, &raws).unwrap();
+            if Fixed::<S, F>::compute_is_zero(&n) { continue; }
+            let (root, is_floor) = floor_root_compute::<Fixed<S, F>>(n);
+            assert!(is_floor, "the engine's root is within the correction steps");
+            let wide = |r: Compute<Fixed<S, F>>| S::widen_product(r, r);
+            let scaled = S::widen_compute(n).shl_bits(2 * F);
+            assert!(wide(root) <= scaled && wide(root + Compute::<Fixed<S, F>>::one()) > scaled);
+            if root.magnitude_bit_length() > F + RATIO_GUARD + 1 { guarded += 1; }
+            for &v in &raws {
+                assert_eq!(ratio_to_root::<Fixed<S, F>>(v, n, root, is_floor).unwrap(), exact_only::<Fixed<S, F>>(v, n, root), "W = {}, F = {F}, round {round}", S::BITS);
+                assert_eq!(ratio_to_root::<Fixed<S, F>>(v, n, root, false).unwrap(), exact_only::<Fixed<S, F>>(v, n, root));
+                checked += 1;
+            }
+        }
+        (checked, guarded)
+    }
+
+    #[test]
+    fn the_guarded_quotient_equals_the_exact_decision() {
+        let mut total = (0u32, 0u32);
+        macro_rules! at { ($S:ty, $F:literal) => {{ let (c, g) = run::<$S, $F>(); assert!(c > 500); total.0 += c; total.1 += g; }}; }
+        at!(i32, 2); at!(i32, 10); at!(i32, 16); at!(i32, 24); at!(i32, 30);
+        at!(i64, 32); at!(i128, 64); at!(I256, 128); at!(I512, 256);
+        assert!(total.1 > 1000, "the guard was reachable on {} of the vectors", total.1);
+    }
+
+    /// Components whose ratio sits within a guard unit of a rounding boundary.
+    /// With a dominant component of 4 the length is just above 4, so
+    /// `v = 4 k + 2` units gives a ratio a hair below `k + 1/2`: the nearest
+    /// value is `k`, and a quotient taken at face value (or a tie rule) says
+    /// `k + 1`. Negative components mirror it.
+    #[test]
+    fn near_boundary_ratios_are_decided_exactly() {
+        type X = Fixed<i64, 32>;
+        let big: i64 = 4 << 32;
+        let mut near = 0u32;
+        for k in 1..4000i64 {
+            for v in [4 * k + 2, -(4 * k + 2)] {
+                let raws = [big, v];
+                let n = exact_dot::<X>(&raws, &raws).unwrap();
+                let (root, is_floor) = floor_root_compute::<X>(n);
+                let got = ratio_to_root::<X>(v, n, root, is_floor).unwrap();
+                assert_eq!(got, exact_only::<X>(v, n, root), "v = {v}");
+                assert_eq!(got, if v > 0 { k } else { -k }, "v = {v}: the ratio is just inside |k + 1/2|");
+                near += 1;
+            }
+        }
+        assert!(near == 7998);
     }
 }

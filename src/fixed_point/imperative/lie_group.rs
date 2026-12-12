@@ -1570,6 +1570,9 @@ pub(crate) mod exact_forms {
         pub map: GroupMap, pub orthogonal: bool, pub project: Project, pub pick: &'a [(usize, usize)],
     }
     impl<'a, T: FixedNum> Formula<T> for Group<'a, T::Storage> {
+        // every map but the (rational) adjoint goes through a matrix
+        // logarithm, see `Formula::precision_first`
+        fn precision_first(&self) -> bool { self.map != GroupMap::Adjoint }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             use crate::fixed_point::imperative::derived::exact_forms::{solve, words};
             use crate::fixed_point::imperative::matrix_functions::exact_forms::{exp_num, identity, log_num, mat_mul, norm_below};

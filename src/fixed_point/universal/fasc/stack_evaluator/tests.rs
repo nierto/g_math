@@ -1440,6 +1440,67 @@ macro_rules! suite {
             }
             });
 
+            /// `evaluate` and the pair evaluators answer one function of a stored
+            /// binary value directly; the full evaluation (compute tier, then
+            /// settling) must give the same `StackValue`, value or error, in every
+            /// mode, for literals of every kind and for raw words at the edges.
+            #[test]
+            fn the_direct_answer_equals_the_full_evaluation() {
+                use crate::fixed_point::width::WideInt;
+                let unary: [(&str, fn(LazyExpr<FixedPoint>) -> LazyExpr<FixedPoint>); 15] = [
+                    ("exp", |e| e.exp()), ("ln", |e| e.ln()), ("sqrt", |e| e.sqrt()), ("sin", |e| e.sin()), ("cos", |e| e.cos()),
+                    ("tan", |e| e.tan()), ("atan", |e| e.atan()), ("asin", |e| e.asin()), ("acos", |e| e.acos()), ("sinh", |e| e.sinh()),
+                    ("cosh", |e| e.cosh()), ("tanh", |e| e.tanh()), ("asinh", |e| e.asinh()), ("acosh", |e| e.acosh()), ("atanh", |e| e.atanh()),
+                ];
+                let literals = ["0", "1", "-1", "2", "-3", "100", "0.5", "-0.5", "0.459459459", "3.7", "-2.25", "0.001", "1/3", "-7/5", "0x1", "0b1", "1.5", "0.25", "0.999999", "12.75"];
+                let mut seed = 0x243F_6A88_85A3_08D3u64 ^ ((FRAC_BITS as u64) << 20) ^ BITS as u64;
+                let mut next = move || { seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27; seed.wrapping_mul(0x2545_F491_4F6C_DD1D) };
+                let one = <BinaryStorage as WideInt>::one();
+                let mut raws: Vec<BinaryStorage> = vec![<BinaryStorage as WideInt>::ZERO, one, -one, (one.shl_bits(BITS - 2) - one) + one.shl_bits(BITS - 2), one.shl_bits(BITS - 1), one.shl_bits(FRAC_BITS), -(one.shl_bits(FRAC_BITS))];
+                for _ in 0..24 {
+                    // a random word of a random size
+                    let bits = 1 + (next() % (BITS as u64 - 1)) as u32;
+                    let mut w = one;
+                    for _ in 1..bits { w = w.shl_bits(1); if next() & 1 == 1 { w = w + one; } }
+                    raws.push(if next() & 1 == 1 { w } else { -w });
+                }
+                let (mut compared, mut direct) = (0u32, 0u32);
+                let mut mismatches: Vec<String> = Vec::new();
+                for compute in ["auto", "binary", "decimal"] {
+                    for output in ["auto", "binary", "decimal"] {
+                        let mode = GmathMode::from_str(&format!("{compute}:{output}")).unwrap();
+                        let mut operands: Vec<(String, LazyExpr<FixedPoint>)> = Vec::new();
+                        for l in literals {
+                            if let Ok(e) = gmath_parse_in::<FixedPoint>(l, mode) { operands.push((l.to_string(), e)); }
+                            operands.push((format!("literal {l}"), gmath(l)));
+                        }
+                        for (i, &r) in raws.iter().enumerate() {
+                            operands.push((format!("raw #{i}"), LazyExpr::Value(Box::new(StackValue::Binary(<FixedPoint as crate::fixed_point::fixed_num::FixedNum>::STORAGE_TIER, r, CompactShadow::None)))));
+                        }
+                        for (label, x) in &operands {
+                            for (name, f) in &unary {
+                                let tree = f(x.clone());
+                                let (fast, full, took) = with_evaluator_in(mode, |ev: &mut StackEvaluator<FixedPoint>| {
+                                    ev.reset();
+                                    let took = settle_directly(ev, &tree).is_some();
+                                    (evaluate_on(ev, &tree), evaluate_in_full(ev, &tree), took)
+                                });
+                                if format!("{fast:?}") != format!("{full:?}") { mismatches.push(format!("{name}({label}) in {compute}:{output}: direct {fast:?}, full {full:?}")); }
+                                compared += 1;
+                                direct += took as u32;
+                            }
+                            let (fast, full) = with_evaluator_in(mode, |ev: &mut StackEvaluator<FixedPoint>| (sincos_on(ev, x), sincos_in_full(ev, x)));
+                            assert_eq!(format!("{fast:?}"), format!("{full:?}"), "sincos({label}) in {compute}:{output}");
+                            let (fast, full) = with_evaluator_in(mode, |ev: &mut StackEvaluator<FixedPoint>| (sinhcosh_on(ev, x), sinhcosh_in_full(ev, x)));
+                            assert_eq!(format!("{fast:?}"), format!("{full:?}"), "sinhcosh({label}) in {compute}:{output}");
+                            compared += 2;
+                        }
+                    }
+                }
+                assert!(mismatches.is_empty(), "{} of {compared} differ, e.g. {:#?}", mismatches.len(), &mismatches[..mismatches.len().min(12)]);
+                assert!(compared > 5000 && direct > 500, "{direct} direct answers in {compared} comparisons");
+            }
+
         }
     };
 }

@@ -110,6 +110,21 @@ pub trait FascFormat: FixedNum + 'static {
     /// atan2(0, 0)).
     #[doc(hidden)]
     fn settled_function(op: SettledOp, x: Self::Storage, y: Self::Storage) -> Option<Result<Self::Storage, OverflowDetected>>;
+    /// The imperative fused pair, each output correctly rounded: `(sin, cos)`
+    /// or, with `hyperbolic`, `(sinh, cosh)` of a storage value, from one
+    /// shared compute-tier evaluation.
+    #[doc(hidden)]
+    fn settled_pair(hyperbolic: bool, x: Self::Storage) -> Result<(Self::Storage, Self::Storage), OverflowDetected>;
+}
+
+/// `settled_pair` for every format.
+fn settled_two<S: crate::fixed_point::width::Storage, const F: u32>(hyperbolic: bool, x: S) -> Result<(S, S), OverflowDetected>
+where
+    Fixed<S, F>: FascFormat + FixedNum<Storage = S>,
+{
+    let a = Fixed::<S, F>::from_raw(x);
+    let (p, q) = if hyperbolic { a.try_sinhcosh()? } else { a.try_sincos()? };
+    Ok((p.raw(), q.raw()))
 }
 
 /// The transcendentals the canonical evaluator hands to the imperative
@@ -156,6 +171,10 @@ impl<const F: u32> FascFormat for Fixed<i32, F> {
     #[inline]
     fn settled_function(op: SettledOp, x: Self::Storage, y: Self::Storage) -> Option<Result<Self::Storage, OverflowDetected>> {
         settled::<i32, F>(op, x, y)
+    }
+    #[inline]
+    fn settled_pair(hyperbolic: bool, x: Self::Storage) -> Result<(Self::Storage, Self::Storage), OverflowDetected> {
+        settled_two::<i32, F>(hyperbolic, x)
     }
     const DECIMAL_DP_PROMOTION_THRESHOLD: u16 = Self::MAX_DECIMAL_DIGITS as u16;
     const DECIMAL_COMPUTE_DP: u8 = 9;
@@ -656,6 +675,10 @@ impl<const F: u32> FascFormat for Fixed<i64, F> {
     fn settled_function(op: SettledOp, x: Self::Storage, y: Self::Storage) -> Option<Result<Self::Storage, OverflowDetected>> {
         settled::<i64, F>(op, x, y)
     }
+    #[inline]
+    fn settled_pair(hyperbolic: bool, x: Self::Storage) -> Result<(Self::Storage, Self::Storage), OverflowDetected> {
+        settled_two::<i64, F>(hyperbolic, x)
+    }
     const DECIMAL_DP_PROMOTION_THRESHOLD: u16 = 9;
     const DECIMAL_COMPUTE_DP: u8 = 19;
     const DECIMAL_STORAGE_MAX_DP: u8 = 9;
@@ -1147,6 +1170,10 @@ impl FascFormat for Fixed<i128, 64> {
     #[inline]
     fn settled_function(op: SettledOp, x: Self::Storage, y: Self::Storage) -> Option<Result<Self::Storage, OverflowDetected>> {
         settled::<i128, 64>(op, x, y)
+    }
+    #[inline]
+    fn settled_pair(hyperbolic: bool, x: Self::Storage) -> Result<(Self::Storage, Self::Storage), OverflowDetected> {
+        settled_two::<i128, 64>(hyperbolic, x)
     }
     const DECIMAL_DP_PROMOTION_THRESHOLD: u16 = 18;
     const DECIMAL_COMPUTE_DP: u8 = 38;
@@ -1648,6 +1675,10 @@ impl FascFormat for Fixed<I256, 128> {
     #[inline]
     fn settled_function(op: SettledOp, x: Self::Storage, y: Self::Storage) -> Option<Result<Self::Storage, OverflowDetected>> {
         settled::<I256, 128>(op, x, y)
+    }
+    #[inline]
+    fn settled_pair(hyperbolic: bool, x: Self::Storage) -> Result<(Self::Storage, Self::Storage), OverflowDetected> {
+        settled_two::<I256, 128>(hyperbolic, x)
     }
     const DECIMAL_DP_PROMOTION_THRESHOLD: u16 = 38;
     const DECIMAL_COMPUTE_DP: u8 = 77;
@@ -2177,6 +2208,10 @@ impl FascFormat for Fixed<I512, 256> {
     #[inline]
     fn settled_function(op: SettledOp, x: Self::Storage, y: Self::Storage) -> Option<Result<Self::Storage, OverflowDetected>> {
         settled::<I512, 256>(op, x, y)
+    }
+    #[inline]
+    fn settled_pair(hyperbolic: bool, x: Self::Storage) -> Result<(Self::Storage, Self::Storage), OverflowDetected> {
+        settled_two::<I512, 256>(hyperbolic, x)
     }
     const DECIMAL_DP_PROMOTION_THRESHOLD: u16 = 76;
     const DECIMAL_COMPUTE_DP: u8 = 154;

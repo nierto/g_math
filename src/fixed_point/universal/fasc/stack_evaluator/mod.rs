@@ -666,6 +666,17 @@ pub fn evaluate_in<T: FascFormat>(expr: &LazyExpr<T>, mode: GmathMode) -> Result
 
 fn evaluate_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<StackValue<T>, OverflowDetected> {
     evaluator.reset();
+    if let Some(settled) = settle_directly(evaluator, expr) {
+        return evaluator.apply_output_mode(settled);
+    }
+    evaluate_in_full(evaluator, expr)
+}
+
+/// The whole evaluation: the tree at the compute tier, then [`settle_tree`].
+/// [`evaluate_on`] answers the commonest tree before this (see
+/// [`settle_directly`]) and returns the same value.
+fn evaluate_in_full<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<StackValue<T>, OverflowDetected> {
+    evaluator.reset();
     let materialized = evaluator.evaluate(expr).and_then(|r| evaluator.materialize_compute(r));
     let materialized = settle_tree(evaluator, expr, materialized)?;
     evaluator.apply_output_mode(materialized)
@@ -755,6 +766,58 @@ fn settle_tree<T: FascFormat>(
     }
 }
 
+/// One unary transcendental of a stored binary value at the storage tier,
+/// answered by the imperative function alone.
+///
+/// [`settle_tree`] replaces the evaluator's compute-tier result of such a tree
+/// by exactly this value ([`settle_single_function`]): the result's tier is
+/// the storage tier and its shadow empty whether the compute-tier evaluation
+/// returned a value or an error, so that evaluation is work whose result is
+/// discarded (11.8 us against 0.7 us for `sin` at Q64.64). `None` wherever
+/// the full path could differ: another operand kind or tier, a function of
+/// two arguments, or a call the imperative function does not decide.
+/// `tests::the_direct_answer_equals_the_full_evaluation` holds the two paths
+/// to the same `StackValue`.
+fn settle_directly<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Option<StackValue<T>> {
+    use format::SettledOp as Op;
+    let (op, a): (Op, &LazyExpr<T>) = match expr {
+        LazyExpr::Exp(a) => (Op::Exp, a), LazyExpr::Ln(a) => (Op::Ln, a), LazyExpr::Sqrt(a) => (Op::Sqrt, a),
+        LazyExpr::Sin(a) => (Op::Sin, a), LazyExpr::Cos(a) => (Op::Cos, a), LazyExpr::Tan(a) => (Op::Tan, a),
+        LazyExpr::Atan(a) => (Op::Atan, a), LazyExpr::Asin(a) => (Op::Asin, a), LazyExpr::Acos(a) => (Op::Acos, a),
+        LazyExpr::Sinh(a) => (Op::Sinh, a), LazyExpr::Cosh(a) => (Op::Cosh, a),
+        LazyExpr::Asinh(a) => (Op::Asinh, a), LazyExpr::Acosh(a) => (Op::Acosh, a), LazyExpr::Atanh(a) => (Op::Atanh, a),
+        // not tanh: where it saturates the evaluator's result carries the
+        // shadow of an exact 1, which only the full evaluation produces
+        _ => return None,
+    };
+    if !matches!(a, LazyExpr::Value(_) | LazyExpr::Literal(_)) { return None; }
+    let x = match evaluator.evaluate(a).ok()? {
+        StackValue::<T>::Binary(tier, raw, _) if tier == T::STORAGE_TIER => raw,
+        _ => return None,
+    };
+    match T::settled_function(op, x, <T::Storage as crate::fixed_point::width::WideInt>::ZERO) {
+        Some(Ok(raw)) => Some(StackValue::<T>::Binary(T::STORAGE_TIER, raw, CompactShadow::None)),
+        _ => None,
+    }
+}
+
+/// Both outputs of a pair evaluator for a stored binary value at the storage
+/// tier, from the imperative fused pair (one shared compute-tier evaluation,
+/// each output settled). They are the values [`settle_directly`] gives for
+/// the two single functions: both are the correctly rounded results
+/// (`imperative_pairs_equal_the_single_functions` holds the fused pair to
+/// the single functions bit for bit at every format). `None` where the
+/// operand is of another kind or the pair does not return two values.
+fn settle_pair_directly<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>, hyperbolic: bool) -> Option<(StackValue<T>, StackValue<T>)> {
+    if !matches!(expr, LazyExpr::Value(_) | LazyExpr::Literal(_)) { return None; }
+    let x = match evaluator.evaluate(expr).ok()? {
+        StackValue::<T>::Binary(tier, raw, _) if tier == T::STORAGE_TIER => raw,
+        _ => return None,
+    };
+    let (p, q) = T::settled_pair(hyperbolic, x).ok()?;
+    Some((StackValue::<T>::Binary(T::STORAGE_TIER, p, CompactShadow::None), StackValue::<T>::Binary(T::STORAGE_TIER, q, CompactShadow::None)))
+}
+
 /// A tree that is one transcendental of stored binary values is rounded
 /// like the imperative function: the compute-tier result, decided near a
 /// rounding boundary by the sure path. Deeper trees keep the compute-tier
@@ -814,6 +877,17 @@ pub fn evaluate_sincos_in<T: FascFormat>(expr: &LazyExpr<T>, mode: GmathMode) ->
 
 fn sincos_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
     evaluator.reset();
+    // both outputs answered directly where `evaluate` of each would be
+    // (the fused pair below is then not needed: its values are replaced)
+    if let Some((a, b)) = settle_pair_directly(evaluator, expr, false) {
+        return Ok((evaluator.apply_output_mode(a)?, evaluator.apply_output_mode(b)?));
+    }
+    sincos_in_full(evaluator, expr)
+}
+
+/// The fused pair at the compute tier, each output then settled.
+fn sincos_in_full<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
+    evaluator.reset();
     let inner_val = evaluator.evaluate(expr)?;
     let (sin_compute, cos_compute) = evaluator.evaluate_sincos(inner_val)?;
     // each output settled like `evaluate` of the single function (the fused
@@ -840,6 +914,17 @@ pub fn evaluate_sinhcosh_in<T: FascFormat>(expr: &LazyExpr<T>, mode: GmathMode) 
 }
 
 fn sinhcosh_on<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
+    evaluator.reset();
+    // both outputs answered directly where `evaluate` of each would be
+    // (the fused pair below is then not needed: its values are replaced)
+    if let Some((a, b)) = settle_pair_directly(evaluator, expr, true) {
+        return Ok((evaluator.apply_output_mode(a)?, evaluator.apply_output_mode(b)?));
+    }
+    sinhcosh_in_full(evaluator, expr)
+}
+
+/// The fused pair at the compute tier, each output then settled.
+fn sinhcosh_in_full<T: FascFormat>(evaluator: &mut StackEvaluator<T>, expr: &LazyExpr<T>) -> Result<(StackValue<T>, StackValue<T>), OverflowDetected> {
     evaluator.reset();
     let inner_val = evaluator.evaluate(expr)?;
     let (sinh_compute, cosh_compute) = evaluator.evaluate_sinhcosh(inner_val)?;

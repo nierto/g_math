@@ -174,6 +174,18 @@ impl<T: FixedNum, C: Cap> Num<T> for Mpf<C> {
 /// A formula with one or more outputs, written once for every backend.
 pub(crate) trait Formula<T: FixedNum> {
     fn eval<B: Num<T>>(&self) -> R<Vec<B>>;
+
+    /// Whether `settle` starts at `Mpf` and tries the compute tier last.
+    ///
+    /// The order of the stages cannot change a result: every stage returns
+    /// the correctly rounded value or declines. It changes the cost. The
+    /// compute tier is worth trying first only while its decision rate is
+    /// above its cost relative to the first `Mpf` capacity, and for a long
+    /// formula (roots, a series: a matrix logarithm) it is neither cheap nor
+    /// likely to decide: a failed attempt measured 892 us against 700 us for
+    /// the `Mpf` stage that then decided (order 3, Q64.64; verify
+    /// `exact_stages`). Such formulas return `true`.
+    fn precision_first(&self) -> bool { false }
 }
 
 /// Every output of `g` rounded once to storage: the compute tier first, then
@@ -212,12 +224,12 @@ fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) 
             r
         }};
     }
-    // (experiment switch for verify/exact_stages: GMATH_SKIP_FAST=1 starts at `Mpf`)
+    // (experiment switch for verify/exact_stages: GMATH_SKIP_FAST=1 defers the
+    // compute tier for every formula, =0 for none)
+    let defer_fast = g.precision_first();
     #[cfg(gmath_verify)]
-    let skip_fast = std::env::var_os("GMATH_SKIP_FAST").is_some();
-    #[cfg(not(gmath_verify))]
-    let skip_fast = false;
-    if !skip_fast {
+    let defer_fast = match std::env::var("GMATH_SKIP_FAST").as_deref() { Ok("1") => true, Ok("0") => false, _ => defer_fast };
+    if !defer_fast {
         if let Ok(r) = timed!(0, round_all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false)) { return (Ok(r), 0); }
     }
     let bits = <T::Storage as WideInt>::BITS;
@@ -238,5 +250,11 @@ fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) 
     attempt!(C17, false, 5);
     attempt!(C33, false, 6);
     attempt!(C65, true, 7);
+    // the deferred compute tier: its arithmetic differs from `Mpf`'s, so it
+    // can still decide (an exactly representable result reached without a
+    // rounding) where every capacity declined
+    if defer_fast {
+        if let Ok(r) = timed!(0, round_all::<T, fast::Fast<T>>(g.eval::<fast::Fast<T>>(), false)) { return (Ok(r), 0); }
+    }
     (Err(MpfErr::Undecided), -1)
 }
