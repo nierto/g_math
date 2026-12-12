@@ -28,10 +28,10 @@ Canonical* | - | set_gmath_mode reset_gmath_mode | structural | ambient mode set
 Canonical* | - | gmath gmath_parse gmath_parse_in with_evaluator | structural | builds or parses an expression; a literal is an exact leaf, rounding happens in `evaluate` |
 Canonical* | - | evaluate | rounded | binary result: nearest, ties toward +infinity; decimal result: half to even; one rounding of the exact value of the tree on its exact leaves | chain_correct_rounding_validation.rs decimal_chain_correct_rounding_validation.rs
 Canonical* | - | evaluate_in | rounded | as `evaluate` (the same core, explicit mode) | chain_correct_rounding_validation.rs#evaluate determinism.rs
-Canonical* | - | evaluate_matrix | deterministic | exact integer cases and agreement with the eager path are checked; no reference gate | fasc_width_validation.rs lazy_matrix_validation.rs
-Canonical* | - | evaluate_sincos | deterministic | checked to a decimal tolerance only (0.01 on 32-bit words) | fused_transcendentals_validation.rs
-Canonical* | - | evaluate_sinhcosh | deterministic | checked within 1 unit of `Fixed::sinhcosh`, not against a reference | sinhcosh_validation.rs
-Canonical* | - | evaluate_sincos_in evaluate_sinhcosh_in | deterministic | no gate names it |
+Canonical* | - | evaluate_matrix | rounded | nearest, ties toward +infinity, of the whole expression: one exact tree evaluation (sums, products, inverse, exponential, root, logarithm, power) and one rounding per entry; the compute-tier chain, with its roots and logarithms verified, where no precision decides (exact-rational and mpmath gate on four chains) | verify/src/bin/surface_samples.rs lazy_matrix_validation.rs
+Canonical* | - | evaluate_sincos | rounded | bit-identical to `evaluate` of the sine and of the cosine (asserted at six formats), which are correctly rounded | fused_transcendentals_validation.rs
+Canonical* | - | evaluate_sinhcosh | rounded | bit-identical to `evaluate` of the hyperbolic sine and cosine (asserted at five formats), which are correctly rounded | fused_transcendentals_validation.rs
+Canonical* | - | evaluate_sincos_in evaluate_sinhcosh_in | rounded | bit-identical to `evaluate_in` of the two separate functions (asserted at six formats) | fused_transcendentals_validation.rs
 
 # ---------------------------------------------------------------------------
 # Fixed
@@ -50,7 +50,7 @@ Fixed | Fixed | sincos try_sincos | rounded | nearest, ties toward +infinity (ga
 Fixed | Fixed | sinhcosh try_sinhcosh | bounded | within 1 unit | sinhcosh_validation.rs
 Fixed | Fixed | from_str try_from_str | rounded | nearest, ties toward +infinity, from the exact decimal value | wide_q64_validation.rs
 Fixed | Fixed | sincos_wide | bounded | within 1 unit on the gated angles (Q8.24) | q8_24_validation.rs
-Fixed | Fixed | sincos_wide_q64 | deterministic | checked at multiples of pi/2 and against `wide::sincos_q64` | wide_q64_validation.rs
+Fixed | Fixed | sincos_wide_q64 | bounded | `wide::sincos_q64` rounded once to storage (asserted, 2,000 angles): the storage value of a Q64.64 result that is itself within 3 units of 2^-64 | surface_gate_defects_validation.rs wide_q64_validation.rs
 Fixed | Fixed | try_add try_sub try_neg | exact | or `TierOverflow` | operator_overflow_validation.rs
 Fixed | Fixed | try_mul try_div | rounded | nearest, ties toward +infinity, from the exact product or quotient | operator_overflow_validation.rs rounding_unification.rs#nprod
 
@@ -101,7 +101,7 @@ DecimalFixed | DecimalMatrix | try_mul_vector_with mul_vector | rounded | each e
 # ---------------------------------------------------------------------------
 # Fused operations
 # ---------------------------------------------------------------------------
-Fused* | - | softcap_top_k | deterministic | checked equal to another library form only | softcap_validation.rs
+Fused* | - | softcap_top_k | rounded | the k largest of the correctly rounded softcaps, largest first, ties by lower index (asserted equal to softcapping every logit and sorting) | surface_gate_defects_validation.rs softcap_validation.rs
 Fused* | - | quadratic_form | rounded | nearest, ties toward +infinity, from the exact triple-product sum | interval_enclosure.rs certified_geometry_refs_validation.rs
 Fused* | - | try_quadratic_form | rounded | as `quadratic_form` (its fallible core); the gate names it for the overflow error | interval_enclosure.rs
 Fused* | - | rms_norm_factor_eps_wide | rounded | nearest, ties toward +infinity (gated on the 64-bit and wider words) | wide_q64_validation.rs
@@ -125,14 +125,14 @@ Certified and* | * | flip is_proven_positive_definite | structural | |
 # ---------------------------------------------------------------------------
 Linear* | - | lu_decompose qr_decompose cholesky_decompose | bounded | factors within 1 unit on the gated well-conditioned cases | one_rounding_validation.rs
 Linear* | - | eigen_symmetric svd_decompose schur_decompose | bounded | spectrum within 4 units on the fixed cases and within the per-format bound table on the seeded random corpus; or an error where the iteration does not converge | decomposition_convergence_validation.rs
-Linear* | - | pseudoinverse_with_threshold condition_number_2 rank nullspace | deterministic | no reference gate (identity, integer or decimal-tolerance checks only) | 
-Linear* | - | pseudoinverse | deterministic | checked within the SVD contract only | projective_tensor_compute_tier_validation.rs
+Linear* | - | condition_number_2 rank nullspace | deterministic | defined through the SVD and a threshold: no exact target (identity, integer or decimal-tolerance checks only) | 
+Linear* | - | pseudoinverse pseudoinverse_with_threshold | rounded | nearest, ties toward +infinity, where the singular values above the threshold number min(m, n) (full rank: `(A^T A)^-1 A^T` or `A^T (A A^T)^-1` through the exact tree evaluation; exact-rational gate from six fraction bits). A rank-deficient matrix: the SVD sum, within the SVD's contract | verify/src/bin/surface_samples.rs projective_tensor_compute_tier_validation.rs
 Linear* | - | matrix_exp matrix_sqrt matrix_log matrix_pow | rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; `DomainError` for a matrix with an eigenvalue on the closed negative real axis or zero, which has no principal value; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate otherwise: not observed) | verify/src/bin/surface_samples.rs surface_gate_defects_validation.rs
 Linear* | - | least_squares inverse_spd solve_spd | rounded | nearest, ties toward +infinity, for the system as given (the normal equations, or `inverse` / `solve` after the Cholesky test for positive definiteness, through the exact tree evaluation; exact-rational gate) | verify/src/bin/surface_samples.rs
 Linear* | - | walsh_hadamard_in_place walsh_hadamard_blocks_in_place | exact | or `TierOverflow` with the input unchanged | hadamard_validation.rs
 Linear* | LUDecomposition | solve determinant inverse | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 Linear* | LUDecomposition | try_determinant | bounded | as `determinant` (the same value, an error where it leaves the format) | panic_contract_validation.rs
-Linear* | LUDecomposition | refine | deterministic | one case within 1 unit | decompose_validation.rs
+Linear* | LUDecomposition | refine | rounded | the correctly rounded solution of `A x = b` (`derived::solve`), which refinement converges to; one compute-tier refinement step where that does not decide (exact-rational gate) | verify/src/bin/surface_samples.rs#lu.refine decompose_validation.rs
 Linear* | QRDecomposition | solve | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 Linear* | CholeskyDecomposition | solve determinant | bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | one_rounding_validation.rs
 
@@ -141,7 +141,6 @@ Linear* | CholeskyDecomposition | solve determinant | bounded | within 1 unit on
 # ---------------------------------------------------------------------------
 Geometry | * | dimension algebra_dim matrix_dim base_dim fiber_dim | structural | |
 Geometry | * | hat vee identity_element | structural | places or reads entries |
-Geometry | * | exp_map log_map distance parallel_transport inner_product norm compose group_inverse lie_exp lie_log adjoint bracket act | deterministic | no reference gate in storage units (round trips or decimal tolerances only) |
 Geometry | ProductManifold | exp_map log_map parallel_transport | structural | splits the vectors, applies each factor's map to its part (asserted equal) and joins: each part carries its factor's guarantee | 
 Geometry | * | inner_product | rounded | nearest, ties toward +infinity (exact-rational gate): the exact sum of products, rounded once | verify/src/bin/geometry_samples.rs
 Geometry | * | compose | rounded | nearest, ties toward +infinity (exact-rational gate): the matrix product, each entry rounded once | verify/src/bin/geometry_samples.rs
@@ -186,6 +185,7 @@ Geometry | StiefelManifold | norm | rounded | nearest, ties toward +infinity (ex
 Geometry | StiefelManifold | exp_map log_map distance parallel_transport | rounded | nearest, ties toward +infinity, of the map as the type defines it (QR retraction, first-order logarithm, projection at the target) through the exact tree evaluation; exact-rational and Gram-Schmidt gate | verify/src/bin/geometry_samples.rs#StiefelManifold manifold_compute_tier_validation.rs
 Geometry | ProductManifold | new | structural | |
 Geometry | ProductManifold | inner_product distance | bounded | within 1 unit | manifold_compute_tier_validation.rs
+Geometry | ProductManifold | norm | bounded | within 1 unit (the root of the sum of the factors' rounded squared norms; measured on sphere x flat space against the norm of the whole vector) | surface_gate_defects_validation.rs
 Geometry | SO3 | hat_so3 vee_so3 | structural | places or reads entries |
 Geometry | SO3 | bracket | rounded | nearest, ties toward +infinity, per entry | lie_fiber_compute_tier_validation.rs
 Geometry | SO3 | rodrigues_exp rodrigues_log | rounded | nearest, ties toward +infinity, per entry | verify/src/bin/geometry_samples.rs
@@ -232,7 +232,7 @@ Geometry | VectorBundle | project lift local_trivialization vertical_component |
 Geometry | VectorBundle | horizontal_lift parallel_transport_along | rounded | nearest, ties toward +infinity (exact-rational gate); the transport is the discrete scheme `xi <- xi - A xi dx` along the path, through the exact tree evaluation | verify/src/bin/surface_samples.rs#VectorBundle lie_fiber_compute_tier_validation.rs
 Geometry | PrincipalBundle | trivial set_transition | structural | |
 Geometry | PrincipalBundle | transition project lift local_trivialization | structural | reads or copies entries |
-Geometry | PrincipalBundle | verify_cocycle | deterministic | the largest entry deviation of the rounded products; checked to a decimal tolerance only | l5a_fiber_bundle_validation.rs
+Geometry | PrincipalBundle | verify_cocycle | exact | the largest entry of the difference between each correctly rounded product of two transitions and the third transition (asserted) | surface_gate_defects_validation.rs l5a_fiber_bundle_validation.rs
 
 # ---------------------------------------------------------------------------
 # ODE, tensors

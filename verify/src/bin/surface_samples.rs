@@ -19,6 +19,7 @@ use g_math::fixed_point::imperative::projective::{compose_projective, cross_rati
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, OverflowDetected, Storage, WideInt, I256, I512};
 use g_math::fixed_point::imperative::fiber_bundle::{vector_bundle_curvature, BundleConnection, VectorBundle};
 use g_math::fixed_point::imperative::tensor::{self, Tensor};
+use g_math::canonical::{evaluate_matrix, LazyMatrixExpr};
 use std::io::Write;
 
 struct Rng(u64);
@@ -230,6 +231,43 @@ macro_rules! suite {
                         let lm = ln + extra;
                         let (la, lb) = (vec_of(&mut r, lm * ln, unit), vec_of(&mut r, lm, unit));
                         emit(out, "least_squares", &[g(&la), g(&lb), format!("#{lm}"), format!("#{ln}")], res(derived::least_squares(&FixedMatrix::from_slice(lm, ln, &la), &fv(&lb)).map(|x| x.as_slice().to_vec())));
+                    }
+                    // canonical matrix expressions, each a chain evaluated as a whole:
+                    //   chain_inverse   (A B + I)^-1
+                    //   chain_rational  (A + B) C - A^T        (c: the scalar s in s C)
+                    //   chain_exp       exp(A) B
+                    //   chain_log       log(I + A / 4) + B
+                    if int_bits >= 4 {
+                        let cn = 1 + r.below(3) as usize;
+                        let (ca, cb, cc) = (vec_of(&mut r, cn * cn, unit.saturating_sub(1).max(1)), vec_of(&mut r, cn * cn, unit), vec_of(&mut r, cn * cn, unit));
+                        let lit = |v: &[X]| LazyMatrixExpr::from(FixedMatrix::from_slice(cn, cn, v));
+                        let cd = format!("#{cn}");
+                        let chain = |e: LazyMatrixExpr<X>| res(evaluate_matrix(&e).map(|m| mat_out(&m)));
+                        emit(out, "chain_inverse", &[g(&ca), g(&cb), cd.clone()], chain((lit(&ca) * lit(&cb) + LazyMatrixExpr::identity(cn)).inverse()));
+                        let sc = X::from_raw(bounded::<S>(&mut r, unit));
+                        emit(out, "chain_rational", &[g(&ca), g(&cb), g(&cc), w(sc), cd.clone()], chain((lit(&ca) + lit(&cb)) * lit(&cc).scale(sc) - lit(&ca).transpose()));
+                        emit(out, "chain_exp", &[g(&ca), g(&cb), cd.clone()], chain(lit(&ca).exp() * lit(&cb)));
+                        let near: Vec<X> = (0..cn * cn).map(|i| { let q = X::from_raw(ca[i].raw().shr_bits(2)); if i / cn == i % cn { q + X::one() } else { q } }).collect();
+                        emit(out, "chain_log", &[g(&near), g(&cb), cd.clone()], chain(lit(&near).log() + lit(&cb)));
+                    }
+                    // the pseudoinverse of a well-conditioned full-rank matrix (the
+                    // identity pattern plus a quarter of a small matrix: its singular
+                    // values are near one, far above any threshold), and LU refinement
+                    if int_bits >= 4 {
+                        let (pm, pn) = (1 + r.below(4) as usize, 1 + r.below(4) as usize);
+                        let ps = vec_of(&mut r, pm * pn, unit);
+                        let pa: Vec<X> = (0..pm * pn).map(|i| { let q = X::from_raw(ps[i].raw().shr_bits(2)); if i / pn == i % pn { q + X::one() } else { q } }).collect();
+                        // from six fraction bits: below that the default threshold (a few
+                        // units) is above singular values near one and the result is the
+                        // truncated one by definition
+                        if F >= 6 { emit(out, "pseudoinverse", &[g(&pa), format!("#{pm}"), format!("#{pn}")], res(derived::pseudoinverse(&FixedMatrix::from_slice(pm, pn, &pa)).map(|m| mat_out(&m)))); }
+                        // with an explicit threshold of one unit every singular value near one is kept
+                        if F >= 6 { emit(out, "pseudoinverse", &[g(&pa), format!("#{pm}"), format!("#{pn}")], res(derived::pseudoinverse_with_threshold(&FixedMatrix::from_slice(pm, pn, &pa), X::from_raw(X::one().raw().shr_bits(F))).map(|m| mat_out(&m)))); }
+                        let rn = 1 + r.below(4) as usize;
+                        let rs = vec_of(&mut r, rn * rn, unit);
+                        let ra: Vec<X> = (0..rn * rn).map(|i| { let q = X::from_raw(rs[i].raw().shr_bits(2)); if i / rn == i % rn { q + X::one() } else { q } }).collect();
+                        let (rm, rb) = (FixedMatrix::from_slice(rn, rn, &ra), vec_of(&mut r, rn, unit));
+                        emit(out, "lu_refine", &[g(&ra), format!("#{rn}"), g(&rb)], res(g_math::fixed_point::imperative::decompose::lu_decompose(&rm).and_then(|lu| { let x0 = lu.solve(&fv(&rb))?; lu.refine(&rm, &fv(&rb), &x0) }).map(|x| x.as_slice().to_vec())));
                     }
                     // tensors of rank 1 and 2, the outer and Kronecker products: exact
                     // sums and products, each entry rounded once

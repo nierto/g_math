@@ -122,7 +122,12 @@ fn refine_returns_on_a_residual_beyond_the_compute_tier() {
     let id = FixedMatrix::from_slice(2, 2, &[one, Q64_64::ZERO, Q64_64::ZERO, one]);
     let lu = decompose::lu_decompose(&id).unwrap();
     let v = FixedVector::from_slice(&[max, Q64_64::from_raw(i128::MIN)]);
-    assert!(lu.refine(&a, &v, &v).is_err());
+    // The residual of this start leaves the compute tier (it panicked once).
+    // Since refine returns the correctly rounded solution of `A x = b` where
+    // that exists, the call must return: that solution, or an error.
+    if let Ok(x) = lu.refine(&a, &v, &v) {
+        assert_eq!(x.as_slice(), g_math::fixed_point::imperative::derived::solve(&a, &v).expect("solve").as_slice());
+    }
 }
 
 #[test]

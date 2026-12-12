@@ -669,6 +669,42 @@ pub(crate) mod exact_forms {
     }
 }
 
+/// The compute-tier matrix logarithm for fallbacks (group maps, expression chains), accepted
+/// only if its exponential is the element again (to about half the working
+/// precision). The iteration returns a matrix for every input, also for an
+/// element with negative real eigenvalues, which has no real logarithm; the
+/// coordinates of that matrix are not a result: `Err(DomainError)`.
+pub(crate) fn verified_log_compute<S: Storage, const F: u32>(g: &ComputeMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
+where
+    Fixed<S, F>: MatrixFunctions<Storage = S>,
+{
+    use crate::fixed_point::width::WideInt;
+    let l = matrix_log_compute(g)?;
+    let n = g.rows();
+    let back = matrix_exp_compute(&l).map_err(|_| OverflowDetected::DomainError)?;
+    let diff = back.try_sub(g).map_err(|_| OverflowDetected::DomainError)?;
+    // entries of g in compute units have 2F fraction bits; allow a relative
+    // 2^-(F/2) of the largest entry, n terms
+    let size = (0..n * n).map(|k| g.get(k / n, k % n).magnitude_bit_length()).max().unwrap_or(0).max(2 * F);
+    let allow = size - F / 2 + (usize::BITS - n.leading_zeros()) + 2;
+    if (0..n * n).all(|k| diff.get(k / n, k % n).magnitude_bit_length() <= allow) { Ok(l) } else { Err(OverflowDetected::DomainError) }
+}
+
+/// The compute-tier matrix square root for fallbacks, accepted only if its
+/// square is the matrix again (see [`verified_log_compute`]).
+pub(crate) fn verified_sqrt_compute<S: Storage, const F: u32>(a: &ComputeMatrix<Fixed<S, F>>) -> Result<ComputeMatrix<Fixed<S, F>>, OverflowDetected>
+where
+    Fixed<S, F>: MatrixFunctions<Storage = S>,
+{
+    use crate::fixed_point::width::WideInt;
+    let x = matrix_sqrt_compute(a)?;
+    let n = a.rows();
+    let diff = x.try_mat_mul(&x).and_then(|sq| sq.try_sub(a)).map_err(|_| OverflowDetected::DomainError)?;
+    let size = (0..n * n).map(|k| a.get(k / n, k % n).magnitude_bit_length()).max().unwrap_or(0).max(2 * F);
+    let allow = size - F / 2 + (usize::BITS - n.leading_zeros()) + 2;
+    if (0..n * n).all(|k| diff.get(k / n, k % n).magnitude_bit_length() <= allow) { Ok(x) } else { Err(OverflowDetected::DomainError) }
+}
+
 /// Whether every entry of `x` is within `2^slack` storage units of the entry
 /// of `y` (both `n x n`).
 fn entries_within<S: Storage, const F: u32>(x: &ComputeMatrix<Fixed<S, F>>, y: &ComputeMatrix<Fixed<S, F>>, n: usize, slack: u32) -> bool

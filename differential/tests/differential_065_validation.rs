@@ -1107,8 +1107,18 @@ fn decompositions_are_bit_identical_to_0_6_5() {
                     &m,
                 );
                 svd.check(
-                    fallible(|| -> Result<_, g_math_065::fixed_point::OverflowDetected> { Ok((old_mraws(&ov::pseudoinverse(&om)?), ov::rank(&om)?, raw::old_raw(ov::condition_number_2(&om)?))) }),
-                    fallible(|| -> Result<_, g_math::fixed_point::OverflowDetected> { Ok((new_mraws(&nv::pseudoinverse(&nm)?), nv::rank(&nm)?, raw::new_raw(nv::condition_number_2(&nm)?))) }),
+                    fallible(|| -> Result<_, g_math_065::fixed_point::OverflowDetected> { Ok((ov::rank(&om)?, raw::old_raw(ov::condition_number_2(&om)?))) }),
+                    fallible(|| -> Result<_, g_math::fixed_point::OverflowDetected> { Ok((nv::rank(&nm)?, raw::new_raw(nv::condition_number_2(&nm)?))) }),
+                    &m,
+                );
+                // 0.7.9: the pseudoinverse of a matrix of full rank is correctly
+                // rounded (it is the inverse of these square matrices); a
+                // difference from 0.6.7 must be nearer the exact inverse. A
+                // rank-deficient matrix keeps the SVD sum (identical).
+                svd.check_nearer_raws(
+                    fallible(|| ov::pseudoinverse(&om).map(|p| old_mraws(&p))),
+                    fallible(|| nv::pseudoinverse(&nm).map(|p| new_mraws(&p))),
+                    || exact_solve(&m, &[], 0),
                     &m,
                 );
                 schur.check(
@@ -1283,9 +1293,25 @@ fn geometry_is_bit_identical_to_0_6_5() {
         // two, so only the kind of outcome is compared here; the values are
         // the geometry gate's job (verify/check_geometry_samples.py, mpmath,
         // well- and ill-conditioned points).
-        spd.check_equivalent(fallible(|| p_o.distance(&opv, &oqv).map(raw::old_raw)), fallible(|| p_n.distance(&npv, &nqv).map(raw::new_raw)), |_, _| true, &(&m, &w));
+        // The target is read as an upper triangle, (q0, q1, q2) -> [[q0, q1], [q1, q2]],
+        // and is often not positive definite: it then has no logarithm relative
+        // to the base point, and the distance and log_map are a DomainError since
+        // 0.7.9 (0.6.7 returned a number). Accepted when Cholesky refuses the target.
+        let target_is_spd = {
+            let q = new_mraws(&nq);
+            g_math::fixed_point::imperative::decompose::cholesky_decompose(&new_mat(2, 2, &[q[0], q[1], q[1], q[2]])).is_ok()
+        };
+        let refused = |o: &Outcome<_>| matches!(o, Outcome::Error(e) if e.contains("DomainError"));
+        {
+            let (old, new) = (fallible(|| p_o.distance(&opv, &oqv).map(raw::old_raw)), fallible(|| p_n.distance(&npv, &nqv).map(raw::new_raw)));
+            if !(refused(&new) && !target_is_spd) { spd.check_equivalent(old, new, |_, _| true, &(&m, &w)); }
+        }
         spd.check_equivalent(fallible(|| p_o.exp_map(&opv, &otv).map(|v| old_raws(&v))), fallible(|| p_n.exp_map(&npv, &ntv).map(|v| new_raws(&v))), |_, _| true, &(&m, &w));
-        spd.check_equivalent(fallible(|| p_o.log_map(&opv, &oqv).map(|v| old_raws(&v))), fallible(|| p_n.log_map(&npv, &nqv).map(|v| new_raws(&v))), |_, _| true, &(&m, &w));
+        {
+            let (old, new) = (fallible(|| p_o.log_map(&opv, &oqv).map(|v| old_raws(&v))), fallible(|| p_n.log_map(&npv, &nqv).map(|v| new_raws(&v))));
+            let refused = matches!(&new, Outcome::Error(e) if e.contains("DomainError"));
+            if !(refused && !target_is_spd) { spd.check_equivalent(old, new, |_, _| true, &(&m, &w)); }
+        }
         // SO(3), SE(3), SO(n)
         let xi = small(&mut rng, 3, FRAC);
         let (oxi, nxi) = (old_vec(&xi), new_vec(&xi));

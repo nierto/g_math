@@ -287,6 +287,30 @@ pub(crate) mod exact_forms {
         }
     }
 
+    /// The pseudoinverse of a full-rank `m x n` matrix (row-major), `n x m`
+    /// row-major: `(A^T A)^-1 A^T` for `m >= n`, `A^T (A A^T)^-1` otherwise.
+    pub(super) struct Pinv<'a, S> { pub a: &'a [S], pub m: usize, pub n: usize }
+    impl<'a, T: FixedNum> Formula<T> for Pinv<'a, T::Storage> {
+        fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
+            let (m, n) = (self.m, self.n);
+            let a = words::<T, B>(self.a)?;
+            let at: Vec<B> = (0..n * m).map(|k| a[(k % m) * n + k / m]).collect(); // n x m
+            let rows = |x: &[B], r: usize, c: usize| -> Vec<Vec<B>> { (0..r).map(|i| x[i * c..(i + 1) * c].to_vec()).collect() };
+            if m >= n {
+                let cols = rows(&at, n, m); // the columns of A
+                let mut gram = Vec::with_capacity(n * n);
+                for i in 0..n { for j in 0..n { gram.push(B::dot(&cols[i], &cols[j])?); } }
+                solve::<T, B>(&gram, &at, n, m)
+            } else {
+                let ar = rows(&a, m, n); // the rows of A
+                let mut gram = Vec::with_capacity(m * m);
+                for i in 0..m { for j in 0..m { gram.push(B::dot(&ar[i], &ar[j])?); } }
+                let x = solve::<T, B>(&gram, &a, m, n)?; // m x n
+                Ok((0..n * m).map(|k| x[(k % m) * n + k / m]).collect())
+            }
+        }
+    }
+
     /// `x` with `A x = b`.
     pub(super) struct Solve<'a, S> { pub a: &'a [S], pub b: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Solve<'a, T::Storage> {
@@ -511,19 +535,49 @@ where
     base.mul_count(m.max(n))
 }
 
+/// The pseudoinverse where the singular values say the matrix has full rank
+/// (`kept == min(m, n)`): it is then rational in the entries,
+/// `(A^T A)^-1 A^T` or `A^T (A A^T)^-1`, and goes through the exact tree
+/// evaluation, every entry rounded once. `None` for a rank-deficient matrix
+/// or where the evaluation does not decide (the SVD sum answers).
+fn full_rank_pseudoinverse<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>, kept: usize) -> Option<Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    let (m, n) = (a.rows(), a.cols());
+    if m == 0 || n == 0 || kept != m.min(n) { return None; }
+    let aw: Vec<S> = (0..m * n).map(|k| a.get(k / n, k % n).raw()).collect();
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&exact_forms::Pinv { a: &aw, m, n }) {
+        Ok(v) => Some(Ok(FixedMatrix::from_slice(n, m, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>()))),
+        Err(MpfErr::Overflow) => Some(Err(OverflowDetected::TierOverflow)),
+        Err(_) => None,
+    }
+}
+
 /// Moore-Penrose pseudoinverse: A⁺ = V Σ⁺ Uᵀ.
 ///
 /// Singular values below the default threshold (based on matrix dimensions
 /// and storage precision) are treated as zero.
 ///
-/// Works for any m×n matrix, not just square or full-rank. Each entry
-/// `sum_i V[r,i] U[c,i] / σ_i` is summed at the compute tier from the SVD
-/// factors and rounded once; the SVD's own error is not reduced.
+/// Works for any m×n matrix, not just square or full-rank. Where the
+/// singular values above the threshold number `min(m, n)` (full rank), the
+/// result is correctly rounded: `(AᵀA)⁻¹Aᵀ` or `Aᵀ(AAᵀ)⁻¹` through the exact
+/// tree evaluation. Otherwise each entry `sum_i V[r,i] U[c,i] / σ_i` is summed
+/// at the compute tier from the SVD factors and rounded once; the SVD's own
+/// error is not reduced.
 pub fn pseudoinverse<S: Storage, const F: u32>(a: &FixedMatrix<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let svd = svd_decompose(a)?;
+    // where the SVD does not converge, a matrix of exact full rank still has
+    // its rational pseudoinverse (the SVD's error otherwise)
+    let svd = match svd_decompose(a) {
+        Ok(svd) => svd,
+        // (only a value is taken from it: without singular values the rank is
+        // not known, so an inverse that leaves the format is not an overflow)
+        Err(e) => return match full_rank_pseudoinverse(a, a.rows().min(a.cols())) { Some(Ok(x)) => Ok(x), _ => Err(e) },
+    };
     let (m, n) = (a.rows(), a.cols());
     let k = svd.sigma.len();
     let thresh = default_sv_threshold(&svd.sigma, m, n);
@@ -532,6 +586,7 @@ where
     // Σ⁺ is n×m diagonal with 1/σ_i for non-negligible σ_i
     // (sorted descending: the kept values are a prefix)
     let kept = (0..k).take_while(|&i| svd.sigma[i] > thresh).count();
+    if let Some(exact) = full_rank_pseudoinverse(a, kept) { return exact; }
     pseudoinverse_sum(&svd.u, &svd.sigma, &svd.vt, kept, n, m)
 }
 
@@ -585,11 +640,19 @@ pub fn pseudoinverse_with_threshold<S: Storage, const F: u32>(
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
-    let svd = svd_decompose(a)?;
+    // where the SVD does not converge, a matrix of exact full rank still has
+    // its rational pseudoinverse (the SVD's error otherwise)
+    let svd = match svd_decompose(a) {
+        Ok(svd) => svd,
+        // (only a value is taken from it: without singular values the rank is
+        // not known, so an inverse that leaves the format is not an overflow)
+        Err(e) => return match full_rank_pseudoinverse(a, a.rows().min(a.cols())) { Some(Ok(x)) => Ok(x), _ => Err(e) },
+    };
     let (m, n) = (a.rows(), a.cols());
     let k = svd.sigma.len();
 
     let kept = (0..k).take_while(|&i| svd.sigma[i] > threshold).count();
+    if let Some(exact) = full_rank_pseudoinverse(a, kept) { return exact; }
     pseudoinverse_sum(&svd.u, &svd.sigma, &svd.vt, kept, n, m)
 }
 

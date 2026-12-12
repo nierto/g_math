@@ -61,6 +61,40 @@ macro_rules! suite {
                 assert!(d < tol, "{}: got {}, expected {}, diff={} ({} raw units)", name, got, exp, d, d.raw());
             }
 
+            /// The pair evaluators against the separate functions, which the
+            /// sampled gates hold to the nearest value: every pair must be those two
+            /// results bit for bit, in the default mode and in an explicit one.
+            #[test]
+            fn pairs_equal_the_separate_functions() {
+                use g_math::canonical::{evaluate_in, evaluate_sincos_in, evaluate_sinhcosh, evaluate_sinhcosh_in, gmath_parse, gmath_parse_in, ComputeMode, GmathMode, OutputMode};
+                let mode = GmathMode { compute: ComputeMode::Binary, output: OutputMode::Binary };
+                let raw = |v: &StackValue| sv_to_fp(v).raw();
+                let (mut pairs, mut differ) = (0u32, Vec::new());
+                for i in -37i32..=37 {
+                    // i / 37 to nine digits: arguments in (-1, 1), nothing special about them
+                    let n = (i.unsigned_abs() as u64 * 1_000_000_000) / 37;
+                    let text = format!("{}0.{:09}", if i < 0 { "-" } else { "" }, n);
+                    let x = gmath_parse::<FixedPoint>(&text).expect("literal");
+                    let (s, c) = evaluate_sincos(&x).expect("sincos");
+                    let want = (raw(&evaluate(&x.clone().sin()).expect("sin")), raw(&evaluate(&x.clone().cos()).expect("cos")));
+                    if (raw(&s), raw(&c)) != want { differ.push(format!("sincos({text})")); }
+                    let xm = gmath_parse_in::<FixedPoint>(&text, mode).expect("literal");
+                    let (s, c) = evaluate_sincos_in(&xm, mode).expect("sincos_in");
+                    let want = (raw(&evaluate_in(&xm.clone().sin(), mode).expect("sin")), raw(&evaluate_in(&xm.clone().cos(), mode).expect("cos")));
+                    if (raw(&s), raw(&c)) != want { differ.push(format!("sincos_in({text})")); }
+                    if BITS - FRAC_BITS >= 3 {
+                        let (s, c) = evaluate_sinhcosh(&x).expect("sinhcosh");
+                        let want = (raw(&evaluate(&x.clone().sinh()).expect("sinh")), raw(&evaluate(&x.clone().cosh()).expect("cosh")));
+                        if (raw(&s), raw(&c)) != want { differ.push(format!("sinhcosh({text})")); }
+                        let (s, c) = evaluate_sinhcosh_in(&xm, mode).expect("sinhcosh_in");
+                        let want = (raw(&evaluate_in(&xm.clone().sinh(), mode).expect("sinh")), raw(&evaluate_in(&xm.clone().cosh(), mode).expect("cosh")));
+                        if (raw(&s), raw(&c)) != want { differ.push(format!("sinhcosh_in({text})")); }
+                    }
+                    pairs += 1;
+                }
+                assert!(differ.is_empty(), "{} of {} arguments differ: {:?}", differ.len(), pairs, &differ[..differ.len().min(6)]);
+            }
+
             // ============================================================================
             // evaluate_sincos — fused sin+cos
             // ============================================================================

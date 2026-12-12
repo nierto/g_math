@@ -38,6 +38,8 @@ BOUND = {
     "tensor_contract": 0, "tensor_outer": 0, "tensor_transpose": 0, "tensor_trace": 0,
     "tensor_antisymmetrize": 0, "tensor_symmetrize": 0, "outer_product": 0, "kronecker": 0,
     "from_int": 0, "abs": 0, "inverse_spd": 0, "solve_spd": 0, "least_squares": 0,
+    "chain_inverse": 0, "chain_rational": 0, "chain_exp": 0, "chain_log": 0,
+    "pseudoinverse": 0, "lu_refine": 0,
     "sigmoid_mul": 0, "entropy": 0, "normalized": 0,
     "condition_number_1": 0, "determinant": 0, "inverse": 0, "solve": 0,
     "matrix_exp": 0, "matrix_log": 0, "matrix_sqrt": 0, "matrix_pow": 0,
@@ -185,6 +187,35 @@ def exact(name, groups, bits, f):
         if name == "projective_transform_homogeneous":
             return [row(i, v) * one for i in range(d1)]
         return [sum((h[i * d1 + t] * v[t * d1 + j] for t in range(d1)), Fraction(0)) * one for i in range(d1) for j in range(d1)]
+    if name in ("chain_inverse", "chain_rational"):
+        n = int(groups[-1][1:])
+        mat = lambda g: [[x for x in fr(words(g))[i * n:(i + 1) * n]] for i in range(n)]
+        mul = lambda x, y: [[sum((x[i][t] * y[t][j] for t in range(n)), Fraction(0)) for j in range(n)] for i in range(n)]
+        a, b = mat(groups[0]), mat(groups[1])
+        if name == "chain_inverse":
+            m = mul(a, b)
+            for i in range(n):
+                m[i][i] += 1
+            cols = solve_exact(m, [[Fraction(int(i == j)) for i in range(n)] for j in range(n)])
+            return None if cols is None else [cols[j][i] * one for i in range(n) for j in range(n)]
+        c, sc = mat(groups[2]), Fraction(twos(groups[3]), one)
+        p = mul([[a[i][j] + b[i][j] for j in range(n)] for i in range(n)], [[sc * v for v in row] for row in c])
+        return [(p[i][j] - a[j][i]) * one for i in range(n) for j in range(n)]
+    if name == "lu_refine":
+        a, n = fr(words(groups[0])), int(groups[1][1:])
+        x = solve_exact([[a[i * n + j] for j in range(n)] for i in range(n)], [fr(words(groups[2]))])
+        return None if x is None else [v * one for v in x[0]]
+    if name == "pseudoinverse":
+        a, m_, n = fr(words(groups[0])), int(groups[1][1:]), int(groups[2][1:])
+        at = [[a[i * n + j] for i in range(m_)] for j in range(n)]          # n x m
+        if m_ >= n:
+            gram = [[sum((at[i][t] * at[j][t] for t in range(m_)), Fraction(0)) for j in range(n)] for i in range(n)]
+            cols = solve_exact(gram, [[at[i][c] for i in range(n)] for c in range(m_)])   # columns of (A^T A)^-1 A^T
+            return None if cols is None else [cols[c][i] * one for i in range(n) for c in range(m_)]
+        ar = [[a[i * n + j] for j in range(n)] for i in range(m_)]
+        gram = [[sum((ar[i][t] * ar[j][t] for t in range(n)), Fraction(0)) for j in range(m_)] for i in range(m_)]
+        cols = solve_exact(gram, [[ar[i][c] for i in range(m_)] for c in range(n)])      # columns of (A A^T)^-1 A: m x n
+        return None if cols is None else [cols[i][c] * one for i in range(n) for c in range(m_)]
     if name in ("inverse_spd", "solve_spd"):
         a, n = fr(words(groups[0])), int(groups[1][1:])
         rows = [[a[i * n + j] for j in range(n)] for i in range(n)]
@@ -281,6 +312,18 @@ def exact(name, groups, bits, f):
 
     mp.prec = 3 * bits + 4 * f + 400
     real = lambda r: mpmath.ldexp(mpf(r), -f)
+    if name in ("chain_exp", "chain_log"):
+        d = int(groups[-1][1:])
+        mk = lambda g: mpmath.matrix(d, d, ) if False else mpmath.matrix([[real(v) for v in words(g)[i * d:(i + 1) * d]] for i in range(d)])
+        a, b = mk(groups[0]), mk(groups[1])
+        if name == "chain_exp":
+            out = mpmath.expm(a) * b
+        else:
+            lg = mpmath.logm(a)
+            if mpmath.norm(mpmath.expm(lg) - a, 1) > mpmath.ldexp(1, -(mp.prec // 2)) or any(abs(mpmath.im(e)) >= mpmath.pi for e in eigen(lg, d)[0]):
+                raise ValueError("no checked principal logarithm for chain_log")
+            out = lg + b
+        return [mpmath.ldexp(mpmath.re(out[i, j]), f) for i in range(d) for j in range(d)]
     if name.startswith("matrix_"):
         raw, d = words(groups[0]), int(groups[1][1:])
         a = mpmath.matrix(d, d)

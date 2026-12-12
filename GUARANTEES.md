@@ -20,23 +20,23 @@ The last column says what the item does when it cannot return a value: `error` (
 
 | Section | Exact | Correctly rounded | Enclosure | Bounded | Deterministic only | Structural | Type | Items |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Canonical (g_math::canonical) | 0 | 2 | 0 | 0 | 5 | 6 | 12 | 25 |
-| Fixed | 6 | 50 | 0 | 5 | 1 | 10 | 28 | 100 |
+| Canonical (g_math::canonical) | 0 | 7 | 0 | 0 | 0 | 6 | 12 | 25 |
+| Fixed | 6 | 50 | 0 | 6 | 0 | 10 | 28 | 100 |
 | FixedVector | 0 | 15 | 0 | 0 | 0 | 10 | 0 | 25 |
 | FixedMatrix | 1 | 4 | 0 | 0 | 0 | 16 | 0 | 21 |
 | DecimalFixed | 26 | 80 | 0 | 0 | 0 | 31 | 8 | 145 |
-| Fused operations | 0 | 37 | 0 | 10 | 1 | 0 | 0 | 48 |
+| Fused operations | 0 | 38 | 0 | 10 | 0 | 0 | 0 | 48 |
 | Certified intervals | 0 | 0 | 22 | 0 | 0 | 22 | 0 | 44 |
 | Certified and exact predicates | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
-| Linear algebra | 4 | 12 | 0 | 13 | 6 | 0 | 4 | 39 |
-| Geometry | 4 | 133 | 0 | 6 | 4 | 105 | 5 | 257 |
+| Linear algebra | 4 | 15 | 0 | 13 | 3 | 0 | 4 | 39 |
+| Geometry | 5 | 133 | 0 | 7 | 2 | 105 | 5 | 257 |
 | ODE | 1 | 0 | 0 | 5 | 0 | 3 | 4 | 13 |
 | Tensors | 1 | 4 | 0 | 5 | 4 | 14 | 0 | 28 |
 | Balanced ternary | 22 | 16 | 0 | 0 | 0 | 2 | 15 | 55 |
 | Compute-tier transcendentals | 0 | 2 | 0 | 7 | 0 | 3 | 0 | 12 |
 | Wide tier (Q64.64) | 0 | 8 | 0 | 8 | 0 | 0 | 6 | 22 |
 | Serialization | 17 | 1 | 0 | 0 | 0 | 13 | 5 | 36 |
-| **All** | **87** | **364** | **22** | **59** | **21** | **237** | **87** | **877** |
+| **All** | **88** | **373** | **22** | **61** | **9** | **237** | **87** | **877** |
 
 ## Canonical (g_math::canonical)
 
@@ -53,12 +53,12 @@ The last column says what the item does when it cannot return a value: `error` (
 | `StackEvaluator` | Type |  |  |  |
 | `StackValue` | Type |  |  |  |
 | `evaluate` | Correctly rounded | binary result: nearest, ties toward +infinity; decimal result: half to even; one rounding of the exact value of the tree on its exact leaves | `chain_correct_rounding_validation.rs`, `decimal_chain_correct_rounding_validation.rs` |  |
-| `evaluate_matrix` | Deterministic only | exact integer cases and agreement with the eager path are checked; no reference gate | `fasc_width_validation.rs`, `lazy_matrix_validation.rs` |  |
-| `evaluate_sincos` | Deterministic only | checked to a decimal tolerance only (0.01 on 32-bit words) | `fused_transcendentals_validation.rs` |  |
-| `evaluate_sinhcosh` | Deterministic only | checked within 1 unit of `Fixed::sinhcosh`, not against a reference | `sinhcosh_validation.rs` |  |
+| `evaluate_matrix` | Correctly rounded | nearest, ties toward +infinity, of the whole expression: one exact tree evaluation (sums, products, inverse, exponential, root, logarithm, power) and one rounding per entry; the compute-tier chain, with its roots and logarithms verified, where no precision decides (exact-rational and mpmath gate on four chains) | `verify/src/bin/surface_samples.rs`, `lazy_matrix_validation.rs` |  |
+| `evaluate_sincos` | Correctly rounded | bit-identical to `evaluate` of the sine and of the cosine (asserted at six formats), which are correctly rounded | `fused_transcendentals_validation.rs` |  |
+| `evaluate_sinhcosh` | Correctly rounded | bit-identical to `evaluate` of the hyperbolic sine and cosine (asserted at five formats), which are correctly rounded | `fused_transcendentals_validation.rs` |  |
 | `evaluate_in` | Correctly rounded | as `evaluate` (the same core, explicit mode) | `chain_correct_rounding_validation.rs`, `determinism.rs` |  |
-| `evaluate_sincos_in` | Deterministic only | no gate names it |  |  |
-| `evaluate_sinhcosh_in` | Deterministic only | no gate names it |  |  |
+| `evaluate_sincos_in` | Correctly rounded | bit-identical to `evaluate_in` of the two separate functions (asserted at six formats) | `fused_transcendentals_validation.rs` |  |
+| `evaluate_sinhcosh_in` | Correctly rounded | bit-identical to `evaluate_in` of the two separate functions (asserted at six formats) | `fused_transcendentals_validation.rs` |  |
 | `gmath_parse_in` | Structural | builds or parses an expression; a literal is an exact leaf, rounding happens in `evaluate` |  |  |
 | `with_evaluator` | Structural | builds or parses an expression; a literal is an exact leaf, rounding happens in `evaluate` |  |  |
 | `FascFormat` | Type |  |  |  |
@@ -166,7 +166,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `Fixed::try_from_str` | Correctly rounded | nearest, ties toward +infinity, from the exact decimal value | `wide_q64_validation.rs` | error |
 | `Fixed::try_atan2` | Correctly rounded | nearest, ties toward +infinity | `exp_full_range_validation.rs`, `verify/src/bin/fixed_samples.rs` | error |
 | `Fixed::sincos_wide` | Bounded | within 1 unit on the gated angles (Q8.24) | `q8_24_validation.rs` |  |
-| `Fixed::sincos_wide_q64` | Deterministic only | checked at multiples of pi/2 and against `wide::sincos_q64` | `wide_q64_validation.rs` |  |
+| `Fixed::sincos_wide_q64` | Bounded | `wide::sincos_q64` rounded once to storage (asserted, 2,000 angles): the storage value of a Q64.64 result that is itself within 3 units of 2^-64 | `surface_gate_defects_validation.rs`, `wide_q64_validation.rs` |  |
 | `Fixed::try_add` | Exact | or `TierOverflow` | `operator_overflow_validation.rs` | error |
 | `Fixed::try_sub` | Exact | or `TierOverflow` | `operator_overflow_validation.rs` | error |
 | `Fixed::try_neg` | Exact | or `TierOverflow` | `operator_overflow_validation.rs` | error |
@@ -423,7 +423,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `silu_in_place` | Correctly rounded | nearest, ties toward +infinity | `softcap_validation.rs` |  |
 | `silu_wide_slice` | Correctly rounded | nearest, ties toward +infinity | `softcap_validation.rs` |  |
 | `silu_wide_into` | Correctly rounded | nearest, ties toward +infinity | `softcap_validation.rs` | panics (documented), no fallible form |
-| `softcap_top_k` | Deterministic only | checked equal to another library form only | `softcap_validation.rs` | panics (documented), no fallible form |
+| `softcap_top_k` | Correctly rounded | the k largest of the correctly rounded softcaps, largest first, ties by lower index (asserted equal to softcapping every logit and sorting) | `surface_gate_defects_validation.rs`, `softcap_validation.rs` | panics (documented), no fallible form |
 | `entropy` | Correctly rounded | nearest, ties toward +infinity | `verify/src/bin/surface_samples.rs`, `wide_gates_validation.rs` | error |
 | `dot_many` | Correctly rounded | nearest, ties toward +infinity, from the exact integer value | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
 | `dot_many_scaled` | Correctly rounded | the rounded dot product times the scale, rounded again (nearest, ties toward +infinity, each step) | `verify/src/bin/kernel_samples.rs` | panics (documented), no fallible form |
@@ -516,11 +516,11 @@ The last column says what the item does when it cannot return a value: `error` (
 | `solve_spd` | Correctly rounded | nearest, ties toward +infinity, for the system as given (the normal equations, or `inverse` / `solve` after the Cholesky test for positive definiteness, through the exact tree evaluation; exact-rational gate) | `verify/src/bin/surface_samples.rs` | error |
 | `determinant` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given, zero for a singular one (exact fraction-free elimination; a determinant on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
 | `inverse` | Correctly rounded | nearest, ties toward +infinity, per component, for the system as given (a carried error bound, then exact fraction-free elimination; a component on a rounding boundary whose minors exceed about 4,000 bits falls back to the factorisation's value) | `verify/src/bin/surface_samples.rs` | error |
-| `pseudoinverse` | Deterministic only | checked within the SVD contract only | `projective_tensor_compute_tier_validation.rs` | error |
-| `pseudoinverse_with_threshold` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
-| `rank` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
-| `condition_number_2` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
-| `nullspace` | Deterministic only | no reference gate (identity, integer or decimal-tolerance checks only) |  | error |
+| `pseudoinverse` | Correctly rounded | nearest, ties toward +infinity, where the singular values above the threshold number min(m, n) (full rank: `(A^T A)^-1 A^T` or `A^T (A A^T)^-1` through the exact tree evaluation; exact-rational gate from six fraction bits). A rank-deficient matrix: the SVD sum, within the SVD's contract | `verify/src/bin/surface_samples.rs`, `projective_tensor_compute_tier_validation.rs` | error |
+| `pseudoinverse_with_threshold` | Correctly rounded | nearest, ties toward +infinity, where the singular values above the threshold number min(m, n) (full rank: `(A^T A)^-1 A^T` or `A^T (A A^T)^-1` through the exact tree evaluation; exact-rational gate from six fraction bits). A rank-deficient matrix: the SVD sum, within the SVD's contract | `verify/src/bin/surface_samples.rs`, `projective_tensor_compute_tier_validation.rs` | error |
+| `rank` | Deterministic only | defined through the SVD and a threshold: no exact target (identity, integer or decimal-tolerance checks only) |  | error |
+| `condition_number_2` | Deterministic only | defined through the SVD and a threshold: no exact target (identity, integer or decimal-tolerance checks only) |  | error |
+| `nullspace` | Deterministic only | defined through the SVD and a threshold: no exact target (identity, integer or decimal-tolerance checks only) |  | error |
 | `MatrixFunctions` | Type |  |  |  |
 | `matrix_exp` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; `DomainError` for a matrix with an eigenvalue on the closed negative real axis or zero, which has no principal value; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate otherwise: not observed) | `verify/src/bin/surface_samples.rs`, `surface_gate_defects_validation.rs` | error |
 | `matrix_sqrt` | Correctly rounded | nearest, ties toward +infinity, for the matrix as given (series with bounded remainders through the exact tree evaluation; `DomainError` for a matrix with an eigenvalue on the closed negative real axis or zero, which has no principal value; the iteration on the working matrix, within 1 unit, where no precision reaches the certificate otherwise: not observed) | `verify/src/bin/surface_samples.rs`, `surface_gate_defects_validation.rs` | error |
@@ -531,7 +531,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `LUDecomposition::solve` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |
 | `LUDecomposition::determinant` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | panics; `try_determinant` returns the error |
 | `LUDecomposition::try_determinant` | Bounded | as `determinant` (the same value, an error where it leaves the format) | `panic_contract_validation.rs` | error |
-| `LUDecomposition::refine` | Deterministic only | one case within 1 unit | `decompose_validation.rs` | error |
+| `LUDecomposition::refine` | Correctly rounded | the correctly rounded solution of `A x = b` (`derived::solve`), which refinement converges to; one compute-tier refinement step where that does not decide (exact-rational gate) | `verify/src/bin/surface_samples.rs`, `decompose_validation.rs` | error |
 | `LUDecomposition::inverse` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |
 | `QRDecomposition::solve` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |
 | `CholeskyDecomposition::solve` | Bounded | within 1 unit on the gated well-conditioned cases; the error grows with the condition number | `one_rounding_validation.rs` | error |
@@ -614,7 +614,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `ProductManifold::new` | Structural |  |  |  |
 | `ProductManifold::dimension` | Structural |  |  |  |
 | `ProductManifold::inner_product` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` |  |
-| `ProductManifold::norm` | Deterministic only | no reference gate in storage units (round trips or decimal tolerances only) |  |  |
+| `ProductManifold::norm` | Bounded | within 1 unit (the root of the sum of the factors' rounded squared norms; measured on sphere x flat space against the norm of the whole vector) | `surface_gate_defects_validation.rs` |  |
 | `ProductManifold::exp_map` | Structural | splits the vectors, applies each factor's map to its part (asserted equal) and joins: each part carries its factor's guarantee |  | error |
 | `ProductManifold::log_map` | Structural | splits the vectors, applies each factor's map to its part (asserted equal) and joins: each part carries its factor's guarantee |  | error |
 | `ProductManifold::distance` | Bounded | within 1 unit | `manifold_compute_tier_validation.rs` | error |
@@ -792,7 +792,7 @@ The last column says what the item does when it cannot return a value: `error` (
 | `PrincipalBundle::trivial` | Structural |  |  |  |
 | `PrincipalBundle::transition` | Structural | reads or copies entries |  |  |
 | `PrincipalBundle::set_transition` | Structural |  |  | error |
-| `PrincipalBundle::verify_cocycle` | Deterministic only | the largest entry deviation of the rounded products; checked to a decimal tolerance only | `l5a_fiber_bundle_validation.rs` |  |
+| `PrincipalBundle::verify_cocycle` | Exact | the largest entry of the difference between each correctly rounded product of two transitions and the third transition (asserted) | `surface_gate_defects_validation.rs`, `l5a_fiber_bundle_validation.rs` |  |
 | `PrincipalBundle::project` | Structural | reads or copies entries |  |  |
 | `PrincipalBundle::base_dim` | Structural |  |  |  |
 | `PrincipalBundle::fiber_dim` | Structural |  |  |  |

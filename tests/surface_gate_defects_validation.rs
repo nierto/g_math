@@ -600,3 +600,71 @@ fn a_group_map_whose_composed_element_has_two_negative_real_eigenvalues_is_a_dom
     let (sa, sb) = (FixedVector::from_slice(&[R::ZERO, -three, three]), FixedVector::from_slice(&[lb.get(0, 0), lb.get(0, 1), lb.get(1, 0)]));
     assert_eq!(Manifold::<R>::log_map(&sl, &sa, &sb), Err(OverflowDetected::DomainError));
 }
+
+#[test]
+fn the_last_wrappers_equal_what_they_wrap() {
+    use g_math::fixed_point::imperative::fiber_bundle::PrincipalBundle;
+    use g_math::fixed_point::imperative::fused::{softcap, softcap_top_k};
+    use g_math::fixed_point::imperative::manifold::{EuclideanSpace, Manifold, ProductManifold, Sphere};
+    use g_math::fixed_point::wide::sincos_q64;
+    let mut seed = 0xD1B5_4A32_D192_ED03u64;
+    let mut next = move || { seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27; seed.wrapping_mul(0x2545_F491_4F6C_DD1D) };
+
+    // Fixed::sincos_wide_q64 is wide::sincos_q64 rounded once (nearest, ties toward +infinity)
+    type Q22 = Fixed<i32, 10>;
+    type Q32 = Fixed<i64, 32>;
+    for _ in 0..2000 {
+        let angle = ((next() as i128) << 3) - (1i128 << 66); // about -4 .. 4 radians at 2^-64
+        let (s, c) = sincos_q64(angle);
+        let round = |v: i128, f: u32| (v + (1i128 << (63 - f))) >> (64 - f);
+        let (gs, gc) = Q22::sincos_wide_q64(angle);
+        assert_eq!((gs.raw() as i128, gc.raw() as i128), (round(s, 10), round(c, 10)), "Q22.10 at {angle}");
+        let (gs, gc) = Q32::sincos_wide_q64(angle);
+        assert_eq!((gs.raw() as i128, gc.raw() as i128), (round(s, 32), round(c, 32)), "Q32.32 at {angle}");
+    }
+
+    // softcap_top_k is the k largest of the softcapped logits, largest first, ties by lower index
+    type R = Fixed<i64, 32>;
+    for round in 0..200 {
+        let n = 1 + (next() % 40) as usize;
+        let logits: Vec<R> = (0..n).map(|_| R::from_raw((next() as i64) >> (20 + round % 8))).collect();
+        let cap = R::from_int(1 + (next() % 30) as i32);
+        let k = 1 + (next() as usize) % n;
+        let mut all: Vec<(usize, R)> = logits.iter().map(|&x| softcap(x, cap)).enumerate().collect();
+        all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        assert_eq!(softcap_top_k(&logits, cap, k), all[..k].to_vec(), "round {round}");
+    }
+
+    // verify_cocycle reports the largest entry of |g_ab g_bg - g_ag| over the
+    // correctly rounded products
+    type W = Fixed<i128, 64>;
+    let q = |a: i32, b: i32| W::from_int(a) / W::from_int(b);
+    let mut bundle = PrincipalBundle::<W>::trivial(1, 1, 2, 3);
+    let g01 = FixedMatrix::from_slice(2, 2, &[q(3, 2), q(1, 7), q(-1, 3), q(5, 4)]);
+    let g12 = FixedMatrix::from_slice(2, 2, &[q(2, 3), q(-1, 5), q(1, 9), q(7, 8)]);
+    bundle.set_transition(0, 1, g01).expect("g01");
+    bundle.set_transition(1, 2, g12).expect("g12");
+    let (_, worst) = bundle.verify_cocycle(q(1, 1000));
+    let mut want = W::ZERO;
+    for a in 0..3 { for b in 0..3 { for c in 0..3 {
+        let product = bundle.transition(a, b) * bundle.transition(b, c);
+        for i in 0..2 { for j in 0..2 {
+            let d = (product.get(i, j) - bundle.transition(a, c).get(i, j)).abs();
+            if d > want { want = d; }
+        } }
+    } } }
+    assert_eq!(worst.raw(), want.raw());
+
+    // ProductManifold::norm combines the factors' rounded norms: within one
+    // unit of the norm of the whole vector (sphere x flat space: Euclidean)
+    let product = ProductManifold::<W>::new(Box::new(Sphere { dim: 2 }), 3, Box::new(EuclideanSpace { dim: 2 }), 2);
+    let mut worst = 0u128;
+    for _ in 0..500 {
+        let v: Vec<W> = (0..5).map(|_| W::from_raw((next() as i128) << 2 ^ (next() as i128) >> 1)).collect();
+        let whole = FixedVector::from_slice(&v);
+        let got = product.norm(&whole, &whole);
+        let exact = Manifold::<W>::norm(&EuclideanSpace { dim: 5 }, &whole, &whole);
+        worst = worst.max((got - exact).raw().unsigned_abs());
+    }
+    assert!(worst <= 1, "ProductManifold::norm is {worst} units from the norm of the whole vector");
+}

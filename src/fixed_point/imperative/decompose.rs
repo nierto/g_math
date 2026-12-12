@@ -94,10 +94,17 @@ where
         Ok(Fixed::from_raw(Fixed::<S, F>::downscale_to_storage(self.compute.try_determinant()?)?))
     }
 
-    /// Iterative refinement: the residual `b - Ax` exact at the compute tier,
-    /// the correction solved at the compute tier, `x + dx` rounded once.
+    /// Refine a solution of `A x = b` (`a` the matrix this factorisation was
+    /// made from). The result is the correctly rounded solution
+    /// ([`derived::solve`](super::derived::solve)), which is where refinement
+    /// converges; where that does not decide, one refinement step: the
+    /// residual `b - Ax` exact at the compute tier, the correction solved at
+    /// the compute tier, `x + dx` rounded once.
     pub fn refine(&self, a: &FixedMatrix<Fixed<S, F>>, b: &FixedVector<Fixed<S, F>>, x: &FixedVector<Fixed<S, F>>) -> Result<FixedVector<Fixed<S, F>>, OverflowDetected> {
         let n = a.rows();
+        if a.is_square() && b.len() == n && x.len() == n {
+            if let Ok(exact) = super::derived::solve(a, b) { return Ok(exact); }
+        }
         let x_raw: Vec<S> = (0..n).map(|j| x[j].raw()).collect();
         let r: Result<Vec<Compute<Fixed<S, F>>>, OverflowDetected> = (0..n)
             .map(|i| kernels::try_sub_dot_compute::<Fixed<S, F>>(b[i].raw(), &a.row_raw_range(i, 0, n), &x_raw))

@@ -27,7 +27,7 @@ use core::ops::{Add, Sub, Mul, Neg};
 use crate::fixed_point::imperative::FixedMatrix;
 use crate::fixed_point::imperative::compute_matrix::{ComputeMatrix, compute_lu_decompose};
 use crate::fixed_point::imperative::matrix_functions::{
-    matrix_exp_compute, matrix_log_compute, matrix_sqrt_compute,
+    matrix_exp_compute,
 };
 use crate::fixed_point::fixed_num::{Fixed, FixedNum};
 use crate::fixed_point::imperative::matrix_functions::MatrixFunctions;
@@ -309,18 +309,18 @@ where
 
         LazyMatrixExpr::Log(inner) => {
             let mc = eval_compute(inner)?;
-            matrix_log_compute(&mc)
+            crate::fixed_point::imperative::matrix_functions::verified_log_compute(&mc)
         }
 
         LazyMatrixExpr::Sqrt(inner) => {
             let mc = eval_compute(inner)?;
-            matrix_sqrt_compute(&mc)
+            crate::fixed_point::imperative::matrix_functions::verified_sqrt_compute(&mc)
         }
 
         LazyMatrixExpr::Pow(inner, p) => {
             // A^p = exp(p * log(A)) — entire chain at compute tier
             let mc = eval_compute(inner)?;
-            let log_a = matrix_log_compute(&mc)?;
+            let log_a = crate::fixed_point::imperative::matrix_functions::verified_log_compute(&mc)?;
             let p_compute = Fixed::<S, F>::upscale_to_compute(p.raw());
             let p_log_a = log_a.scalar_mul(p_compute);
             matrix_exp_compute(&p_log_a)
@@ -349,8 +349,146 @@ pub fn evaluate_matrix<S: Storage, const F: u32>(expr: &LazyMatrixExpr<Fixed<S, 
 where
     Fixed<S, F>: MatrixFunctions + FixedNum<Storage = S>,
 {
-    let compute_result = eval_compute(expr)?;
-    Ok(compute_result.to_fixed_matrix())
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    // The whole expression as one exact evaluation, every entry rounded once.
+    // Where that does not decide, the compute-tier chain answers (its roots
+    // and logarithms checked against their arguments); an expression with no
+    // value (a singular inverse, a logarithm without a principal value) is
+    // the chain's error, or a domain error if the chain produced a matrix.
+    match crate::fixed_point::exact::settle::<Fixed<S, F>, _>(&Tree(expr)) {
+        Ok(v) => {
+            let (rows, cols) = shape(expr).ok_or(OverflowDetected::InvalidInput)?;
+            Ok(FixedMatrix::from_slice(rows, cols, &v.into_iter().map(Fixed::from_raw).collect::<Vec<_>>()))
+        }
+        Err(MpfErr::Overflow) => Err(OverflowDetected::TierOverflow),
+        Err(MpfErr::Domain) => match eval_compute(expr) {
+            Err(e) => Err(e),
+            Ok(_) => Err(OverflowDetected::DomainError),
+        },
+        Err(_) => eval_compute(expr)?.try_to_fixed_matrix(),
+    }
+}
+
+/// The shape of an expression's value, `None` where the operands do not fit
+/// (the compute-tier evaluator then reports it its own way).
+fn shape<S: Storage, const F: u32>(expr: &LazyMatrixExpr<Fixed<S, F>>) -> Option<(usize, usize)>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    use LazyMatrixExpr::*;
+    match expr {
+        Literal(m) => Some((m.rows(), m.cols())),
+        Identity(n) => Some((*n, *n)),
+        Add(l, r) | Sub(l, r) => { let (a, b) = (shape(l)?, shape(r)?); (a == b).then_some(a) }
+        Mul(l, r) => { let (a, b) = (shape(l)?, shape(r)?); (a.1 == b.0).then_some((a.0, b.1)) }
+        ScalarMul(_, m) | Negate(m) => shape(m),
+        Transpose(m) => shape(m).map(|(r, c)| (c, r)),
+        Inverse(m) | Exp(m) | Log(m) | Sqrt(m) | Pow(m, _) => { let a = shape(m)?; (a.0 == a.1).then_some(a) }
+    }
+}
+
+/// A matrix expression as a formula for the exact tree evaluation: sums,
+/// products and transposes exactly, the inverse by elimination, and the
+/// exponential, root, logarithm and power by the certified forms of
+/// `matrix_functions::exact_forms`, all under one carried bound.
+struct Tree<'a, S: Storage, const F: u32>(&'a LazyMatrixExpr<Fixed<S, F>>) where Fixed<S, F>: FixedNum<Storage = S>;
+
+impl<'a, S: Storage, const F: u32> crate::fixed_point::exact::Formula<Fixed<S, F>> for Tree<'a, S, F>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    fn eval<B: crate::fixed_point::exact::Num<Fixed<S, F>>>(&self) -> Result<Vec<B>, crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr> {
+        Ok(tree_eval::<S, F, B>(self.0)?.0)
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn tree_eval<S: Storage, const F: u32, B: crate::fixed_point::exact::Num<Fixed<S, F>>>(expr: &LazyMatrixExpr<Fixed<S, F>>) -> Result<(Vec<B>, usize, usize), crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr>
+where
+    Fixed<S, F>: FixedNum<Storage = S>,
+{
+    use crate::fixed_point::domains::binary_fixed::transcendental::mpf::MpfErr;
+    use crate::fixed_point::imperative::derived::exact_forms::solve;
+    use crate::fixed_point::imperative::matrix_functions::exact_forms::{exp_num, identity, log_num, norm_below, refuse_nonpositive_determinant, sqrt_num};
+    use LazyMatrixExpr::*;
+    type T<S, const F: u32> = Fixed<S, F>;
+    let square = |m: &(Vec<B>, usize, usize)| if m.1 == m.2 { Ok(m.1) } else { Err(MpfErr::Unsupported) };
+    let exp = |m: Vec<B>, n: usize| match norm_below::<T<S, F>, B>(&m, n) {
+        None => identity::<T<S, F>, B>(n),
+        Some(q) => exp_num::<T<S, F>, B>(m, n, -q),
+    };
+    match expr {
+        Literal(m) => {
+            let (r, c) = (m.rows(), m.cols());
+            let mut v = Vec::with_capacity(r * c);
+            for i in 0..r { for j in 0..c { v.push(B::from_word(m.get(i, j).raw(), F)?); } }
+            Ok((v, r, c))
+        }
+        Identity(n) => Ok((identity::<T<S, F>, B>(*n)?, *n, *n)),
+        Add(l, r) | Sub(l, r) => {
+            let (a, b) = (tree_eval::<S, F, B>(l)?, tree_eval::<S, F, B>(r)?);
+            if (a.1, a.2) != (b.1, b.2) { return Err(MpfErr::Unsupported); }
+            let minus = matches!(expr, Sub(..));
+            let v: Result<Vec<B>, MpfErr> = a.0.iter().zip(&b.0).map(|(x, y)| if minus { x.sub(*y) } else { x.add(*y) }).collect();
+            Ok((v?, a.1, a.2))
+        }
+        Mul(l, r) => {
+            let (a, b) = (tree_eval::<S, F, B>(l)?, tree_eval::<S, F, B>(r)?);
+            if a.2 != b.1 { return Err(MpfErr::Unsupported); }
+            let (rows, inner, cols) = (a.1, a.2, b.2);
+            let bt: Vec<B> = (0..cols).flat_map(|j| (0..inner).map(move |t| (t, j))).map(|(t, j)| b.0[t * cols + j]).collect();
+            let mut v = Vec::with_capacity(rows * cols);
+            for i in 0..rows { for j in 0..cols { v.push(B::dot(&a.0[i * inner..(i + 1) * inner], &bt[j * inner..(j + 1) * inner])?); } }
+            Ok((v, rows, cols))
+        }
+        ScalarMul(s, inner) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            let k = B::from_word(s.raw(), F)?;
+            let v: Result<Vec<B>, MpfErr> = m.0.iter().map(|x| x.mul(k)).collect();
+            Ok((v?, m.1, m.2))
+        }
+        Transpose(inner) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            let v = (0..m.2).flat_map(|j| (0..m.1).map(move |i| (i, j))).map(|(i, j)| m.0[i * m.2 + j]).collect();
+            Ok((v, m.2, m.1))
+        }
+        Negate(inner) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            Ok((m.0.iter().map(|x| x.neg()).collect(), m.1, m.2))
+        }
+        Inverse(inner) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            let n = square(&m)?;
+            Ok((solve::<T<S, F>, B>(&m.0, &identity::<T<S, F>, B>(n)?, n, n)?, n, n))
+        }
+        Exp(inner) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            let n = square(&m)?;
+            Ok((exp(m.0, n)?, n, n))
+        }
+        Log(inner) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            let n = square(&m)?;
+            Ok((log_num::<T<S, F>, B>(m.0, n)?, n, n))
+        }
+        Sqrt(inner) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            let n = square(&m)?;
+            refuse_nonpositive_determinant::<T<S, F>, B>(&m.0, n)?;
+            match norm_below::<T<S, F>, B>(&m.0, n) {
+                None => Ok((m.0, n, n)), // the zero matrix
+                Some(q) => Ok((sqrt_num::<T<S, F>, B>(m.0, n, -q)?, n, n)),
+            }
+        }
+        Pow(inner, p) => {
+            let m = tree_eval::<S, F, B>(inner)?;
+            let n = square(&m)?;
+            let k = B::from_word(p.raw(), F)?;
+            let lg = log_num::<T<S, F>, B>(m.0, n)?;
+            let v: Result<Vec<B>, MpfErr> = lg.iter().map(|x| x.mul(k)).collect();
+            Ok((exp(v?, n)?, n, n))
+        }
+    }
 }
 
 // ============================================================================
