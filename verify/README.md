@@ -242,6 +242,8 @@ fallback has to stay unused.
 
 ## Speed measurements
 
+The figures quoted in the changelog and the README were taken on an Intel Core i7-7700 (4 cores / 8 threads, 3.6 GHz, AVX2), 62 GB, Ubuntu 22.04 (Linux 5.15), rustc 1.94.0, release profile with `opt-level = 3`, `lto = true`, `codegen-units = 1` and the default target CPU; single thread, best of five batches.
+
 - `speedcmp/` (its own crate): nanoseconds per call for about fifty operations at four formats, the published 0.7.8 beside the tree in one process, best of five batches. `cd verify/speedcmp && cargo run --release > speed.tsv`. `cargo run --release --bin consumer` times the kernels inference and geometry consumers call on their hot paths, at Q22.10 and Q16.16.
 - `src/bin/exact_stages.rs`: where the exact tree evaluation spends its time. For each slow operation it prints the stage attempts of `exact::settle` (0 the compute tier, 1.. the `Mpf` capacities) and their nanoseconds. `GMATH_SKIP_FAST=1` defers the compute tier for every formula and `GMATH_SKIP_FAST=0` for none, overriding `Formula::precision_first` (an experiment switch that exists only under `--cfg gmath_verify`). `GMATH_NO_F128=1` leaves out the native 128-bit stage and `GMATH_F128_BITS=n` sets the working precision it reports; `GMATH_MPF_COUNTS=1` prints the `Mpf` operations per call (sums, products, quotients, roots, dot products and their terms).
 - `src/bin/so3_route.rs`: SO(n) at n = 3 beside the SO(3) closed form, results compared bit for bit and both timed (they use different coordinates and do not agree).

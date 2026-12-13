@@ -198,8 +198,21 @@ surface.
 
 ## Speed
 
-Measured on one machine against the previous release, so read these as
-ratios, not absolute numbers ([CHANGELOG.md](CHANGELOG.md) has the tables):
+All figures here and in [CHANGELOG.md](CHANGELOG.md) were measured on one
+machine, so that you can compare like with like:
+
+| | |
+|---|---|
+| CPU | Intel Core i7-7700 (Kaby Lake, 4 cores / 8 threads, 3.6 GHz base, 4.2 GHz turbo, 8 MiB L3), x86_64 with AVX2 |
+| Memory, OS | 62 GB, Ubuntu 22.04, Linux 5.15 |
+| Compiler | rustc 1.94.0, `--release` with `opt-level = 3`, `lto = true`, `codegen-units = 1`, default target CPU (the AVX2 paths are selected at run time) |
+| Method | single thread, best of five batches per operation, 0.7.8 and the current code linked into one process |
+
+To reproduce on your own hardware: `cd verify/speedcmp && cargo run --release`
+(about fifty operations at four formats) and `cargo run --release --bin
+consumer` (34 inference and geometry kernels at Q22.10 and Q16.16). Both
+print the 0.7.8 time, the current time and their ratio.
+
 
 - Arithmetic, the transcendentals, the fused kernels and the factorisations
   run at the same speed as 0.7.8. A Q16.16 `exp` is about 25 ns, a `sqrt`
@@ -209,6 +222,9 @@ ratios, not absolute numbers ([CHANGELOG.md](CHANGELOG.md) has the tables):
   to 1.7 times what 0.7.8 took, and `solve` and `inverse` about 1 to 2 times.
   On 32-bit formats they take about 2 to 3 times, and a determinant or
   condition number of order 8 takes 4 to 9 times.
+  In absolute terms on this machine, order 3: `matrix_exp` about 10 us at
+  Q16.16 and 94 us at Q128.128; `matrix_log` about 150 us and 0.52 ms; an
+  SO(n) `log_map` about 235 us and 0.79 ms.
 - Where speed matters more than the last unit, the factorisation structs are
   the fast path: `lu_decompose(&a)?.solve(&b)` is within one unit on
   well-conditioned systems.
