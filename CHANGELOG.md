@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Correctness release. Every public item now carries a stated guarantee backed by a gate against an independent oracle (`GUARANTEES.md`), and the defects those gates found in 0.7.8 are fixed. Results change in places and some calls now return an error: read `docs/UPGRADING_0.8.md` first.
 
+### Documentation
+
+- **README rewritten.** It now leads with what the crate guarantees and how that is checked, has runnable examples for each layer (compiled as doc tests), a format table, and current speed figures and limits; the release history moved to the changelog and the upgrade guides.
+- `docs/UPGRADING_0.8.md`; the linear-algebra and geometry guides state the 0.8 guarantees.
+
 ### Fixed
 
 - **The published crate can build its own lib tests again.** `exclude = ["tests/", ...]` was unanchored, so it also dropped `src/**/tests/` from the package and the 0.7.8 crate failed with E0583 on `cargo test --lib`. The patterns are now anchored at the crate root (`/tests/`, ...). `/.cargo/` and `/geodeploy.yaml` are no longer packaged.
