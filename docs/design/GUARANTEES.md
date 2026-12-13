@@ -1,6 +1,6 @@
 # The guarantee matrix
 
-Status: built 2026-12-08 (0.7.9 cycle). The table is
+Status: built 2026-12-08 (0.8.0 cycle). The table is
 [GUARANTEES.md](../../GUARANTEES.md) at the repository root.
 
 ## 1. What it is for

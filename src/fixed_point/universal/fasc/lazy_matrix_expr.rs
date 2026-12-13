@@ -68,19 +68,19 @@ pub enum LazyMatrixExpr<T> {
     /// Matrix negation: -A
     Negate(Box<LazyMatrixExpr<T>>),
 
-    /// Matrix inverse: A⁻¹ via compute-tier LU
+    /// Matrix inverse: A⁻¹
     Inverse(Box<LazyMatrixExpr<T>>),
 
-    /// Matrix exponential: exp(A) via Padé [6/6] at compute tier
+    /// Matrix exponential: exp(A)
     Exp(Box<LazyMatrixExpr<T>>),
 
-    /// Matrix logarithm: log(A) via inverse scaling-and-squaring at compute tier
+    /// Principal matrix logarithm: log(A)
     Log(Box<LazyMatrixExpr<T>>),
 
-    /// Matrix square root: A^{1/2} via Denman-Beavers at compute tier
+    /// Principal matrix square root: A^{1/2}
     Sqrt(Box<LazyMatrixExpr<T>>),
 
-    /// Matrix power: A^p = exp(p * log(A)): entire chain at compute tier
+    /// Matrix power: A^p = exp(p * log(A))
     Pow(Box<LazyMatrixExpr<T>>, T),
 }
 
@@ -328,10 +328,15 @@ where
     }
 }
 
-/// Evaluate a lazy matrix expression with full chain persistence.
+/// Evaluate a lazy matrix expression: the whole expression as one exact
+/// evaluation, every entry of the result correctly rounded (nearest, ties
+/// toward +infinity) for the matrices as given.
 ///
-/// All intermediate operations stay at compute tier (tier N+1).
-/// Single downscale to FixedMatrix at the very end → 0-1 ULP.
+/// No intermediate is rounded to storage. Where no precision decides an entry
+/// (a result exactly on a rounding boundary whose intermediates exceed about
+/// 4,000 bits), the compute-tier chain answers, with its roots and logarithms
+/// checked against their arguments. A singular inverse is the chain's error;
+/// a root or logarithm without a principal value is `Err(DomainError)`.
 ///
 /// **Chain persistence example**:
 /// ```rust,no_run
@@ -340,11 +345,9 @@ where
 ///
 /// let a = LazyMatrixExpr::from(FixedMatrix::<Q64_64>::identity(2));
 /// let b = LazyMatrixExpr::from(FixedMatrix::identity(2));
-/// // Entire chain at compute tier, no intermediate materializations
+/// // one exact evaluation of the whole expression, one rounding per entry
 /// let result = evaluate_matrix(&(a.exp() * b.exp())).unwrap();
 /// ```
-/// Evaluate a matrix tree of one format: the whole tree at the compute
-/// tier, one rounding to storage at the end.
 pub fn evaluate_matrix<S: Storage, const F: u32>(expr: &LazyMatrixExpr<Fixed<S, F>>) -> Result<FixedMatrix<Fixed<S, F>>, OverflowDetected>
 where
     Fixed<S, F>: MatrixFunctions + FixedNum<Storage = S>,

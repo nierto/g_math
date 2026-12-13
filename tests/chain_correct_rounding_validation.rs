@@ -7,7 +7,7 @@
 
 
 // These tests still drive the ambient routing mode (set_gmath_mode), which is
-// deprecated since 0.7.9 and supported until 0.8.0.
+// deprecated since 0.8.0 and supported until 0.9.0.
 #![allow(deprecated)]
 
 macro_rules! suite {

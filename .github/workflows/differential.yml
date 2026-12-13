@@ -40,7 +40,7 @@ jobs:
           cd differential
           cargo test --release --no-fail-fast
 
-      # Since 0.7.9 the tree differs from 0.7.2 on purpose. Every difference
+      # Since 0.8.0 the tree differs from 0.7.2 on purpose. Every difference
       # the gate dumped must be a correction the mpmath oracle confirms.
       - name: Judge the differences from 0.7.2
         run: |

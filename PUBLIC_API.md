@@ -955,7 +955,7 @@ ODE system for the geodesic equation on a Riemannian manifold.
 
 | Method | Summary |
 | --- | --- |
-| `eval` | Panics where the Christoffel symbols or the acceleration leave the format (before 0.7.9 a failed Christoffel evaluation gave a zero derivative, and the integration went on along a wrong path); [`try_eval`](OdeSystem::try_eval) returns the error. |
+| `eval` | Panics where the Christoffel symbols or the acceleration leave the format (before 0.8.0 a failed Christoffel evaluation gave a zero derivative, and the integration went on along a wrong path); [`try_eval`](OdeSystem::try_eval) returns the error. |
 | `try_eval` |  |
 
 ### Moebius

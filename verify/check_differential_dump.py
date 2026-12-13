@@ -5,7 +5,7 @@
 
 `differential/tests/differential_072_validation.rs` links crates.io 0.7.2
 beside this tree and compares the outcome of every call. It was written for
-speed-only releases and demanded zero differences. Since 0.7.9 the tree
+speed-only releases and demanded zero differences. Since 0.8.0 the tree
 changes outcomes on purpose (wrong values corrected, panics turned into
 errors), so with `GMATH_DIFF_DUMP=<directory>` the gate writes each
 difference to `<test>.tsv` (test, function, input, 0.7.2 outcome, new
@@ -164,7 +164,7 @@ def judge(line):
         # canonical a / b, a * b, a ^ b on two literals. Through 0.7.8 a power
         # far beyond the format came back as the format's maximum (the exact
         # stage answered "undecided" and the saturated compute-tier value
-        # stood); since 0.7.9 it is TierOverflow. Only that component may
+        # stood); since 0.8.0 it is TierOverflow. Only that component may
         # differ, and only where a ^ b really is beyond the format.
         olds, news = re.findall(r"Ok\(\"[^\"]*\"\)|Err\(\w+\)", old), re.findall(r"Ok\(\"[^\"]*\"\)|Err\(\w+\)", new)
         lit = lambda t: mpf(int(t, 16)) if t.lower().startswith("0x") else mpf(t)
@@ -174,7 +174,7 @@ def judge(line):
         good = len(olds) == 3 and len(news) == 3 and olds[:2] == news[:2] and news[2] == "Err(TierOverflow)" and beyond
         return ("correction" if good else "REGRESSION"), where + f" | a^b beyond the format: {beyond}"
     if what == "inverse":
-        # correctly rounded since 0.7.9: every entry must be the nearest value
+        # correctly rounded since 0.8.0: every entry must be the nearest value
         # to the exact inverse of the n x n matrix the gate builds from the
         # first n * n values; an error where the matrix is singular or an
         # entry does not fit
@@ -206,7 +206,7 @@ def judge(line):
             good = (n == ("ok", want)) if all(-top <= v < top for v in want) else n[0] in ("err", "panic")
         return ("correction" if good else "REGRESSION"), where + f" | exact {str(want)[:60]}"
     if what == "determinant":
-        # correctly rounded since 0.7.9 (exact fraction-free elimination; a
+        # correctly rounded since 0.8.0 (exact fraction-free elimination; a
         # singular matrix has determinant zero, through 0.7.8 the
         # factorisation's DivisionByZero): the new outcome must be the nearest
         # value to the exact determinant of the n x n matrix the gate builds

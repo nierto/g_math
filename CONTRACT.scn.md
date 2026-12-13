@@ -17,7 +17,7 @@ Code wins over docs.
   canonical:   g_math::canonical{gmath, gmath_parse, evaluate, evaluate_sincos,
                evaluate_sinhcosh, evaluate_matrix,
                evaluate_in, gmath_parse_in, evaluate_sincos_in, evaluate_sinhcosh_in (explicit mode),
-               set_gmath_mode, reset_gmath_mode (DEPRECATED 0.7.9, ambient, removed 0.8.0),
+               set_gmath_mode, reset_gmath_mode (DEPRECATED 0.8.0, ambient, removed 0.9.0),
                LazyExpr<T>, LazyMatrixExpr<T>, DomainMatrix<T>}
                usage: evaluate::<Q64_64>(&(gmath("1.5") + gmath("2.5")))
   imperative:  Fixed<S, F>, FixedVector<T>, FixedMatrix<T>, Interval<T>

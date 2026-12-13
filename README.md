@@ -6,6 +6,16 @@ Built by **Niels Erik Toren** · published as `g_math` on [crates.io](https://cr
 
 ---
 
+> **0.8.0: every public item has a stated guarantee.** [GUARANTEES.md](GUARANTEES.md)
+> lists, for each of the 877 public items, whether its result is exact,
+> correctly rounded, an enclosure, bounded, or only deterministic, and the
+> gate that backs it: seeded samples checked against mpmath and exact
+> rationals on every push. Linear solves, matrix functions and the maps of
+> the matrix groups and manifolds are now correctly rounded; defects found on
+> the way are fixed, so some results move by one unit and some calls return
+> an error where a number came back.
+> **[docs/UPGRADING_0.8.md](docs/UPGRADING_0.8.md)** has the list.
+>
 > **0.7.0: the format is a type.** `Fixed<S, F>` (or `Q16_16` .. `Q256_256`)
 > names the format of each value, every format is available in every build,
 > and `GMATH_PROFILE` / `GMATH_FRAC_BITS` are gone. The transcendentals,
@@ -34,7 +44,7 @@ scientific computation.
 
 It is a library, not a service: pure computation, no I/O. The one piece of ambient
 state, the routing mode behind the deprecated `set_gmath_mode`, is not read by
-the explicit-mode functions (`evaluate_in`, `gmath_parse_in`) and goes in 0.8.0. Values
+the explicit-mode functions (`evaluate_in`, `gmath_parse_in`) and goes in 0.9.0. Values
 route across four numeric domains (binary, decimal, balanced ternary, symbolic
 rational), and 17 correctly rounded transcendental functions plus linear algebra,
 geometry and certified arithmetic are built on top. Every format, from
@@ -101,6 +111,8 @@ Each layer and cross-cutting concept has a focused guide under `docs/`.
 | [Geometry](docs/README_GEOMETRY.md) | Manifolds, Lie groups, curvature, projective geometry, fiber bundles, ODE, tensors |
 | [Balanced ternary](docs/README_TERNARY.md) | Balanced-ternary arithmetic and trit packing |
 | [Formats & precision](docs/README_PRECISION.md) | The formats, choosing one, rounding, validation, feature flags, build |
+| [Upgrading to 0.8](docs/UPGRADING_0.8.md) | Results that changed, new errors, the ambient mode's replacement |
+| [Guarantees](GUARANTEES.md) | For each public item: what its result is (exact, correctly rounded, bounded), and the gate that backs the claim |
 | [Upgrading to 0.7](docs/UPGRADING_0.7.md) | From profiles to format types, step by step |
 
 ## Capabilities

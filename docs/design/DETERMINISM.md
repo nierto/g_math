@@ -1,6 +1,6 @@
 # The determinism certificate
 
-Status: built 2026-12-08 (0.7.9 cycle). The table of section 3 says which
+Status: built 2026-12-08 (0.8.0 cycle). The table of section 3 says which
 builds have reproduced the certificate and which are set up but have not run.
 
 ## 1. What is claimed, and what backs it

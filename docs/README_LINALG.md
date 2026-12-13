@@ -36,13 +36,13 @@ let det = lu.determinant();
 - **Derived** (`derived`): `frobenius_norm`, `norm_1`, `norm_inf`, `solve`,
   `solve_spd`, `determinant`, `inverse`, `inverse_spd`, `pseudoinverse`, `rank`,
   `nullspace`, `least_squares`, `condition_number_1` / `_2`.
-- **Matrix functions** (`matrix_functions`): `matrix_exp` (Padé +
-  scaling-and-squaring), `matrix_sqrt` (Denman-Beavers), `matrix_log` (inverse
-  scaling-and-squaring), `matrix_pow`: all chained through `ComputeMatrix`
-  (on the 32-bit formats through a Q64.64 matrix, since their compute tier
-  holds only `2F` bits), one rounding per output entry. Against mpmath they are
-  correctly rounded at every format and at the 32-bit splits from 8 to 24 fraction bits,
-  including norms up to 7 and SPD spectra from 1/8 to 60.
+- **Matrix functions** (`matrix_functions`): `matrix_exp`, `matrix_sqrt`,
+  `matrix_log`, `matrix_pow`. Since 0.8.0 each entry is correctly rounded
+  (nearest, ties toward +infinity) for the matrix as given: the function is
+  evaluated with a carried error bound and re-evaluated at higher precision
+  only when an entry lands too close to a rounding boundary. A matrix with no
+  principal root or logarithm (a real eigenvalue that is zero or negative) is
+  `Err(DomainError)`; through 0.7.8 a value came back.
 - **Walsh-Hadamard transform** (`hadamard`, 0.7.6): `walsh_hadamard_in_place`
   and the block-diagonal `walsh_hadamard_blocks_in_place` on any integer word,
   exact (additions and subtractions only); the `1 / sqrt(n)` normalisation is
@@ -56,23 +56,32 @@ See **[PUBLIC_API.md → Linear algebra](../PUBLIC_API.md#linear-algebra)** and
 
 ## Behaviour & limits
 
-- Solver and factor accuracy is validated against mpmath references combined with
-  structural checks (PA=LU, QᵀQ=I, exp/log roundtrips).
+- What each function guarantees, and the gate behind it, is listed item by
+  item in [GUARANTEES.md](../GUARANTEES.md). The summary below follows it.
 - Error in a solved system scales with the condition number of the matrix. An
   ill-conditioned system (e.g. a Hilbert matrix) amplifies input error by orders
   of magnitude in any finite precision; iterative refinement recovers the residual
   but not the lost input information. See [the precision guide](README_PRECISION.md).
-- LU, Cholesky and QR factor at the compute tier (`2F` fractional bits) and keep
-  those factors: `solve`, `inverse`, `determinant` and `refine` run on them,
-  every sum exact, and round the result once. The public `l`, `u`, `q`, `r`
-  fields are the same factors rounded once, for inspection. Against exact
-  rationals and mpmath on well-conditioned 2x2 to 4x4 systems, factors,
-  solutions, inverses and determinants are within one unit at every format and
-  at the 32-bit splits from 8 to 24 fraction bits (0.6.3 stored the factors at storage
-  precision: up to 114 units in a solve, 70 in a determinant). On an
-  ill-conditioned system the error before the final rounding grows as
-  `kappa * 2^-2F`, so a solve stays within a unit while `kappa` is well below
-  `2^F`.
+- `derived::solve`, `inverse`, `determinant`, `condition_number_1`,
+  `least_squares`, `solve_spd`, `inverse_spd` and the `pseudoinverse` of a
+  full-rank matrix are correctly rounded for the matrix as given (0.8.0): exact
+  rational results, decided by the same certified evaluation as the matrix
+  functions. A singular system is `Err(DivisionByZero)`, including a
+  least-squares system with dependent columns. They cost more than a
+  factorisation (about 1 to 4 times on 64-bit and wider formats, more on the
+  32-bit ones: `CHANGELOG.md` has the measurements).
+- The decomposition structs are the fast path. LU, Cholesky and QR factor at
+  the compute tier (`2F` fractional bits) and keep those factors:
+  `LUDecomposition::solve`, `inverse` and `determinant` run on them, every sum
+  exact, and round the result once: within one unit on well-conditioned
+  systems, with an error before the final rounding that grows as
+  `kappa * 2^-2F`. `LUDecomposition::refine` returns the correctly rounded
+  solution. The public `l`, `u`, `q`, `r` fields are the same factors rounded
+  once, for inspection.
+- `rank`, `nullspace`, `condition_number_2` and the pseudoinverse of a
+  rank-deficient matrix are defined through the SVD and a threshold (at most
+  half the largest singular value): they have no exact target and carry no
+  accuracy claim.
 - The iterative decompositions (`svd_decompose`, `eigen_symmetric`,
   `schur_decompose`) carry the matrix being reduced and the accumulated
   transforms at the compute tier and round them to storage once. They either

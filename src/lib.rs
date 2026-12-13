@@ -7,7 +7,7 @@
 //! computed one tier wider than storage and, where that result lies too close
 //! to a rounding boundary, decided at about 1000 bits.
 //!
-//! Upgrading from 0.6: see `docs/UPGRADING_0.7.md` in the repository (the
+//! Upgrading from 0.7: see `docs/UPGRADING_0.8.md`. Upgrading from 0.6: see `docs/UPGRADING_0.7.md` in the repository (the
 //! profiles became types; `FixedPoint` became a format such as `Q64_64` or
 //! `Fixed<i32, 10>`). Every change is in CHANGELOG.md.
 //!
@@ -118,6 +118,9 @@ struct ReadmeExamples;
 #[cfg(doctest)]
 #[doc = include_str!("../docs/UPGRADING_0.7.md")]
 struct UpgradingExamples;
+#[cfg(doctest)]
+#[doc = include_str!("../docs/UPGRADING_0.8.md")]
+struct Upgrading08Examples;
 #[cfg(doctest)]
 #[doc = include_str!("../docs/README_IMPERATIVE.md")]
 struct ImperativeGuideExamples;

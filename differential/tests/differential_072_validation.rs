@@ -1,5 +1,5 @@
 //! Against the published 0.7.2: the same outcome for every input, except
-//! the corrections of 0.7.9, each of which an outside oracle must confirm
+//! the corrections of 0.8.0, each of which an outside oracle must confirm
 //! (`GMATH_DIFF_DUMP` and `verify/check_differential_dump.py`, see `finish`).
 //!
 //! 0.7.3 changes how wide integers divide (word-at-a-time long division), how
@@ -60,7 +60,7 @@ impl Tally {
     }
     fn finish(self) {
         eprintln!("{}: {} cases ({} panic, {} with an Err), {} differ", self.name, self.cases, self.panics, self.errs, self.diffs.len());
-        // Since 0.7.9 the tree differs from 0.7.2 on purpose (wrong values
+        // Since 0.8.0 the tree differs from 0.7.2 on purpose (wrong values
         // corrected, panics turned into errors). With GMATH_DIFF_DUMP=<dir>
         // every difference goes to <dir>/<test>.tsv and
         // verify/check_differential_dump.py judges each one against mpmath;

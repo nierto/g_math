@@ -9,7 +9,7 @@
 //!
 //! The ambient mode (`set_mode`, `reset_mode`; read by `evaluate`,
 //! `gmath_parse` and the other functions without `_in`) is deprecated and
-//! goes in 0.8.0. It is one value per thread under `std` and ONE VALUE FOR
+//! goes in 0.9.0. It is one value per thread under `std` and ONE VALUE FOR
 //! THE WHOLE PROCESS under `no_std`, where a write on one thread changes
 //! what every other thread computes next.
 //!
@@ -143,7 +143,7 @@ fn decode_mode(bits: u8) -> GmathMode {
 
 /// Set the ambient compute:output mode for the current thread (for the
 /// whole process under `no_std`).
-#[deprecated(since = "0.7.9", note = "ambient state: pass the mode to `evaluate_in` / `gmath_parse_in` (or `StackEvaluator::with_mode`) instead; removed in 0.8.0")]
+#[deprecated(since = "0.8.0", note = "ambient state: pass the mode to `evaluate_in` / `gmath_parse_in` (or `StackEvaluator::with_mode`) instead; removed in 0.9.0")]
 pub fn set_mode(mode: GmathMode) {
     #[cfg(feature = "std")]
     GMATH_MODE.with(|m| m.set(mode));
@@ -165,7 +165,7 @@ pub fn get_mode() -> GmathMode {
 }
 
 /// Reset the ambient mode to the default Auto:Auto.
-#[deprecated(since = "0.7.9", note = "ambient state: pass the mode to `evaluate_in` / `gmath_parse_in` (or `StackEvaluator::with_mode`) instead; removed in 0.8.0")]
+#[deprecated(since = "0.8.0", note = "ambient state: pass the mode to `evaluate_in` / `gmath_parse_in` (or `StackEvaluator::with_mode`) instead; removed in 0.9.0")]
 #[allow(deprecated)]
 pub fn reset_mode() {
     set_mode(GmathMode::default());

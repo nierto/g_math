@@ -3,7 +3,7 @@
 //! Through 0.7.8 such a base went to the logarithm engine, whose sentinel
 //! flowed on: `try_pow` reported a domain error for all of them, and the
 //! infallible `pow` returned 0, 1 or a wrong value without an error
-//! (`(-2)^3` was 0). Since 0.7.9:
+//! (`(-2)^3` was 0). Since 0.8.0:
 //!
 //! - `x^0 = 1` for every `x`, zero included;
 //! - `0^y = 0` for `y > 0`, `DivisionByZero` for `y < 0`;

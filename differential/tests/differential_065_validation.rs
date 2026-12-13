@@ -284,7 +284,7 @@ impl Tally {
         Tally { name, cases: 0, values: 0, errors: 0, panics: 0, corrected: 0, worst: 0 }
     }
     fn check<T: PartialEq + std::fmt::Debug>(&mut self, old: Outcome<T>, new: Outcome<T>, input: &dyn std::fmt::Debug) {
-        // The panic contract (CONTRACT.md section 8, since 0.7.9): where the
+        // The panic contract (CONTRACT.md section 8, since 0.8.0): where the
         // published crate panicked inside a fallible function, the tree
         // returns the error. A panic that became a value is not accepted here.
         if matches!((&old, &new), (Outcome::Panic, Outcome::Error(_))) {
@@ -334,7 +334,7 @@ impl Tally {
     /// As `check`, where the tree's value may differ from 0.6.7 only by being
     /// within one unit of the exact value (`Mpf` at 1088 bits) and no farther
     /// from it than the published one. For the kernels whose root is now
-    /// corrected or taken on a normalised radicand (0.7.9): norms, distances,
+    /// corrected or taken on a normalised radicand (0.8.0): norms, distances,
     /// reciprocal norms, the RMS factor, `silu` far below zero. An error or
     /// panic that became a value must be within one unit of the exact value.
     fn check_nearer(&mut self, old: Outcome<Raw>, new: Outcome<Raw>, exact: impl FnOnce() -> ExactValue, input: &dyn std::fmt::Debug) {
@@ -741,7 +741,7 @@ fn transcendentals_are_bit_identical_to_0_6_5() {
     );
 
     // inv_sqrt: within a unit of the exact value and no farther than 0.6.7
-    // (since 0.7.9 the radicand is normalised first)
+    // (since 0.8.0 the radicand is normalised first)
     let mut inv_sqrt = Tally::new("inv_sqrt");
     for &r in positive.iter().chain(any.iter()) {
         let exact = || Mpf::<C17>::from_raw(r, FRAC).sqrt().and_then(|s| Mpf::<C17>::from_int(1).div(s));
@@ -773,7 +773,7 @@ fn transcendentals_are_bit_identical_to_0_6_5() {
         );
         // A zero or negative base: 0.6.7 took it to the logarithm engine's
         // sentinel (an error from `try_pow`; a panic or, on Q256.256, a wrapped
-        // value from `pow`). Since 0.7.9 it is defined (x^0 = 1, 0^y, integer
+        // value from `pow`). Since 0.8.0 it is defined (x^0 = 1, 0^y, integer
         // powers of a negative base), so the two crates are not compared
         // there: the 0.7.2 gate dumps those outcomes and
         // verify/check_differential_dump.py checks each against exact
@@ -1022,13 +1022,13 @@ fn decompositions_are_bit_identical_to_0_6_5() {
             fallible(|| nd::lu_decompose(&nm).and_then(|f| Ok((new_mraws(&f.l), new_mraws(&f.u), f.perm.clone(), f.num_swaps, new_raws(&f.solve(&nb)?), raw::new_raw(f.determinant()), new_mraws(&f.inverse()?))))),
             &m,
         );
-        // solve and inverse are correctly rounded since 0.7.9: every component
+        // solve and inverse are correctly rounded since 0.8.0: every component
         // within a unit of the exact value (elimination at 1088 bits) and no
         // farther than 0.6.7
         lu.check_nearer_raws(fallible(|| ov::solve(&om, &ob).map(|x| old_raws(&x))), fallible(|| nv::solve(&nm, &nb).map(|x| new_raws(&x))), || exact_solve(&m, &b, 1), &(&m, &b));
         lu.check_nearer_raws(fallible(|| ov::inverse(&om).map(|x| old_mraws(&x))), fallible(|| nv::inverse(&nm).map(|x| new_mraws(&x))), || exact_solve(&m, &[], 0), &m);
 
-        // the determinant is correctly rounded since 0.7.9 (and zero for a
+        // the determinant is correctly rounded since 0.8.0 (and zero for a
         // singular matrix, where 0.6.7 returned the factorisation's error):
         // within a unit of the exact value (fraction-free elimination at 1088
         // bits) and no farther than 0.6.7
@@ -1060,7 +1060,7 @@ fn decompositions_are_bit_identical_to_0_6_5() {
             &m,
         );
         // inverse_spd and solve_spd are `inverse` / `solve` after the Cholesky test
-        // since 0.7.9 (correctly rounded): a difference must be nearer the exact value
+        // since 0.8.0 (correctly rounded): a difference must be nearer the exact value
         { let sr = new_mraws(&ns); chol.check_nearer_raws(fallible(|| ov::inverse_spd(&os).map(|x| old_mraws(&x))), fallible(|| nv::inverse_spd(&ns).map(|x| new_mraws(&x))), || exact_solve(&sr, &[], 0), &m); }
         if bits < WIDTH - 1 {
             // a positive definite form: M^T M plus the identity
@@ -1111,7 +1111,7 @@ fn decompositions_are_bit_identical_to_0_6_5() {
                     fallible(|| -> Result<_, g_math::fixed_point::OverflowDetected> { Ok((nv::rank(&nm)?, raw::new_raw(nv::condition_number_2(&nm)?))) }),
                     &m,
                 );
-                // 0.7.9: the pseudoinverse of a matrix of full rank is correctly
+                // 0.8.0: the pseudoinverse of a matrix of full rank is correctly
                 // rounded (it is the inverse of these square matrices); a
                 // difference from 0.6.7 must be nearer the exact inverse. A
                 // rank-deficient matrix keeps the SVD sum (identical).
@@ -1129,7 +1129,7 @@ fn decompositions_are_bit_identical_to_0_6_5() {
             }
         }
         // the Frobenius norm takes its root once and the 1-norm condition number
-        // is correctly rounded since 0.7.9: within a unit of the exact value
+        // is correctly rounded since 0.8.0: within a unit of the exact value
         // (Mpf at 1088 bits) and no farther than 0.6.7
         let mf = |r: Raw| Mpf::<C17>::from_raw(r, FRAC);
         norms.check_nearer(value(|| raw::old_raw(ov::frobenius_norm(&om))), value(|| raw::new_raw(nv::frobenius_norm(&nm))),
@@ -1163,7 +1163,7 @@ fn matrix_functions_are_bit_identical_to_0_6_5() {
     silence_panics();
     let n = count(120);
     let mut rng = Rng(0xF00D_0001);
-    // The four matrix functions are correctly rounded since 0.7.9 (0.6.7: within
+    // The four matrix functions are correctly rounded since 0.8.0 (0.6.7: within
     // one unit), so a result may move by up to NEAR_UNITS; that the new value is the
     // nearest one is the surface gate's job (verify/check_surface_samples.py, mpmath).
     let mut exp = Tally::new("matrix_exp");
@@ -1284,7 +1284,7 @@ fn geometry_is_bit_identical_to_0_6_5() {
         let (npv, nqv, ntv) = (new_vec(&new_mraws(&np)), new_vec(&new_mraws(&nq)), new_vec(&sv));
         let p_o = o_::SPDManifold { n: 2 };
         let p_n = n_::SPDManifold { n: 2 };
-// The SPD maps are correctly rounded since 0.7.9 and 0.6.7's were not on
+// The SPD maps are correctly rounded since 0.8.0 and 0.6.7's were not on
         // ill-conditioned points, which these packed vectors often are (the
         // 2 x 2 matrix is read as an upper triangle, so P_11 is an off-diagonal
         // product): at Q22.10, P = [[1202, 1], [1, 1]] / 1024 with tangent
@@ -1296,7 +1296,7 @@ fn geometry_is_bit_identical_to_0_6_5() {
         // The target is read as an upper triangle, (q0, q1, q2) -> [[q0, q1], [q1, q2]],
         // and is often not positive definite: it then has no logarithm relative
         // to the base point, and the distance and log_map are a DomainError since
-        // 0.7.9 (0.6.7 returned a number). Accepted when Cholesky refuses the target.
+        // 0.8.0 (0.6.7 returned a number). Accepted when Cholesky refuses the target.
         let target_is_spd = {
             let q = new_mraws(&nq);
             g_math::fixed_point::imperative::decompose::cholesky_decompose(&new_mat(2, 2, &[q[0], q[1], q[1], q[2]])).is_ok()
@@ -1433,7 +1433,7 @@ fn fused_and_compute_tier_are_bit_identical_to_0_6_5() {
         norms.check_nearer(value(|| raw::old_raw(of::euclidean_distance(oas, obs))), value(|| raw::new_raw(nf::euclidean_distance(nas, nbs))), || dist_sq().sqrt(), &(&a, &b));
         norms.check(value(|| raw::old_raw(of::euclidean_distance_squared(oas, obs))), value(|| raw::new_raw(nf::euclidean_distance_squared(nas, nbs))), &(&a, &b));
         norms.check(value(|| raw::old_raw(of::dot(oas, obs))), value(|| raw::new_raw(nf::dot(nas, nbs))), &(&a, &b));
-        // exact since 0.7.9 (the product of the squared norms is no longer rounded first)
+        // exact since 0.8.0 (the product of the squared norms is no longer rounded first)
         let moebius = || {
             let dot = a.iter().zip(&b).fold(Mpf::<C17>::from_int(0), |acc, (&p, &q)| acc.add(mf(p).mul(mf(q))));
             Ok(Mpf::<C17>::from_int(1).sub(dot.add(dot)).add(sum_sq(&a).mul(sum_sq(&b))))

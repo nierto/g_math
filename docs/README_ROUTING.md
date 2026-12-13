@@ -104,7 +104,7 @@ assert!(matches!(third, StackValue::Symbolic(_)));
 
 `set_gmath_mode("compute:output")` and `reset_gmath_mode()` set an ambient mode
 that `evaluate`, `gmath_parse` and the other functions without `_in` follow.
-They are deprecated since 0.7.9 and go in 0.8.0: the ambient mode is one value
+They are deprecated since 0.8.0 and go in 0.9.0: the ambient mode is one value
 per thread under `std` and one value for the whole process under `no_std`,
 where a write on one thread changes what every other thread computes next.
 

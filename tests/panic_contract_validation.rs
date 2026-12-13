@@ -216,7 +216,7 @@ mod geometry {
 
     #[test]
     fn geodesic_integration_reports_a_failed_right_hand_side() {
-        // Before 0.7.9 a failed Christoffel evaluation gave a zero derivative
+        // Before 0.8.0 a failed Christoffel evaluation gave a zero derivative
         // and the integration went on; with zero steps it panicked.
         let start = v(&[ONE / 2, 0]);
         let velocity = v(&[ONE, ONE]);

@@ -1,6 +1,6 @@
 [package]
 name = "g_math"
-version = "0.7.8"
+version = "0.8.0"
 edition = "2021"
 # Lowest toolchain the library builds on, checked by the `msrv` CI job
 # (integer `isqrt` is stable from 1.84; 1.83 fails on it).

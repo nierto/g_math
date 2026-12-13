@@ -817,7 +817,7 @@ where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
     /// Panics where the Christoffel symbols or the acceleration leave the
-    /// format (before 0.7.9 a failed Christoffel evaluation gave a zero
+    /// format (before 0.8.0 a failed Christoffel evaluation gave a zero
     /// derivative, and the integration went on along a wrong path);
     /// [`try_eval`](OdeSystem::try_eval) returns the error.
     fn eval(&self, t: Fixed<S, F>, state: &FixedVector<Fixed<S, F>>) -> FixedVector<Fixed<S, F>> {

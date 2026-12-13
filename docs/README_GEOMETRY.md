@@ -61,19 +61,32 @@ See **[PUBLIC_API.md → Geometry](../PUBLIC_API.md#geometry)**,
 ## Behaviour & limits
 
 - All operations are in the binary domain via `FixedMatrix`/`FixedVector`.
-- Manifold maps (Sphere, hyperbolic, SPD, Grassmannian, Stiefel, products),
-  Lie-group maps (SO(3), SE(3), SO(n), GL(n), SL(n)), fiber-bundle transport,
-  curvature (Christoffel symbols, Riemann, Ricci, scalar, sectional),
-  geodesic integration, ODE integrators, projective maps and tensor
-  decompositions carry their intermediate state at the compute tier and round
-  once. Against mpmath (or the same scheme in exact arithmetic, for
-  integrators and finite differences) they are within one unit at every
-  format, including the 32-bit splits from 8 to 24 fraction bits, except the
-  SE(3) log of a rounded exp near pi (3 units) and CP-ALS reconstruction (2).
-  The closed-form maps are correctly rounded per component (0.7.0): Sphere and
-  HyperbolicSpace distance, exp, log and transport; SO(3) and SE(3) exp, log,
-  exp_map, log_map and distance; SO(3) transport; the projective maps (gate
-  `tests/geometry_correct_rounding_validation.rs`, no tolerance). Gates:
+- What each map guarantees, and the gate behind it, is listed item by item
+  in [GUARANTEES.md](../GUARANTEES.md).
+- Correctly rounded per component (nearest, ties toward +infinity) for the
+  points as stored: Sphere and HyperbolicSpace distance, exp, log and
+  transport; SO(3) and SE(3) exp, log, exp_map, log_map and distance (0.7.0);
+  and since 0.8.0 the SPD manifold, SO(n), O(n), GL(n), SL(n), the
+  Grassmannian (no SVD) and the Stiefel manifold, the group adjoints,
+  compositions and actions, the vector-bundle transport and the projective
+  maps. Gates: `verify/check_geometry_samples.py` and
+  `verify/check_surface_samples.py` against mpmath and exact rationals.
+- Parallel transport: SO(n) and O(n) transport along the geodesic; SE(3),
+  GL(n) and SL(n) return `Err(DomainError)` between distinct points (through
+  0.7.8 all five returned the tangent unchanged).
+- A group map whose composed element has no principal logarithm is
+  `Err(DomainError)`. At the Grassmannian cut locus (subspaces containing
+  orthogonal directions) the logarithm is not unique and one of the valid
+  tangents is returned.
+- ODE steps (`rk4_step`, `verlet_step`) are the nearest value of the scheme on
+  the gated linear systems and the integrators are within one unit of it; that
+  is a statement about the scheme, not about the solution of the equation.
+  `rk45_integrate`, curvature by finite differences (within 2 units) and the
+  tensor decompositions carry weaker or no accuracy claims.
+- The certified matrix-based maps cost more than the forms they replaced on
+  the 32-bit formats (about 2 to 3 times; near parity or faster from 64 bits
+  up): `CHANGELOG.md` has the measurements.
+- Further tests with pinned references:
   `tests/manifold_compute_tier_validation.rs`,
   `tests/lie_fiber_compute_tier_validation.rs`,
   `tests/curvature_compute_tier_validation.rs`,
