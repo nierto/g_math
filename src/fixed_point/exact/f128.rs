@@ -34,6 +34,14 @@ use core::marker::PhantomData;
 
 type R<X> = Result<X, MpfErr>;
 
+/// Counts one operation for verify/exact_stages (nothing in a released build).
+macro_rules! counted {
+    ($op:expr, $n:expr) => {
+        #[cfg(gmath_verify)]
+        crate::fixed_point::imperative::verify_hook::count_mpf($op, $n as u64);
+    };
+}
+
 pub(crate) struct F128<T: FixedNum> { neg: bool, m: u128, e: i64, err: E, format: PhantomData<T> }
 
 impl<T: FixedNum> Clone for F128<T> { fn clone(&self) -> Self { *self } }
@@ -60,6 +68,43 @@ fn shr256(high: u128, low: u128, s: u32) -> ((u128, u128), bool) {
         return ((0, if k == 0 { high } else { high >> k }), lost);
     }
     ((high >> s, (low >> s) | (high << (128 - s))), low << (128 - s) != 0)
+}
+
+/// One quotient digit of Knuth's algorithm D in base 2^64: `(u2 : u1 : u0)`
+/// divided by a normalised two-digit `d = (d1 : d0)` (`d1 >= 2^63`), given
+/// `(u2 : u1) < d`. Returns the digit and the remainder (below `d`).
+#[inline]
+fn div_digit(u2: u64, u1: u64, u0: u64, d: u128) -> (u64, u128) {
+    let (d1, d0) = ((d >> 64) as u64 as u128, d as u64 as u128);
+    let num = ((u2 as u128) << 64) | u1 as u128;
+    let (mut qhat, mut rhat) = (num / d1, num % d1);
+    // the estimate is at most two too large: bring it into a digit and below the two-digit test
+    while qhat >> 64 != 0 || qhat * d0 > ((rhat << 64) | u0 as u128) {
+        qhat -= 1;
+        rhat += d1;
+        if rhat >> 64 != 0 { break; }
+    }
+    // (u2 : u1 : u0) - qhat d, as (high 128 bits, low 64 bits)
+    let (qd0, qd1) = (qhat * d0, qhat * d1);
+    let (p_hi, p_lo) = (qd1 + (qd0 >> 64), qd0 as u64);
+    let (t_hi, t_lo) = (num, u0);
+    let negative = t_hi < p_hi || (t_hi == p_hi && t_lo < p_lo);
+    let (r_lo, borrow) = t_lo.overflowing_sub(p_lo);
+    let r_hi = t_hi.wrapping_sub(p_hi).wrapping_sub(borrow as u128);
+    let mut rem = (r_hi << 64) | r_lo as u128; // the true remainder modulo 2^128
+    if negative { qhat -= 1; rem = rem.wrapping_add(d); }
+    (qhat as u64, rem)
+}
+
+/// `floor(m 2^127 / d)` for normalised `m` and `d` (bit 127 set), below
+/// `2^128`, and whether the division left a remainder.
+#[inline]
+fn div_norm(m: u128, d: u128) -> (u128, bool) {
+    // the numerator in four digits: (m >> 1) high, (m & 1) 2^127 low
+    let (n_hi, n_lo) = (m >> 1, (m & 1) << 127);
+    let (q1, r) = div_digit((n_hi >> 64) as u64, n_hi as u64, (n_lo >> 64) as u64, d);
+    let (q0, r) = div_digit((r >> 64) as u64, r as u64, n_lo as u64, d);
+    (((q1 as u128) << 64) | q0 as u128, r != 0)
 }
 
 /// A magnitude below `2^128` as a 256-bit word.
@@ -162,11 +207,12 @@ impl<T: FixedNum> Num<T> for F128<T> {
 
     fn half(self) -> Self { if self.m == 0 { self.with(scale(self.err, -1)) } else { F128 { e: self.e - 1, err: scale(self.err, -1), ..self } } }
 
-    fn add(self, o: Self) -> R<Self> { Ok(self.add_signed(o, o.neg)) }
+    fn add(self, o: Self) -> R<Self> { counted!(0, 1); Ok(self.add_signed(o, o.neg)) }
 
-    fn sub(self, o: Self) -> R<Self> { Ok(self.add_signed(o, !o.neg)) }
+    fn sub(self, o: Self) -> R<Self> { counted!(0, 1); Ok(self.add_signed(o, !o.neg)) }
 
     fn mul(self, o: Self) -> R<Self> {
+        counted!(1, 1);
         let prop = if self.err.is_some() || o.err.is_some() {
             sums(&[emul(self.vb(), o.err), emul(o.vb(), self.err), emul(self.err, o.err)])
         } else {
@@ -179,16 +225,16 @@ impl<T: FixedNum> Num<T> for F128<T> {
     }
 
     fn div(self, o: Self) -> R<Self> {
+        counted!(2, 1);
         if o.m == 0 { return Err(MpfErr::Undecided); }
         // the divisor's exact value is at least 2^(e - 1) in magnitude
         if let Some(t) = top(o.err) { if t > o.e - 1 { return Err(MpfErr::Undecided); } }
         if self.m == 0 { return Ok(Self::zero().with(scale(self.err, -(o.e - 1)))); }
         // floor(m_a 2^127 / m_b), 127 or 128 bits
-        let d = wide(o.m);
-        let (q, r) = wide(self.m).shl_bits(127).divmod(d);
+        let (q, inexact) = div_norm(self.m, o.m);
         let sc = self.e - o.e - 127;
-        let (v, _) = Self::from_wide(self.neg != o.neg, 0, narrow(q), sc);
-        let own = if r == I256::ZERO { None } else { p2(sc) };
+        let (v, _) = Self::from_wide(self.neg != o.neg, 0, q, sc);
+        let own = if inexact { p2(sc) } else { None };
         let prop = if self.err.is_some() || o.err.is_some() {
             scale(sum(self.err, emul(sum(v.vb(), p2(sc)), o.err)), -(o.e - 1))
         } else {
@@ -198,6 +244,7 @@ impl<T: FixedNum> Num<T> for F128<T> {
     }
 
     fn sqrt(self) -> R<Self> {
+        counted!(3, 1);
         if self.m == 0 && self.err.is_none() { return Ok(self); }
         if !self.sign_is_certain() || self.m == 0 || self.neg { return Err(MpfErr::Undecided); }
         // m 2^k with (e - 127 - k) even and k in {126, 127}: a radicand of 254 or 255 bits
@@ -227,7 +274,17 @@ impl<T: FixedNum> Num<T> for F128<T> {
 
     fn widen(self, log2: i64) -> Self { self.with(sum(self.err, p2(log2))) }
 
-    fn working_bits() -> i64 { 128 }
+    fn working_bits() -> i64 {
+        // (experiment switch for verify/exact_stages: the precision the formulas size their work by)
+        #[cfg(gmath_verify)]
+        if let Some(b) = std::env::var("GMATH_F128_BITS").ok().and_then(|v| v.parse::<i64>().ok()) { return b; }
+        // What a formula sizes its truncations by (series lengths, the number
+        // of roots): the format's whole word, its fraction bits again and 24
+        // guard bits, which is what a result of this format can need, and 56
+        // bits less than the mantissa on Q16.16. The arithmetic keeps all 128
+        // bits; a formula sized for them did a fifth more work for nothing.
+        ((<T::Storage as WideInt>::BITS + T::FRAC_BITS) as i64 + 24).min(128)
+    }
 
     fn mag_log2(&self) -> Option<i64> { top(sum(self.vb(), self.err)) }
 
@@ -239,6 +296,8 @@ impl<T: FixedNum> Num<T> for F128<T> {
     /// (positive and negative parts apart), one truncation to 128 bits.
     fn dot(a: &[Self], b: &[Self]) -> R<Self> {
         const HEADROOM: u32 = 8;
+        counted!(5, 1);
+        counted!(6, a.len());
         if a.len() >= 1 << HEADROOM { return Err(MpfErr::Undecided); }
         let mut err: E = None;
         let mut reference: Option<i64> = None;
@@ -279,6 +338,7 @@ impl<T: FixedNum> Num<T> for F128<T> {
     }
 
     fn div_small(self, d: u64) -> R<Self> {
+        counted!(4, 1);
         if d == 0 { return Err(MpfErr::Undecided); }
         // the operand's bound over d
         let prop = ediv_count(self.err, d);
@@ -403,6 +463,13 @@ mod tests {
                 assert_eq!(((sh, sl), lost), ((0, 0), h != 0 || l != 0));
             }
             assert_eq!(narrow(wide(wa)), wa);
+            // the two-digit division against the 256-bit word division, on normalised operands
+            // (and on divisors with extreme digits)
+            let (m, mut d) = (wa | (1u128 << 127), wb | (1u128 << 127));
+            match r.next() % 8 { 0 => d = 1u128 << 127, 1 => d = u128::MAX, 2 => d |= u64::MAX as u128, 3 => d &= !(u64::MAX as u128), 4 => d = m, _ => {} }
+            let (q, inexact) = div_norm(m, d);
+            let (wq, wr) = wide(m).shl_bits(127).divmod(wide(d));
+            assert_eq!((q, inexact), (narrow(wq), wr != I256::ZERO), "m {m:#x} d {d:#x}");
         }
     }
 

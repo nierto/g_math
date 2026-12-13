@@ -279,6 +279,7 @@ pub(crate) mod exact_forms {
     /// matrix, row-major.
     pub(super) struct LeastSquares<'a, S> { pub a: &'a [S], pub b: &'a [S], pub m: usize, pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for LeastSquares<'a, T::Storage> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<T>() }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let (m, n) = (self.m, self.n);
             let (a, b) = (words::<T, B>(self.a)?, words::<T, B>(self.b)?);
@@ -295,6 +296,7 @@ pub(crate) mod exact_forms {
     /// row-major: `(A^T A)^-1 A^T` for `m >= n`, `A^T (A A^T)^-1` otherwise.
     pub(super) struct Pinv<'a, S> { pub a: &'a [S], pub m: usize, pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Pinv<'a, T::Storage> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<T>() }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let (m, n) = (self.m, self.n);
             let a = words::<T, B>(self.a)?;
@@ -318,6 +320,7 @@ pub(crate) mod exact_forms {
     /// `x` with `A x = b`.
     pub(super) struct Solve<'a, S> { pub a: &'a [S], pub b: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Solve<'a, T::Storage> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<T>() }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             solve::<T, B>(&words::<T, B>(self.a)?, &words::<T, B>(self.b)?, self.n, 1)
         }
@@ -326,6 +329,7 @@ pub(crate) mod exact_forms {
     /// `A^-1`, row-major.
     pub(super) struct Inverse<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Inverse<'a, T::Storage> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<T>() }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             solve::<T, B>(&words::<T, B>(self.a)?, &identity::<T, B>(self.n)?, self.n, self.n)
         }
@@ -337,6 +341,8 @@ pub(crate) mod exact_forms {
     /// and a zero pivot column is seen as such.
     pub(super) struct Det<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Det<'a, T::Storage> {
+        // (order 8 measured; order 4 is decided at the compute tier from 16 fraction bits)
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<T>() || (crate::fixed_point::exact::narrow_word::<T>() && self.n >= 8) }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let n = self.n;
             if n == 0 { return Ok(vec![B::int(1)?]); }
@@ -375,6 +381,7 @@ pub(crate) mod exact_forms {
     /// `||A||_1 * ||A^-1||_1`.
     pub(super) struct Cond1<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Cond1<'a, T::Storage> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<T>() || (crate::fixed_point::exact::narrow_word::<T>() && self.n >= 8) }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let a = words::<T, B>(self.a)?;
             let inv = solve::<T, B>(&a, &identity::<T, B>(self.n)?, self.n, self.n)?;

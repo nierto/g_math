@@ -401,7 +401,7 @@ where
         Ok(tree_eval::<S, F, B>(self.0)?.0)
     }
     // an expression with a logarithm or a power in it, see `Formula::precision_first`
-    fn precision_first(&self) -> bool { has_logarithm(self.0) }
+    fn precision_first(&self) -> bool { has_logarithm(self.0) || crate::fixed_point::exact::coarse_word::<Fixed<S, F>>() }
 }
 
 /// Whether the expression takes a matrix logarithm (`Log`, or `Pow` = exp(p log)).

@@ -194,6 +194,14 @@ pub(crate) trait Formula<T: FixedNum> {
     /// likely to decide: a failed attempt measured 892 us against 700 us for
     /// the `Mpf` stage that then decided (order 3, Q64.64; verify
     /// `exact_stages`). Such formulas return `true`.
+    ///
+    /// On the 32-bit formats the compute tier is a 64-bit word with `2F`
+    /// fraction bits and the next stage is the native 128-bit one, so the
+    /// balance tips earlier: below 16 fraction bits every elimination and
+    /// matrix function measured faster without the first attempt, and from 16
+    /// the longer ones did (a matrix square root, the SPD exponential map and
+    /// transport, a determinant or condition number of order 8). The helpers
+    /// [`narrow_word`] and [`coarse_word`] name those two cases.
     fn precision_first(&self) -> bool { false }
 
     /// Whether the formula calls an engine (`exp`, `ln`, the circular
@@ -203,6 +211,12 @@ pub(crate) trait Formula<T: FixedNum> {
     /// is left out.
     fn needs_engines(&self) -> bool { false }
 }
+
+/// A 32-bit format (its compute tier is one 64-bit word).
+pub(crate) fn narrow_word<T: FixedNum>() -> bool { <T::Storage as WideInt>::BITS == 32 }
+
+/// A 32-bit format with fewer than 16 fraction bits (a compute tier of under 32).
+pub(crate) fn coarse_word<T: FixedNum>() -> bool { narrow_word::<T>() && T::FRAC_BITS < 16 }
 
 /// Every output of `g` rounded once to storage: the compute tier first, then
 /// `Mpf` at growing capacities while any output is undecided. `Domain` and

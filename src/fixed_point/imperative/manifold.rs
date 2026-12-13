@@ -1721,7 +1721,7 @@ mod exact_forms {
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for Spd<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
         // the maps through a matrix logarithm, see `Formula::precision_first`
         // (exp_map and the transport gain on some formats and lose on others: compute tier first)
-        fn precision_first(&self) -> bool { matches!(self.map, SpdMap::Log | SpdMap::Distance) }
+        fn precision_first(&self) -> bool { matches!(self.map, SpdMap::Log | SpdMap::Distance) || crate::fixed_point::exact::narrow_word::<Fixed<S, F>>() }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             use crate::fixed_point::imperative::derived::exact_forms::{solve, words as matrix_words};
             use crate::fixed_point::imperative::matrix_functions::exact_forms::{exp_num, identity, log_num, mat_mul, norm_below, sqrt_num};
@@ -1809,7 +1809,9 @@ mod exact_forms {
     pub(super) struct Gr<'a, S> { pub q1: &'a [S], pub x: &'a [S], pub d: &'a [S], pub n: usize, pub k: usize, pub map: GrMap }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for Gr<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
         // the angle maps (half-angle roots, then a series), see `Formula::precision_first`
-        fn precision_first(&self) -> bool { matches!(self.map, GrMap::Log | GrMap::Distance) }
+        fn precision_first(&self) -> bool {
+            matches!(self.map, GrMap::Log | GrMap::Distance) || (self.map == GrMap::Transport && crate::fixed_point::exact::narrow_word::<Fixed<S, F>>()) || crate::fixed_point::exact::coarse_word::<Fixed<S, F>>()
+        }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             use crate::fixed_point::imperative::derived::exact_forms::solve;
             use crate::fixed_point::imperative::matrix_functions::exact_forms::{identity, mat_mul, norm_below, sqrt_num};
@@ -1953,6 +1955,7 @@ mod exact_forms {
     pub(super) enum StMap { Exp, Log, Distance, Transport }
     pub(super) struct St<'a, S> { pub q: &'a [S], pub x: &'a [S], pub n: usize, pub k: usize, pub map: StMap }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for St<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<Fixed<S, F>>() }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (n, k) = (self.n, self.k);
             // columns as rows of length n

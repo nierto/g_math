@@ -384,6 +384,7 @@ pub(crate) mod exact_forms {
     /// remainder, which is what decides its results on a rounding boundary.
     pub(crate) struct Exp<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Exp<'a, T::Storage> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::coarse_word::<T>() }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let n = self.n;
             let mag = self.a.iter().map(|w| w.magnitude_bit_length() as i64).max().unwrap_or(0);
@@ -497,6 +498,7 @@ pub(crate) mod exact_forms {
     /// near 1.
     pub(crate) struct Sqrt<'a, S> { pub a: &'a [S], pub n: usize }
     impl<'a, T: FixedNum> Formula<T> for Sqrt<'a, T::Storage> {
+        fn precision_first(&self) -> bool { crate::fixed_point::exact::narrow_word::<T>() }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let n = self.n;
             let mag = self.a.iter().map(|w| w.magnitude_bit_length() as i64).max().unwrap_or(0);
