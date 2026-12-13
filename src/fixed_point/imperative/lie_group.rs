@@ -1827,6 +1827,8 @@ pub(crate) mod exact_forms {
     pub(crate) struct Form<'a, W> { pub op: Op, pub a: &'a [W], pub b: &'a [W], pub c: &'a [W] }
 
     impl<'a, T: FixedNum> Formula<T> for Form<'a, T::Storage> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<T>>(&self) -> R<Vec<B>> {
             let flat = |m: &M3<B>| -> Vec<B> { m.iter().flat_map(|row| row.iter().copied()).collect() };
             Ok(match self.op {

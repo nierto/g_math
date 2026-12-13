@@ -2024,6 +2024,8 @@ mod exact_forms {
 
     pub(super) struct SphereDistance<'a, S> { pub p: &'a [S], pub q: &'a [S] }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for SphereDistance<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, q) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.q)?);
             Ok(vec![sphere_angle::<S, F, B>(&p, &q)?.0])
@@ -2033,6 +2035,8 @@ mod exact_forms {
     /// `theta w / |w|`, `w = q - (c / pp) p`.
     pub(super) struct SphereLog<'a, S> { pub p: &'a [S], pub q: &'a [S] }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for SphereLog<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, q) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.q)?);
             let (theta, c, pp) = sphere_angle::<S, F, B>(&p, &q)?;
@@ -2047,6 +2051,8 @@ mod exact_forms {
     /// `cos(theta) p + sin(theta) v / theta`, `theta = |v|`.
     pub(super) struct SphereExp<'a, S> { pub p: &'a [S], pub v: &'a [S] }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for SphereExp<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, v) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.v)?);
             let theta = dot::<S, F, B>(&v, &v)?.sqrt()?;
@@ -2059,6 +2065,8 @@ mod exact_forms {
     /// `v - (<v,p> + <v,q>) / (1 + <p,q>) (p + q)`.
     pub(super) struct SphereTransport<'a, S> { pub p: &'a [S], pub q: &'a [S], pub v: &'a [S] }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for SphereTransport<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, q, v) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.q)?, words::<S, F, B>(self.v)?);
             let den = B::int(1)?.add(dot::<S, F, B>(&p, &q)?)?;
@@ -2082,6 +2090,8 @@ mod exact_forms {
 
     pub(super) struct HypDistance<'a, S> { pub p: &'a [S], pub q: &'a [S] }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for HypDistance<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, q) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.q)?);
             Ok(vec![hyp_distance::<S, F, B>(&p, &q)?.0])
@@ -2100,6 +2110,8 @@ mod exact_forms {
     /// `d w / |w|_L`.
     pub(super) struct HypLog<'a, S> { pub p: &'a [S], pub q: &'a [S] }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for HypLog<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, q) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.q)?);
             let (d, a, pp) = hyp_distance::<S, F, B>(&p, &q)?;
@@ -2112,6 +2124,8 @@ mod exact_forms {
     /// `cosh(theta) p + sinh(theta) v / theta`, `theta = sqrt(|<v,v>_L|)`.
     pub(super) struct HypExp<'a, S> { pub p: &'a [S], pub v: &'a [S], pub timelike: bool }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for HypExp<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, v) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.v)?);
             let t2 = mdot::<S, F, B>(&v, &v)?;
@@ -2125,6 +2139,8 @@ mod exact_forms {
     /// `v + <v,u>_L (sinh(d) p + (cosh(d) - 1) u)`, `u = w / |w|_L`.
     pub(super) struct HypTransport<'a, S> { pub p: &'a [S], pub q: &'a [S], pub v: &'a [S] }
     impl<'a, S: Storage, const F: u32> Formula<Fixed<S, F>> for HypTransport<'a, S> where Fixed<S, F>: FixedNum<Storage = S> {
+        // a closed form on the engines: see `Formula::needs_engines`
+        fn needs_engines(&self) -> bool { true }
         fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
             let (p, q, v) = (words::<S, F, B>(self.p)?, words::<S, F, B>(self.q)?, words::<S, F, B>(self.v)?);
             let (d, a, pp) = hyp_distance::<S, F, B>(&p, &q)?;

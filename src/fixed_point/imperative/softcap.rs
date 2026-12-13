@@ -417,6 +417,8 @@ impl<W: WideInt, S: Storage, const F: u32> Formula<Fixed<S, F>> for SoftcapForm<
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
+    // a closed form on the engines: see `Formula::needs_engines`
+    fn needs_engines(&self) -> bool { true }
     fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
         let x = B::from_word(self.x, self.f)?;
         let c = B::from_word(self.cap, F)?;
@@ -436,6 +438,8 @@ impl<W: WideInt, S: Storage, const F: u32> Formula<Fixed<S, F>> for SwigluForm<W
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
+    // a closed form on the engines: see `Formula::needs_engines`
+    fn needs_engines(&self) -> bool { true }
     fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
         let g = B::from_word(self.g, self.f)?;
         let u = B::from_word(self.u, self.f)?;
@@ -457,6 +461,8 @@ impl<W: WideInt, S: Storage, const F: u32> Formula<Fixed<S, F>> for SigmulForm<W
 where
     Fixed<S, F>: FixedNum<Storage = S>,
 {
+    // a closed form on the engines: see `Formula::needs_engines`
+    fn needs_engines(&self) -> bool { true }
     fn eval<B: Num<Fixed<S, F>>>(&self) -> R<Vec<B>> {
         let x = B::from_word(self.x, self.f)?;
         let g = B::from_word(self.g, self.f)?;

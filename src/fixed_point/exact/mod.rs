@@ -195,6 +195,13 @@ pub(crate) trait Formula<T: FixedNum> {
     /// the `Mpf` stage that then decided (order 3, Q64.64; verify
     /// `exact_stages`). Such formulas return `true`.
     fn precision_first(&self) -> bool { false }
+
+    /// Whether the formula calls an engine (`exp`, `ln`, the circular
+    /// functions, a constant). The native 128-bit stage has only the field
+    /// operations and the square root, so for such a formula it is an attempt
+    /// that cannot succeed (0.1 to 2.5 us on a closed-form manifold map) and
+    /// is left out.
+    fn needs_engines(&self) -> bool { false }
 }
 
 /// Every output of `g` rounded once to storage: the compute tier first, then
@@ -260,7 +267,7 @@ fn settle_staged<T: FixedNum, G: Formula<T>>(g: &G) -> (R<Vec<T::Storage>>, i8) 
     let native = std::env::var_os("GMATH_NO_F128").is_none();
     #[cfg(not(gmath_verify))]
     let native = true;
-    if bits <= 64 && native {
+    if bits <= 64 && native && !g.needs_engines() {
         if let Ok(r) = timed!(8, round_all::<T, f128::F128<T>>(g.eval::<f128::F128<T>>(), false)) { return (Ok(r), 8); }
     }
     if bits <= 64 { attempt!(C2, false, 1); }

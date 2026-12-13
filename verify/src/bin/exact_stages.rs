@@ -8,7 +8,7 @@
 use g_math::fixed_point::imperative::matrix_functions::{matrix_exp, matrix_log, matrix_pow, matrix_sqrt};
 use g_math::fixed_point::imperative::derived;
 use g_math::fixed_point::imperative::lie_group::{GLn, SOn};
-use g_math::fixed_point::imperative::manifold::{Grassmannian, Manifold, SPDManifold, StiefelManifold};
+use g_math::fixed_point::imperative::manifold::{Grassmannian, HyperbolicSpace, Manifold, SPDManifold, Sphere, StiefelManifold};
 use g_math::fixed_point::imperative::verify_hook::take_attempts;
 use g_math::fixed_point::{Fixed, FixedMatrix, FixedVector, I256};
 use std::time::Instant;
@@ -81,6 +81,17 @@ macro_rules! suite {
                 let st = StiefelManifold { k: 2, n: 5 };
                 probe("St(2,5) exp_map", &mut |i| { let _ = st.exp_map(&frame, &tangs[i as usize]); });
                 probe("St(2,5) log_map", &mut |i| { let _ = st.log_map(&frame, &fars[i as usize]); });
+                // the closed-form manifolds (their formulas call the engines)
+                let hbase = FixedVector::from_slice(&[one, zero, zero, zero]);
+                let htan: Vec<FixedVector<X>> = (0..40).map(|_| { let s = small(3); FixedVector::from_slice(&[zero, s[0], s[1], s[2]]) }).collect();
+                let hy = HyperbolicSpace { dim: 3 };
+                let hfar: Vec<FixedVector<X>> = htan.iter().map(|t| hy.exp_map(&hbase, t).unwrap()).collect();
+                probe("Hyperbolic exp_map", &mut |i| { let _ = hy.exp_map(&hbase, &htan[i as usize]); });
+                probe("Hyperbolic log_map", &mut |i| { let _ = hy.log_map(&hbase, &hfar[i as usize]); });
+                probe("Hyperbolic distance", &mut |i| { let _ = hy.distance(&hbase, &hfar[i as usize]); });
+                probe("Hyperbolic transport", &mut |i| { let _ = hy.parallel_transport(&hbase, &hfar[i as usize], &htan[i as usize]); });
+                let sp = Sphere { dim: 3 };
+                probe("Sphere exp_map", &mut |i| { let _ = sp.exp_map(&hbase, &htan[i as usize]); });
                 let big: Vec<FixedMatrix<X>> = (0..40).map(|_| { let mut e = small(64); for i in 0..8 { e[i * 8 + i] = e[i * 8 + i] + X::from_int(2); } FixedMatrix::from_slice(8, 8, &e) }).collect();
                 let rhs = FixedVector::from_slice(&small(8));
                 probe("solve 8", &mut |i| { let _ = derived::solve(&big[i as usize], &rhs); });
@@ -99,11 +110,12 @@ macro_rules! suite {
     };
 }
 
+suite!(q22, i32, 10, "Q22.10");
 suite!(q16, i32, 16, "Q16.16");
 suite!(q32, i64, 32, "Q32.32");
 suite!(q64, i128, 64, "Q64.64");
 suite!(q128, I256, 128, "Q128.128");
 
 fn main() {
-    q16::run(); q32::run(); q64::run(); q128::run();
+    q22::run(); q16::run(); q32::run(); q64::run(); q128::run();
 }

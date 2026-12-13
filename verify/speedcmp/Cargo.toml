@@ -3,6 +3,7 @@ name = "speedcmp"
 version = "0.0.0"
 edition = "2021"
 publish = false
+default-run = "speedcmp"
 [dependencies]
 gnew = { package = "g_math", path = "../.." }
 gold = { package = "g_math", version = "=0.7.8" }
