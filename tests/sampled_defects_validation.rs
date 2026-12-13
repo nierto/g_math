@@ -97,3 +97,29 @@ fn pow_underflow_and_logarithms_beyond_the_compute_word() {
     binary!(i32, 30, try_pow, "00000006", "004add86", "ok:3aad6005");
     binary!(i64, 32, try_pow, "0000000000000036", "7fffffffffffffd8", "ok:0000000000000000");
 }
+
+/// The compute tier of Q32.32 for `exp` just below -40: the Q64.64 engine's
+/// cut-off returned 0 where e^x is still up to 78 compute units, which is
+/// outside the 68-unit margin the rounding step assumes (found by a fresh CI
+/// seed: x raw 0xffffffd7ed882aaa, 72.9 units). The stored result was right
+/// either way (it is 0); the margin now holds.
+#[test]
+fn q32_32_exp_below_minus_forty_stays_within_its_margin() {
+    use g_math::fixed_point::{Fixed, FixedNum};
+    type X = Fixed<i64, 32>;
+    // e^(raw / 2^32) 2^64, by mpmath at 200 bits, rounded to the nearest unit
+    let cases: [(i64, i128); 5] = [
+        (0xffffffd7ed882aaau64 as i64, 73),
+        (-40 * (1i64 << 32) - 1, 78),
+        (-41 * (1i64 << 32), 29),
+        (-44 * (1i64 << 32), 1),
+        (-43 * (1i64 << 32) - (1i64 << 31), 2),
+    ];
+    for (raw, want) in cases {
+        let got = <X as FixedNum>::direct_exp((raw as i128) << 32);
+        assert!((got - want).abs() <= 2, "exp at raw {raw:#x}: compute value {got}, expected about {want}");
+        assert_eq!(X::from_raw(raw).exp().raw(), 0, "the stored result at raw {raw:#x}");
+    }
+    // at and above -40 the Q64.64 engine answers as before
+    assert!((<X as FixedNum>::direct_exp(-(40i128 << 64)) - 78).abs() <= 2);
+}

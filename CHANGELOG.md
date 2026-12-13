@@ -18,6 +18,8 @@ Correctness release. Every public item now carries a stated guarantee backed by 
 
 ### Fixed
 
+- **`exp` at Q32.32 below -40 computed outside its rounding margin.** The Q64.64 engine that format computes on returns 0 below -40 (its documented cut-off) where the value is still up to 78 compute units; the rounding step assumes an engine within 68. Below -40 the wider engine now answers. No stored result changes (the result is 0 there); found by a fresh CI seed of the sample gate as a margin violation with every output correct. `wide::exp_q64` keeps its documented cut-off. Pin: `q32_32_exp_below_minus_forty_stays_within_its_margin`.
+
 - **The published crate can build its own lib tests again.** `exclude = ["tests/", ...]` was unanchored, so it also dropped `src/**/tests/` from the package and the 0.7.8 crate failed with E0583 on `cargo test --lib`. The patterns are now anchored at the crate root (`/tests/`, ...). `/.cargo/` and `/geodeploy.yaml` are no longer packaged.
 
 - **`Fixed::try_from_str` no longer writes the ambient routing mode.** For a non-decimal literal (hex, binary, ternary, a fraction, a named constant) it set the mode to binary:binary, evaluated, and restored it. Under `no_std` the ambient mode is one value for the whole process, so other threads computed in binary mode meanwhile (6 lib tests failed whenever the `no_std` suite ran in parallel; they passed on one thread). Under `std` a panic in between left the thread's mode changed. The literal is now evaluated with the mode as an argument; results are unchanged.

@@ -694,7 +694,12 @@ mod c64 {
 
     #[inline(always)]
     pub(super) fn exp<const F: u32>(x: i128) -> i128 {
-        if F == 32 { exp_q64_64_native(x) } else { down::<F>(exp_q128_128_native(up::<F>(x))) }
+        // Q32.32 computes on the Q64.64 engine, which returns 0 below -40 by
+        // its documented cut-off although e^x is still up to 78 compute units
+        // there (it is below one unit only from -44.4). The rounding margin
+        // assumes an engine within 68 units, so below -40 the wider engine
+        // answers, as it does for every other split of this word.
+        if F == 32 && x >= -(40i128 << 64) { exp_q64_64_native(x) } else { down::<F>(exp_q128_128_native(up::<F>(x))) }
     }
     #[inline(always)]
     pub(super) fn ln<const F: u32>(x: i128) -> i128 {
